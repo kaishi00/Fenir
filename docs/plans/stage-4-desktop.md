@@ -61,11 +61,10 @@ it or after it: a browser's push doesn't reach an Electron app.
 - **What moves** is cookies, what sites keep (local storage, databases, and each tab's own), the tabs, and whose turn it
   is. It is read out of one Chromium and put into another, whatever system each runs on. Where it goes on it names itself to
   sites as the person's computer does, with its language and time zone, since many sites end a sign-in that changes its computer.
-- **What doesn't:** the Back list, text that wasn't sent, keys that a site bound to the computer, and a site's databases over
-  32 MB, which its page would have to hold at once. The bot is told which sites lost something.
-- **How much moves has no limit.** It goes in pieces, which the server writes down one by one, sealed, as long as 1 GB of its disk stays free.
-- **What a site can't take back** is kept beside the profile, goes along with every copy and move, and is tried again whenever the browser
-  starts. What the site has made itself since counts. The bot is told. If the browser ends while things are put in, all of it is put in again.
+- **What doesn't:** the Back list, text that wasn't sent, keys that a site bound to the computer, and a database that couldn't be
+  read just then. The bot is told which sites lost something.
+- **How much moves has no limit,** also of one site. It is read and put back in parts, and goes in pieces, which the server
+  writes down one by one, sealed, as long as 1 GB of the disk stays free on each side.
 - **The server always has the newest from an app,** since that can be gone at any time: it sends a copy a few seconds after
   something changed. The copy is sealed with the server's key, for that bot and that number. What the person typed is apart
   from it and only in memory. So after a restart of Fenir with the app gone, only the fields for secrets
@@ -75,6 +74,6 @@ it or after it: a browser's push doesn't reach an Electron app.
 - **If a browser can't be taken out,** it stays where it is and is used there. An older copy never goes on elsewhere while
   the app can be reached.
 - **What a site kept and couldn't be put back** stays beside the browser and in every copy, and is tried again while it
-  runs. A database is there whole or not at all, and what the site made itself since counts.
+  runs. The bot is told. A database is there whole or not at all, and what the site made itself since counts.
 - **A bot that waits for its person** waits on wherever the browser goes, and looks at the page anew once it has it back.
 - **Nothing is done twice.** An action whose connection broke is unknown, and a reference from before a move is void.

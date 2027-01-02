@@ -2,26 +2,29 @@
 // out of one Chromium and put into another, whatever system each runs on. What can't be read stays behind: the Back
 // list, what was typed but not sent, and keys that a site bound to this one.
 import { constants } from "node:buffer"
-import { createHash } from "node:crypto"
+import { createHash, randomUUID } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
 import { setTimeout as pause } from "node:timers/promises"
 import { gunzipSync, gzipSync } from "node:zlib"
 import type { BrowserContext, Page } from "./box.ts"
 import type { KeptChat } from "./kept.ts"
+import { NoBrowser } from "./place.ts"
 
 /** How a site sees the computer of the person. Where the browser goes on, it says the same, since many sites end a sign-in that changes its computer. */
 export type Like = { agent: string; platform: string; language: string; zone: string; about?: object }
-/** `lost`: a part of it couldn't be read. */
-export type Site = { local: Record<string, string>; dbs: unknown[]; lost?: true }
+export type Db = { name: string; version: number; stores: { name: string; keyPath: any; auto: boolean; indexes: any[] }[] }
+type Row = [key: any, value: any]
+/** What a site keeps, as it is written down, so that never more than a part of it is in memory: whose it is, with its local storage. Then each database, followed by parts of what its stores hold, by their number. At the end, if some of it couldn't be read, that. */
+export type SitePart = ["site", origin: string, local: Record<string, string>] | ["db", Db] | ["rows", store: number, Row[]] | ["lost"]
 export type Cookie = Record<string, unknown> & { name: string; domain: string; path: string; secure: boolean; session: boolean; expires: number }
 /** All but what sites keep. */
 export type Rest = { cookies: Cookie[]; chats: Record<string, KeptChat>; like?: Like }
-/** What a browser holds, as it travels: first the rest and then each site, one at a time, so that there is never more than one of them in memory. `sum` changes when anything in it did. */
+/** What a browser holds, as it travels: first the rest and then each site, in parts. `sum` changes when anything in it did. */
 export type Copy = { rest: Rest; sites(): Iterable<Buffer>; sum: string; size: number }
 
-const packed = (x: unknown): Buffer => gzipSync(JSON.stringify(x))
-const open = <T>(b: Buffer): T => JSON.parse(gunzipSync(b, { maxOutputLength: constants.MAX_LENGTH }).toString()) as T
+export const packed = (x: unknown): Buffer => gzipSync(JSON.stringify(x))
+export const open = <T>(b: Buffer): T => JSON.parse(gunzipSync(b, { maxOutputLength: constants.MAX_LENGTH }).toString()) as T
 const headed = (b: Buffer): Buffer => { const head = Buffer.alloc(4); head.writeUInt32BE(b.length); return Buffer.concat([head, b]) }
 /** How much of a copy goes in one piece. */
 const pieceBytes = 1 << 20
@@ -38,56 +41,114 @@ export function* pieces({ rest, sites }: Pick<Copy, "rest" | "sites">): Generato
   }
   if (some.length) yield Buffer.concat(some)
 }
-function* partsOf(file: string): Generator<Buffer> {
+/** `from` and `to`: the bytes of the file that it is about. */
+function* partsOf(file: string, from = 0, to = Infinity): Generator<Buffer> {
   const fd = fs.openSync(file, "r")
-  const next = (n: number) => { const b = Buffer.alloc(n); let has = 0; while (has < n) { const got = fs.readSync(fd, b, has, n - has, null); if (!got) break; has += got } return b.subarray(0, has) }
   try {
-    for (let left = fs.fstatSync(fd).size; left > 0;) {
-      const head = next(4), n = head.length === 4 ? head.readUInt32BE() : Infinity
-      if (n > (left -= 4)) throw new Error("This copy isn't whole")
-      left -= n
+    for (let at = from, end = Math.min(fs.fstatSync(fd).size, to); at < end;) {
+      const next = (n: number) => { const b = Buffer.alloc(n); for (let has = 0, got; has < n; has += got) if (!(got = fs.readSync(fd, b, has, n - has, at + has))) throw new Error("This copy isn't whole"); at += n; return b }
+      const n = at + 4 <= end ? next(4).readUInt32BE() : Infinity
+      if (at + n > end) throw new Error("This copy isn't whole")
       yield next(n)
     }
   } finally { fs.closeSync(fd) }
 }
 export function restIn(file: string): Rest { for (const b of partsOf(file)) return open<Rest>(b); throw new Error("This copy isn't whole") }
 export function* sitesIn(file: string): Generator<Buffer> { let first = true; for (const b of partsOf(file)) { if (!first) yield b; first = false } }
-export const siteIn = (b: Buffer): [origin: string, Site] => open(b)
+/** Where each site is in such a file. */
+export function indexOf(file: string): [origin: string, parts: () => Iterable<Buffer>][] {
+  const all: { origin: string; from: number; to: number }[] = []
+  let at = 0, first = true
+  for (const b of partsOf(file)) {
+    const p = first ? undefined : open<SitePart>(b)
+    if (p?.[0] === "site") all.push({ origin: p[1], from: at, to: at })
+    at += b.length + 4
+    if (p) all.at(-1)!.to = at
+    first = false
+  }
+  return all.map(({ origin, from, to }) => [origin, () => partsOf(file, from, to)])
+}
 
-/** What sites keep, each in a file of its own in this folder. */
-export function openSites(dir: string) {
+export class NoRoom extends NoBrowser {}
+/** What sites keep, each in a file of its own in this folder. `isFull`: whether the disk has no more room for it. */
+export function openSites(dir: string, isFull: () => boolean) {
   /** One that keeps nothing has no file. */
-  const all = new Map<string, { sum: string; size: number } | undefined>(), at = (origin: string) => path.join(dir, `${createHash("sha256").update(origin).digest("hex")}.gz`), sumOf = (b: Buffer) => ({ sum: createHash("sha256").update(b).digest("base64"), size: b.length })
-  for (const f of fs.existsSync(dir) ? fs.readdirSync(dir) : []) if (f.endsWith(".gz")) { const b = fs.readFileSync(path.join(dir, f)); all.set(siteIn(b)[0], sumOf(b)) }
+  const all = new Map<string, { sum: string; size: number } | undefined>(), at = (origin: string) => path.join(dir, `${createHash("sha256").update(origin).digest("hex")}.gz`)
+  for (const f of fs.existsSync(dir) ? fs.readdirSync(dir) : []) {
+    if (!f.endsWith(".gz")) { fs.rmSync(path.join(dir, f), { force: true }); continue } // one that wasn't finished
+    const sum = createHash("sha256")
+    let origin = "", size = 0
+    for (const b of partsOf(path.join(dir, f))) { if (!size) origin = String(open<SitePart>(b)[1]); sum.update(b); size += b.length }
+    all.set(origin, { sum: sum.digest("base64"), size })
+  }
+  const parts = (origin: string): Iterable<Buffer> => (all.get(origin) ? partsOf(at(origin)) : [])
   return {
     has: (origin: string) => all.has(origin),
     origins: () => [...all.keys()],
-    get: (origin: string): Site | undefined => (all.get(origin) ? siteIn(fs.readFileSync(at(origin)))[1] : undefined),
-    set(origin: string, x: Site): void {
-      if (!x.lost && !x.dbs.length && !Object.keys(x.local).length) { this.delete(origin); all.set(origin, undefined); return }
-      const b = packed([origin, x]), file = at(origin)
+    parts,
+    /** Writes one anew. What was there stays until `end`, and also if it isn't called. */
+    begin(origin: string) {
       fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
-      fs.writeFileSync(`${file}.new`, b, { mode: 0o600 })
-      fs.renameSync(`${file}.new`, file)
-      all.set(origin, sumOf(b))
+      const file = path.join(dir, randomUUID()), fd = fs.openSync(file, "w", 0o600)
+      let size = 0, keeps = false, over = false
+      const drop = () => { if (over) return; over = true; fs.closeSync(fd); fs.rmSync(file, { force: true }) }
+      return {
+        add(p: SitePart | Buffer): void {
+          const x = Buffer.isBuffer(p) ? open<SitePart>(p) : p, b = headed(Buffer.isBuffer(p) ? p : packed(p))
+          if (isFull()) { drop(); throw new NoRoom("The computer that this browser runs on has almost no room left on its disk.") }
+          keeps ||= x[0] !== "site" || Object.keys(x[2]).length > 0
+          for (let n = 0; n < b.length;) n += fs.writeSync(fd, b, n, b.length - n, size + n)
+          size += b.length
+        },
+        /** How much there is, to go back to. */
+        at: () => size,
+        back(to: number): void { fs.ftruncateSync(fd, to); size = to },
+        drop,
+        end(): void {
+          if (!keeps) { drop(); fs.rmSync(at(origin), { force: true }); all.set(origin, undefined); return }
+          fs.closeSync(fd)
+          over = true
+          const sum = createHash("sha256")
+          for (const b of partsOf(file)) sum.update(b)
+          fs.renameSync(file, at(origin))
+          all.set(origin, { sum: sum.digest("base64"), size })
+        },
+      }
     },
     delete(origin: string): void { all.delete(origin); fs.rmSync(at(origin), { force: true }) },
     clear(): void { all.clear(); fs.rmSync(dir, { recursive: true, force: true }) },
-    *packed(): Generator<Buffer> { for (const [origin, is] of [...all]) if (is) yield fs.readFileSync(at(origin)) },
+    /** One as it is now, whatever becomes of it until `drop`. */
+    hold(origin: string): { parts(): Iterable<Buffer>; drop(): void } | undefined {
+      if (!all.get(origin)) return
+      const file = path.join(dir, randomUUID())
+      fs.copyFileSync(at(origin), file)
+      return { parts: () => partsOf(file), drop: () => fs.rmSync(file, { force: true }) }
+    },
+    *packed(): Generator<Buffer> { for (const [origin, is] of [...all]) if (is) yield* partsOf(at(origin)) },
     sums: () => [...all].filter(([, is]) => is).map(([origin, is]) => [origin, is!.sum]),
     size: () => [...all.values()].reduce((n, is) => n + (is?.size ?? 0), 0),
   }
 }
 export type Sites = ReturnType<typeof openSites>
+type Writing = ReturnType<Sites["begin"]>
 
-/** A site whose databases are larger isn't taken along: all of them are in its page at once to be read. Its sign-in is. */
-const largestSite = 32 << 20
 const blank = "/__fenir"
 
-/** In the page: its local storage and its databases. */
-async function readSite(largest: number): Promise<Site> {
-  const g = globalThis as any, local = { ...g.localStorage }
-  if (((await g.navigator.storage?.estimate?.().catch(() => undefined))?.usage ?? 0) > largest) return { local, dbs: [], lost: true }
+/** In the page: its local storage, and what databases there are. */
+const kept = async (): Promise<{ local: Record<string, string>; dbs: string[] }> => { const g = globalThis as any; return { local: { ...g.localStorage }, dbs: (await g.indexedDB.databases()).map((d: any) => d.name) } }
+/** In the page: opens one to read. Undefined if its page is changing it just now. */
+async function openDb(name: string): Promise<Db | undefined> {
+  const g = globalThis as any, r = g.indexedDB.open(name)
+  const db = await Promise.race([new Promise<any>((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error) }), new Promise<undefined>((ok) => setTimeout(ok, 2000))])
+  if (!db) { r.onsuccess = () => r.result.close(); return }
+  db.onversionchange = () => db.close() // the site goes first
+  g.fenirDb = db
+  const names = [...db.objectStoreNames]
+  return { name, version: db.version, stores: names.map((s) => { const st = db.transaction(s).objectStore(s); return { name: s, keyPath: st.keyPath, auto: st.autoIncrement, indexes: [...st.indexNames].map((n) => { const i = st.index(n); return { name: n, keyPath: i.keyPath, unique: i.unique, multiEntry: i.multiEntry } }) } }) }
+}
+/** In the page: as many of its rows as it is told, from where it was. */
+async function readRows({ store, first, most }: { store: string; first: boolean; most: number }): Promise<{ rows: Row[]; more: boolean }> {
+  const g = globalThis as any, done = (r: any) => new Promise<any>((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error) })
   const base64 = (b: ArrayBuffer) => { const u = new Uint8Array(b); let s = ""; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode(...u.subarray(i, i + 32768)); return btoa(s) }
   const plain = async (v: any): Promise<any> => {
     if (v === undefined) return { $: "undefined" }
@@ -107,26 +168,13 @@ async function readSite(largest: number): Promise<Site> {
     for (const [k, x] of Object.entries(v)) o[k] = await plain(x)
     return "$" in v ? { $: "obj", v: o } : o
   }
-  const done = (r: any) => new Promise<any>((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error) }), dbs: unknown[] = []
-  let lost = false
-  for (const { name, version } of await g.indexedDB.databases()) {
-    // One that its page is changing just now is left for the next time.
-    const db = await Promise.race([done(g.indexedDB.open(name)), new Promise<any>((r) => setTimeout(r, 2000))])
-    if (!db) { lost = true; continue }
-    const stores: unknown[] = []
-    try {
-      for (const s of db.objectStoreNames) {
-        const st = db.transaction(s).objectStore(s), [keys, values] = await Promise.all([done(st.getAllKeys()), done(st.getAll())])
-        const indexes = [...st.indexNames].map((n) => { const i = st.index(n); return { name: n, keyPath: i.keyPath, unique: i.unique, multiEntry: i.multiEntry } })
-        stores.push({ name: s, keyPath: st.keyPath, auto: st.autoIncrement, indexes, rows: await Promise.all(keys.map(async (k: any, i: number) => [await plain(k), await plain(values[i])])) })
-      }
-      dbs.push({ name, version, stores })
-    } catch { lost = true } finally { db.close() }
-  }
-  return { local, dbs, ...(lost ? { lost } : {}) }
+  const st = g.fenirDb.transaction(store).objectStore(store), range = first ? undefined : g.IDBKeyRange.lowerBound(g.fenirAt, true)
+  const [keys, values] = await Promise.all([done(st.getAllKeys(range, most)), done(st.getAll(range, most))])
+  g.fenirAt = keys.at(-1)
+  return { rows: await Promise.all(keys.map(async (k: any, n: number) => [await plain(k), await plain(values[n])])), more: keys.length === most }
 }
 /** In the page: has some of a database's rows ready for `fill`. */
-async function addRows({ store, rows }: { store: number; rows: [any, any][] }): Promise<void> {
+async function addRows({ store, rows }: { store: number; rows: Row[] }): Promise<void> {
   const g = globalThis as any, bytes = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0))
   const real = async (v: any): Promise<any> => {
     if (v === null || typeof v !== "object") return v
@@ -152,8 +200,8 @@ async function addRows({ store, rows }: { store: number; rows: [any, any][] }): 
   for (const r of await real(rows)) its.push(r)
 }
 /** In the page: begins to put a whole database back. All of it is there or nothing, whatever ends meanwhile, since it is one transaction. What is there already stays, and only that transaction decides whether there is anything. */
-function fill(d: { name: string; version: number; stores: { name: string; keyPath: any; auto: boolean; indexes: any[] }[] }): void {
-  const g = globalThis as any, rows: [any, any][][] = g.fenirRows ?? [], f: { n: number; end?: "in" | "theirs" | "failed"; over?: Promise<void> } = g.fenirFill = { n: 0 }
+function fill(d: Db): void {
+  const g = globalThis as any, rows: Row[][] = g.fenirRows ?? [], f: { n: number; end?: "in" | "theirs" | "failed"; over?: Promise<void> } = g.fenirFill = { n: 0 }
   g.fenirRows = undefined
   const done = (r: any) => new Promise<any>((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error) })
   const put = (t: any) => { for (const [i, s] of d.stores.entries()) { const st = t.objectStore(s.name); for (const [k, v] of rows[i] ?? []) (st.keyPath === null ? st.put(v, k) : st.put(v)).onsuccess = () => { f.n++ } } }
@@ -187,7 +235,8 @@ async function filled(): Promise<{ n: number; end?: "in" | "theirs" | "failed" }
   return { n: f.n, ...(f.end ? { end: f.end } : {}) }
 }
 
-const within = <T>(p: Promise<T>, ms: number): Promise<T> => Promise.race([p, pause(ms, undefined, { ref: false }).then(() => { throw new Error("It took too long") })])
+class TooLong extends Error {}
+const within = <T>(p: Promise<T>, ms: number): Promise<T> => Promise.race([p, pause(ms, undefined, { ref: false }).then(() => { throw new TooLong("It took too long") })])
 /** An empty page of that site. The site itself is never asked. */
 async function at(page: Page, origin: string): Promise<void> {
   const cdp = await page.context().newCDPSession(page)
@@ -202,8 +251,34 @@ export async function cookiesOf(page: Page): Promise<Cookie[]> {
   const cdp = await page.context().newCDPSession(page)
   try { return (await cdp.send("Network.getAllCookies")).cookies as unknown as Cookie[] } finally { await cdp.detach().catch(() => {}) }
 }
-/** `page`: one that nobody else uses. Undefined if it couldn't be read now, as when its page doesn't answer. */
-export const siteOf = (page: Page, origin: string): Promise<Site | undefined> => within((async () => { await at(page, origin); return page.evaluate(readSite, largestSite) })(), 15_000).catch(() => undefined)
+/** A step in a page that isn't done in this time doesn't end. However much a site keeps, it has as long as it goes on. */
+const stuckMs = 60_000, readMs = 15_000, partChars = 1 << 20
+/** `page`: one that nobody else uses. False if it couldn't be read now, as when its page doesn't answer. */
+export async function readSite(page: Page, origin: string, to: Writing): Promise<boolean> {
+  const step = <A, R>(run: (x: A) => R | Promise<R>, arg: A): Promise<R> => within(page.evaluate(run as never, arg as never) as Promise<R>, readMs)
+  try {
+    const { local, dbs } = await within(at(page, origin).then(() => step(kept, undefined)), readMs)
+    to.add(["site", origin, local])
+    let lost = false
+    for (const name of dbs) {
+      const from = to.at()
+      try {
+        const d = await step(openDb, name)
+        if (!d) { lost = true; continue } // it is left for the next time
+        to.add(["db", d])
+        for (const [n, { name: store }] of d.stores.entries()) for (let most = 16, first = true, more = true; more; first = false) {
+          const got = await step(readRows, { store, first, most }), size = JSON.stringify(got.rows).length
+          if (got.rows.length) to.add(["rows", n, got.rows])
+          more = got.more
+          if (size < partChars / 4) most *= 2
+          else if (size > partChars && most > 1) most = Math.ceil(most / 2)
+        }
+      } catch (e) { if (page.isClosed() || e instanceof NoRoom || e instanceof TooLong) throw e; to.back(from); lost = true } finally { await step(() => { (globalThis as any).fenirDb?.close(); (globalThis as any).fenirDb = undefined }, undefined).catch(() => {}) }
+    }
+    if (lost) to.add(["lost"])
+    return true
+  } catch (e) { if (e instanceof NoRoom) throw e; return false }
+}
 /** What a tab keeps for itself. */
 export const sessionOf = (page: Page): Promise<[string, Record<string, string>] | undefined> => within(page.evaluate(() => { const g = globalThis as any; return [g.location.origin, { ...g.sessionStorage }] as [string, Record<string, string>] }), 1000).then((s) => (/^https?:/.test(s[0]) && Object.keys(s[1]).length ? s : undefined), () => undefined)
 /** Before the tab goes to its address. */
@@ -215,47 +290,75 @@ export const likeOf = (page: Page): Promise<Like | undefined> => within(page.eva
   return { agent: n.userAgent, platform: n.platform, language: n.languages.join(","), zone: Intl.DateTimeFormat().resolvedOptions().timeZone, ...(about ? { about } : {}) }
 }), 2000).catch(() => undefined)
 
-/** A site that has gone on by this much, or not at all in this time, doesn't answer. However much there is, it has as long as it goes on. */
-const partChars = 1 << 20, stuckMs = 60_000
-/** What a site kept, as far as it isn't there yet. Gives what couldn't be put back, whole databases only: none is ever there half. */
-async function putSite(page: Page, origin: string, x: Site): Promise<Site | undefined> {
-  const step = <A, R>(run: (x: A) => R | Promise<R>, arg: A): Promise<R> => within(page.evaluate(run as never, arg as never) as Promise<R>, stuckMs), left: unknown[] = []
+/** What of a site couldn't be put back: these databases, or `true` for all of it. */
+export type Left = Set<string> | true
+/** What a site kept, as far as it isn't there yet. `only`: these databases of it. A database is never there half. */
+async function putSite(page: Page, origin: string, parts: Iterable<Buffer>, only: Left): Promise<Set<string>> {
+  const step = <A, R>(run: (x: A) => R | Promise<R>, arg: A): Promise<R> => within(page.evaluate(run as never, arg as never) as Promise<R>, stuckMs), left = new Set<string>()
   await at(page, origin)
-  await step((local) => { const l = (globalThis as any).localStorage; for (const [k, v] of Object.entries(local)) if (l.getItem(k) === null) l.setItem(k, v) }, x.local)
-  for (const d of x.dbs as { name: string; version: number; stores: (Parameters<typeof fill>[0]["stores"][number] & { rows: [any, any][] })[] }[]) {
-    await step(() => { (globalThis as any).fenirRows = undefined }, null)
+  let now: Db | undefined
+  const end = async () => {
+    const d = now
+    now = undefined
+    if (!d) return
     try {
-      for (const [store, { rows }] of d.stores.entries()) for (let from = 0, to = 0; from < rows.length; from = to) {
-        for (let size = 0; to < rows.length && size < partChars; to++) size += JSON.stringify(rows[to]).length
-        await step(addRows, { store, rows: rows.slice(from, to) })
-      }
-      await step(fill, { ...d, stores: d.stores.map((s) => ({ ...s, rows: [] })) })
+      await step(fill, d)
       for (let n = -1, since = Date.now(); ;) {
-        const now = await step(filled, undefined)
-        if (now.end === "failed") throw new Error("It couldn't be put back")
-        if (now.end) break
-        if (now.n !== n) { n = now.n; since = Date.now() } else if (Date.now() - since > stuckMs) throw new Error("It took too long")
+        const is = await step(filled, undefined)
+        if (is.end === "failed") throw new Error("It couldn't be put back")
+        if (is.end) break
+        if (is.n !== n) { n = is.n; since = Date.now() } else if (Date.now() - since > stuckMs) throw new Error("It took too long")
       }
-    } catch { left.push(d) }
+    } catch { left.add(d.name) }
   }
-  return left.length ? { local: {}, dbs: left } : undefined
+  for (const b of parts) {
+    const p = open<SitePart>(b)
+    if (p[0] === "site" && only === true) await step((local) => { const l = (globalThis as any).localStorage; for (const [k, v] of Object.entries(local)) if (l.getItem(k) === null) l.setItem(k, v as string) }, p[2])
+    if (p[0] === "db") {
+      await end()
+      if (only !== true && !only.has(p[1].name)) continue
+      await step(() => { (globalThis as any).fenirRows = undefined }, undefined)
+      now = p[1]
+    }
+    if (p[0] === "rows" && now) try { await step(addRows, { store: p[1], rows: p[2] }) } catch { left.add(now.name); now = undefined }
+  }
+  await end()
+  return left
 }
 /** `on` opens a page for it. `did`: told of each what couldn't be put back, if anything. Throws if the browser itself is gone. It can be done at any time, also while the site is open, and again after it broke off. */
-export async function putSites(on: <T>(run: (page: Page) => Promise<T>) => Promise<T>, sites: Iterable<[origin: string, Site]>, did: (origin: string, left: Site | undefined) => void): Promise<void> {
-  for (const [origin, x] of sites) {
-    const once = (what: Site) => on((page) => putSite(page, origin, what).catch(() => what))
-    let rest = await once(x)
-    if (rest) rest = await once(rest)
+export async function putSites(on: <T>(run: (page: Page) => Promise<T>) => Promise<T>, sites: Iterable<[origin: string, parts: () => Iterable<Buffer>]>, did: (origin: string, left: Left | undefined) => void): Promise<void> {
+  for (const [origin, parts] of sites) {
+    let left: Left = true
+    for (let tries = 0; tries < 2 && (left === true || left.size); tries++) left = await on((page) => putSite(page, origin, parts(), left).catch(() => left))
     await on(async () => {}) // it is still there
-    did(origin, rest)
+    did(origin, left === true || left.size ? left : undefined)
   }
 }
+/** Writes down what of a site waits to be put back. */
+export function waitsFor(waits: Sites, origin: string, parts: Iterable<Buffer>, left: Left): void {
+  const to = waits.begin(origin)
+  let takes = true
+  for (const b of parts) {
+    const p = open<SitePart>(b)
+    if (p[0] === "db") takes = left === true || left.has(p[1].name)
+    if (p[0] === "site") to.add(left === true ? b : ["site", origin, {}])
+    else if (takes && p[0] !== "lost") to.add(b)
+  }
+  to.end()
+}
 /** What a site keeps now, and what of it still waits to be put back. What it made itself since counts. */
-export function joined(now: Site, waits: Site | undefined): Site {
-  if (!waits) return now
-  const its = new Map((now.dbs as { name: string; stores: { rows: unknown[] }[] }[]).map((d) => [d.name, d]))
-  for (const d of waits.dbs as { name: string; stores: { rows: unknown[] }[] }[]) if (!its.get(d.name)?.stores.some((s) => s.rows.length)) its.set(d.name, d)
-  return { ...now, local: { ...waits.local, ...now.local }, dbs: [...its.values()] }
+export function join(to: Writing, origin: string, now: () => Iterable<Buffer>, waits: () => Iterable<Buffer>, lost: boolean): void {
+  const local = (parts: Iterable<Buffer>) => { for (const b of parts) return (open<SitePart>(b) as ["site", string, Record<string, string>])[2]; return {} }
+  const full = new Set<string>(), waiting = new Set<string>()
+  let name = ""
+  for (const b of now()) { const p = open<SitePart>(b); if (p[0] === "db") name = p[1].name; if (p[0] === "rows") full.add(name) }
+  for (const b of waits()) { const p = open<SitePart>(b); if (p[0] === "db") waiting.add(p[1].name) }
+  to.add(["site", origin, { ...local(waits()), ...local(now()) }])
+  for (const [parts, takes] of [[now, (d: string) => full.has(d) || !waiting.has(d)], [waits, (d: string) => !full.has(d)]] as const) {
+    let is = false
+    for (const b of parts()) { const p = open<SitePart>(b); if (p[0] === "db") is = takes(p[1].name); if (p[0] === "lost") lost = true; else if (p[0] !== "site" && is) to.add(b) }
+  }
+  if (lost) to.add(["lost"])
 }
 /** Into a browser that is empty. A cookie that can't be put back keeps nothing else from arriving. */
 export async function putCookies(context: BrowserContext, on: <T>(run: (page: Page) => Promise<T>) => Promise<T>, cookies: Cookie[]): Promise<void> {
@@ -270,12 +373,12 @@ export async function putCookies(context: BrowserContext, on: <T>(run: (page: Pa
 }
 
 /** What of it is written down beside the profile: which sites it was at, whom it looks like, its turn, and what has arrived but isn't put in yet. */
-export function openLedger(own: string) {
+export function openLedger(own: string, isFull: () => boolean) {
   const file = (name: string) => path.join(own, name)
   const read = <T>(name: string, none: T): T => { try { return JSON.parse(fs.readFileSync(file(name), "utf8")) as T } catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT" && !(e instanceof SyntaxError)) throw e; return none } }
   const write = (name: string, data: string | Buffer) => { fs.mkdirSync(own, { recursive: true, mode: 0o700 }); fs.writeFileSync(file(`${name}.new`), data, { mode: 0o600 }); fs.renameSync(file(`${name}.new`), file(name)) }
   const sites = new Set(read<string[]>("sites.json", []))
-  const waits = openSites(file("waits")), coming = file("coming.gz")
+  const waits = openSites(file("waits"), isFull), coming = file("coming.gz")
   return {
     sites,
     at(origin: string): void { if (!sites.has(origin)) { sites.add(origin); write("sites.json", JSON.stringify([...sites])) } },

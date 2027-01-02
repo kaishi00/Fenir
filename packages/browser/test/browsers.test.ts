@@ -837,9 +837,11 @@ describe("files", { ...real, tags: ["browser.files"] }, () => {
     waiting[1]!()
     const own = await opens
     await until("the bot's", () => came === 2)
+    // A busy computer can take long to say that it came.
+    const all = [own], names = () => [...new Set(all.flatMap((x) => x.files ?? []).map((f) => f.name))]
     await pause(1000)
-    const last = await b.act("nova", "c1", { do: "read" })
-    assert.deepEqual([...new Set([own, last].flatMap((x) => x.files ?? []).map((f) => f.name))], ["bot.txt"])
+    for (const end = Date.now() + 30_000; all.push(await b.act("nova", "c1", { do: "read" })), !names().length && Date.now() < end;) await pause(200)
+    assert.deepEqual(names(), ["bot.txt"], JSON.stringify(all.slice(0, 5)))
   })
 
   test("a file that the person asked for stays theirs also when the bot asks for the same one in another part of the page", async (t) => {

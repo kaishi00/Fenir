@@ -8,12 +8,13 @@ import { setTimeout as pause } from "node:timers/promises"
 import { describe, test } from "node:test"
 import type { Browsers } from "../src/index.ts"
 import { startChromium } from "../src/box.ts"
-import { siteIn } from "../src/state.ts"
-import { arrive, filter, folder, inApp, leave, linux, pack, person, ref, unpack, until, type State } from "./rig.ts"
+import { arrive, filter, folder, framesOf, inApp, leave, linux, pack, person, ref, unpack, until, type State } from "./rig.ts"
 
 const at = "http://site.test/"
 /** It knows who someone is by a cookie that no script sees, and keeps more in every way that there is. */
+let films: http.RequestListener | undefined
 const shop: http.RequestListener = (q, r) => {
+  if (films && q.url === "/films") return films(q, r)
   if (q.url === "/in") r.setHeader("set-cookie", ["who=ana; HttpOnly; SameSite=Lax; Max-Age=9999", "now=1; Path=/"]).writeHead(302, { location: "/" })
   r.end(`<title>Shop</title><p id=who>${/who=ana/.test(q.headers.cookie ?? "") && /now=1/.test(q.headers.cookie ?? "") ? "Hello Ana" : "Nobody"}</p><p id=kept></p><input aria-label=Note><a href=/in>In</a><button onclick="fetch('/clicked')">Buy</button><script>
     const q = indexedDB.open("shop", 3)
@@ -132,8 +133,8 @@ describe("a bot's browser moves", { skip: !linux && !inApp, timeout: 240_000, co
     over.abort()
     assert.deepEqual(names(unpack(copies.at(-1)!)), all)
     await there.rest("nova")
-    const waits = fs.globSync(path.join(to, "**/waits/*.gz"))[0]!, [, kept] = siteIn(fs.readFileSync(waits))
-    assert.deepEqual(kept.dbs.map((d) => (d as { name: string }).name), ["wrong"])
+    const waits = fs.globSync(path.join(to, "**/waits/*.gz"))[0]!, kept = framesOf(fs.readFileSync(waits)) as [string, { name: string }][]
+    assert.deepEqual(kept.filter((p) => p[0] === "db").map((p) => p[1].name), ["wrong"])
     await there.act("nova", "c1", { do: "read" })
     assert.ok(fs.existsSync(waits))
     const last = await leave(there, "nova")
@@ -227,6 +228,31 @@ describe("a bot's browser moves", { skip: !linux && !inApp, timeout: 240_000, co
       const s = unpack((await leave(b, "nova")).data)
       assert.deepEqual([rows(s, "shop"), rows(s, "more")], [1, 3])
     })
+  })
+
+  test("a site's databases go along whatever their size, and however much else it keeps", { timeout: 120_000 }, async (t) => {
+    const { here, there } = await two(t), size = 6 << 20, mb = 42
+    const page = (q: http.IncomingMessage, r: http.ServerResponse) => r.end(`<p id=is></p><script>
+      const q = indexedDB.open("films", 1)
+      q.onupgradeneeded = () => q.result.createObjectStore("f", { keyPath: "id" })
+      q.onsuccess = async () => {
+        const db = q.result, f = () => db.transaction("f", "readwrite").objectStore("f"), end = (r) => new Promise((ok) => { r.onsuccess = () => ok(r.result) })
+        if (location.hash === "#fill") for (let id = 0; id < ${mb / 6}; id++) { const b = new Uint8Array(${size}); for (let i = 0; i < b.length; i += 65536) crypto.getRandomValues(b.subarray(i, i + 65536)); b[0] = id; await end(f().put({ id, b })) }
+        if (location.hash === "#fill") for (let id = 100; id < 400; id++) await end(f().put({ id, b: new Uint8Array([id % 200]) }))
+        const all = await end(f().getAll())
+        is.textContent = all.length + " films, " + all.reduce((n, x) => n + x.b.length, 0) + " bytes, last " + all.at(-1).b[0]
+      }
+    </script>`)
+    films = page
+    t.after(() => { films = undefined })
+    await go(here, "nova", "c1", "http://site.test/films#fill")
+    const is = async (b: Browsers) => (await b.act("nova", "c1", { do: "read" })).page!.text, all = new RegExp(`307 films, ${mb * (1 << 20) + 300} bytes, last ${399 % 200}`)
+    await until("the films", async () => all.test(await is(here)))
+    const parcel = await leave(here, "nova")
+    assert.ok(parcel.data.length > mb * (1 << 20))
+    await arrive(there, "nova", parcel, 1)
+    await go(there, "nova", "c1", "http://site.test/films")
+    await until("the films there", async () => all.test(await is(there)))
   })
 
   test("one that isn't taken in the end goes on where it is, with what a browser forgets when it closes", async (t) => {

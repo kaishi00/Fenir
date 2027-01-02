@@ -7,9 +7,8 @@ import path from "node:path"
 import { once } from "node:events"
 import type { AddressInfo } from "node:net"
 import type { TestContext } from "node:test"
-import { gunzipSync, gzipSync } from "node:zlib"
 import { openBrowsers, type Browsers, type Place } from "../src/index.ts"
-import { pieces, type Rest, type Site } from "../src/state.ts"
+import { open, packed, pieces, type Db, type Rest, type SitePart } from "../src/state.ts"
 
 export const linux = process.platform === "linux"
 type Options = Parameters<typeof openBrowsers>[1] & object
@@ -52,9 +51,9 @@ export async function person(t: TestContext, pages: Record<string, string> | htt
   const f = await filter(t, dir, { "site.test": web.port, "other.test": web.port, "third.test": web.port, ...o.names })
   const place: Place = { folder: dir, wayOut: f.at, check: async () => undefined, ...o.place }
   const all: Browsers[] = []
-  const open = () => { const b = (app ?? openBrowsers)(place, o); all.push(b); return b }
+  const start = () => { const b = (app ?? openBrowsers)(place, o); all.push(b); return b }
   t.after(async () => { for (const b of all) await b.close() })
-  return { dir, web, filter: f, place, open, browsers: open() }
+  return { dir, web, filter: f, place, open: start, browsers: start() }
 }
 /** The reference of the first line that has this. */
 export function ref(text: string | undefined, line: RegExp): string {
@@ -70,15 +69,30 @@ export async function until(what: string, is: () => unknown, ms = 30_000): Promi
 }
 
 /** What a browser holds, all at once. */
+type Site = { local: Record<string, string>; dbs: (Omit<Db, "stores"> & { stores: (Db["stores"][number] & { rows: unknown[] })[] })[]; lost?: true }
 export type State = Rest & { sites: Record<string, Site> }
 export type Parcel = { data: Buffer; secrets: string[] }
-export const pack = ({ sites, ...rest }: State): Buffer => Buffer.concat([...pieces({ rest, sites: () => Object.entries(sites).map((x) => gzipSync(JSON.stringify(x))) })])
-export function unpack(b: Buffer): State {
-  const all: any[] = []
-  for (let at = 0, n; at < b.length; at += 4 + n) { n = b.readUInt32BE(at); all.push(JSON.parse(gunzipSync(b.subarray(at + 4, at + 4 + n)).toString())) }
-  const [rest, ...sites] = all
-  return { ...rest, sites: Object.fromEntries(sites) }
+function* parts(origin: string, { local, dbs, lost }: Site): Generator<SitePart> {
+  yield ["site", origin, local]
+  for (const d of dbs) {
+    yield ["db", { ...d, stores: d.stores.map(({ rows: _, ...s }) => s) }]
+    for (const [n, { rows }] of d.stores.entries()) for (let at = 0; at < rows.length; at += 1000) yield ["rows", n, rows.slice(at, at + 1000) as [unknown, unknown][]]
+  }
+  if (lost) yield ["lost"]
 }
+export const pack = ({ sites, ...rest }: State): Buffer => Buffer.concat([...pieces({ rest, sites: () => Object.entries(sites).flatMap(([origin, x]) => [...parts(origin, x)].map(packed)) })])
+export function unpack(b: Buffer): State {
+  const [rest, ...all] = framesOf(b), sites: State["sites"] = {}
+  let now: Site
+  for (const p of all as SitePart[]) {
+    if (p[0] === "site") now = sites[p[1]] = { local: p[2], dbs: [] }
+    else if (p[0] === "db") now!.dbs.push({ ...p[1], stores: p[1].stores.map((s) => ({ ...s, rows: [] })) })
+    else if (p[0] === "rows") now!.dbs.at(-1)!.stores[p[1]]!.rows.push(...p[2])
+    else now!.lost = true
+  }
+  return { ...rest as Rest, sites }
+}
+export function framesOf(b: Buffer): unknown[] { const all: unknown[] = []; for (let at = 0, n; at < b.length; at += 4 + n) { n = b.readUInt32BE(at); all.push(open(b.subarray(at + 4, at + 4 + n))) } return all }
 export async function leave(b: Browsers, bot: string): Promise<Parcel> { const all: Buffer[] = [], secrets = await b.leave(bot, async (p) => { all.push(p) }); return { data: Buffer.concat(all), secrets } }
 /** In two pieces, as a large one comes. */
 export async function arrive(b: Browsers, bot: string, { data, secrets }: Parcel, epoch: number, gone?: string): Promise<void> {

@@ -6,7 +6,7 @@ import fs from "node:fs"
 import path from "node:path"
 import { setTimeout as pause } from "node:timers/promises"
 import { cannot, dense, placesOf, startChromium, type BrowserContext, type CDPSession, type Dialog, type Download, type Frame, type Locator, type Page, type Request, type Response } from "./box.ts"
-import { cookiesOf, joined, likeOf, openLedger, openSites, pieces, putCookies, putSession, putSites, restIn, sessionOf, siteIn, siteOf as keptBy, sitesIn, type Copy, type Ledger, type Site, type Sites } from "./state.ts"
+import { cookiesOf, indexOf, join, likeOf, open as partIn, openLedger, openSites, pieces, putCookies, putSession, putSites, readSite, restIn, sessionOf, sitesIn, waitsFor, type Copy, type Ledger, type SitePart, type Sites } from "./state.ts"
 import { openKept, type Kept as KeptTabs, type Moved } from "./kept.ts"
 import { NoBrowser, type Place } from "./place.ts"
 import { openSecrets, valuesIn, wordsIn, type Secrets } from "./secrets.ts"
@@ -207,6 +207,7 @@ function wentWrong(e: unknown, acted: boolean): { done: "no" | "unknown"; why: s
 /** `mostFile`: how many bytes a download can have. `most`: how many run at once. `idleMs`: how long one runs that nobody uses. `start`: what starts a bot's browser, if not Chromium in a box. */
 export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; mostFile?: number; restMs?: number; holdMs?: number; quietMs?: number; againMs?: number; program?: string; start?: (bot: string, own: string, anew: boolean) => Promise<BrowserContext> } = {}) {
   const { mostFile = 25 << 20, most = Infinity, idleMs = 10 * 60_000, restMs: rest = restMs, holdMs = 10 * 60_000, quietMs: calm = quietMs, againMs = 60_000 } = o
+  const isFull = () => { const { bavail, bsize } = fs.statfsSync(place.folder); return bavail * bsize < leastFree }
   const browsers = new Map<string, Browser>(), secrets = new Map<string, Secrets>()
   const over = new AbortController()
   let starting: Promise<unknown> = Promise.resolve()
@@ -225,9 +226,9 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     if (!botId.test(bot)) throw new NoBrowser("There is no such bot.")
     return browsers.getOrInsertComputed(bot, () => {
       const own = path.join(place.folder, "browser", bot)
-      const read = openSites(path.join(own, "read"))
+      const read = openSites(path.join(own, "read"), isFull)
       read.clear() // what another process read says nothing anymore
-      return { ledger: openLedger(own), read, fresh: new Set(), hidden: new Set(), moving: 0, leaves: false, changed: false, followers: new Set(), bot, own, context: undefined, kept: openKept(own), chats: new Map(), used: Date.now(), ending: Promise.resolve(), gone: false, live: false }
+      return { ledger: openLedger(own, isFull), read, fresh: new Set(), hidden: new Set(), moving: 0, leaves: false, changed: false, followers: new Set(), bot, own, context: undefined, kept: openKept(own), chats: new Map(), used: Date.now(), ending: Promise.resolve(), gone: false, live: false }
     })
   }
   function chatOf(b: Browser, id: string): Chat {
@@ -511,18 +512,18 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
         const context = await (o.start ? o.start(b.bot, b.own, !!arrived) : startChromium({ ...place, wayOut: typeof place.wayOut === "string" ? place.wayOut : place.wayOut(b.bot) }, b.own, { ...(o.program ? { program: o.program } : {}), anew: !!arrived, like: b.ledger.like() }))
         try {
           const on = <T>(run: (page: Page) => Promise<T>) => hiddenly(b, context, run)
-          const waits = (origin: string, left: Site | undefined) => { if (left) b.ledger.waits.set(origin, left); else b.ledger.waits.delete(origin) }
           if (arrived) {
             await putCookies(context, on, restIn(arrived).cookies)
             b.ledger.waits.clear() // from a try that broke off
-            await putSites(on, sitesIn(arrived).map(siteIn), waits)
+            const its = new Map(indexOf(arrived))
+            await putSites(on, its, (origin, left) => { if (left) waitsFor(b.ledger.waits, origin, its.get(origin)!(), left) })
             const failed = b.ledger.waits.origins()
             if (failed.length) for (const c of b.chats.values()) c.notes.push(`What these sites kept in the browser couldn't all be put back yet, so they may ask to sign in again. It is kept, and tried again later: ${failed.join(", ")}`)
             b.ledger.isIn()
           } else {
             const stayed = b.ledger.stayed()
             if (stayed.length) await putCookies(context, on, stayed)
-            await putSites(on, waiting(b), waits)
+            await putSites(on, waiting(b), (origin, left) => { if (left) waitsFor(b.ledger.waits, origin, b.ledger.waits.parts(origin), left); else b.ledger.waits.delete(origin) })
           }
           b.ledger.isBack()
         } catch (e) { await context.close().catch(() => {}); throw e } // it ended, and the next one begins with the same
@@ -542,7 +543,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     return start
   }
 
-  const waiting = (b: Browser) => b.ledger.waits.origins().values().map((origin): [string, Site] => [origin, b.ledger.waits.get(origin)!])
+  const waiting = (b: Browser) => b.ledger.waits.origins().map((origin): [string, () => Iterable<Buffer>] => [origin, () => b.ledger.waits.parts(origin)])
   /** What sites kept and couldn't be put back is tried again while the browser runs, less and less often. */
   async function putLater(b: Browser, context: BrowserContext): Promise<void> {
     let open = true
@@ -552,7 +553,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       if (!open) return
       await putSites((run) => hiddenly(b, context, run), waiting(b), (origin, left) => {
         if (!open) return // it can hold something else by now
-        if (left) b.ledger.waits.set(origin, left)
+        if (left) waitsFor(b.ledger.waits, origin, b.ledger.waits.parts(origin), left)
         else b.ledger.waits.delete(origin)
         b.fresh.add(origin)
         b.changed = true
@@ -621,11 +622,16 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       return await hiddenly(b, context, async (page) => {
         for (const origin of b.ledger.sites) {
           if (b.read.has(origin) && !b.fresh.has(origin) && !open.has(origin)) continue
-          const waits = b.ledger.waits.get(origin) // from before, since it can be put back while this is read
-          const site = await keptBy(page, origin)
-          // One that can't be read now is as it was the last time.
-          b.read.set(origin, joined(site ?? { ...(b.read.get(origin) ?? { local: {}, dbs: [] }), lost: true }, waits))
-          if (site) b.fresh.delete(origin)
+          const waits = b.ledger.waits.hold(origin) // from before, since it can be put back while this is read
+          try {
+            const now = b.read.begin(origin), is = await readSite(page, origin, now)
+            if (is) { now.end(); b.fresh.delete(origin) } else now.drop()
+            if (is && !waits) continue
+            // One that can't be read now is as it was the last time.
+            const to = b.read.begin(origin)
+            join(to, origin, () => b.read.parts(origin), () => waits?.parts() ?? [], !is)
+            to.end()
+          } finally { waits?.drop() }
         }
         const like = o.start ? await likeOf(page) : b.ledger.like(), chats = b.kept.all()
         for (const c of b.chats.values()) if (chats[c.id] && c.open && !c.opening) chats[c.id] = { ...chats[c.id]!, sessions: await Promise.all(c.tabs.map(async (t) => (t.session ? t.session : t.dialog ? null : await sessionOf(t.page) ?? null))) }
@@ -672,7 +678,6 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       }
     } finally { b.followers.delete(give) }
   }
-  const isFull = () => { const { bavail, bsize } = fs.statfsSync(place.folder); return bavail * bsize < leastFree }
   /** Gives all that it holds, piece by piece, and ends here. If that can't be read, it goes on as it is. Gives what the bot must not read. */
   async function leave(bot: string, put: (piece: Buffer) => Promise<void>): Promise<string[]> {
     const b = browserOf(bot), s = await copyOf(b)
@@ -699,7 +704,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     b.followers.clear()
     await stop(b)
     b.read.clear()
-    for (const x of sitesIn(b.ledger.coming)) { const [origin, site] = siteIn(x); b.read.set(origin, site); if (site.lost) lost.push(origin) }
+    for (const [origin, parts] of indexOf(b.ledger.coming)) { const to = b.read.begin(origin); for (const x of parts()) { to.add(x); if (partIn<SitePart>(x)[0] === "lost") lost.push(origin) } to.end() }
     b.ledger.arrive(s, b.read.origins())
     b.fresh.clear()
     secretsOf(bot).add(...secrets)
