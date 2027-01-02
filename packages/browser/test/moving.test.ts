@@ -120,7 +120,8 @@ describe("a bot's browser moves", { skip: !linux && !inApp, timeout: 90_000, con
     const wrong = { name: "wrong", version: 1, stores: [{ name: "s", keyPath: "id", auto: false, indexes: [], rows: [[1, {}]] }] }
     await there.arrive("nova", { data: pack({ ...state({ "http://other.test": { local: { half: "1" }, dbs: [wrong] }, "http://site.test": { local: { theme: "dark" }, dbs: [] } }), chats }), secrets: [] }, 1)
     const d = await there.act("nova", "c1", { do: "read" })
-    assert.match(d.page!.text, /dark/)
+    // The page shows it only once its database is open.
+    await until("what the other site keeps", async () => /dark/.test((await there.act("nova", "c1", { do: "read" })).page!.text))
     assert.match(JSON.stringify(d), /couldn't be put back[^"]*other\.test/)
     // Where it goes on next has all of it again to try.
     assert.deepEqual(unpack((await there.leave("nova")).data).sites["http://other.test"]!.dbs, [wrong])
