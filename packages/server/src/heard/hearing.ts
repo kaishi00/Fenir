@@ -147,7 +147,7 @@ export function openHearing(server: Server, o: Options = {}, changed: () => void
   const keeps = () => JSON.parse(server.setting("hearing keeps", () => String(usualKeeps))) as number | null, owns = (person: string): void => { if (server.db.prepare("SELECT role FROM people WHERE id = ?").get(person)?.role !== "owner") throw new Refused("Only the owner can change this.") }
   const on = () => server.setting("hearing", () => (o.first ? "on" : "off")) === "on"
   const sounds = () => on() && server.setting("hearing sounds", () => "on") === "on"
-  let off = new AbortController(), jobs: Job[] = [], timer: NodeJS.Timeout | undefined, more = -Infinity, gets: Promise<unknown> = Promise.resolve(), looking: Promise<unknown> = Promise.resolve(), fetching: { size: number; got: number } | undefined, problem: string | undefined
+  let off = new AbortController(), jobs: Job[] = [], timer: NodeJS.Timeout | undefined, more = -Infinity, extra = -Infinity /* when the last sound beside another one began */, gets: Promise<unknown> = Promise.resolve(), looking: Promise<unknown> = Promise.resolve(), fetching: { size: number; got: number } | undefined, problem: string | undefined
 
   const mine = (person: string): string[] => { const r = server.db.prepare("SELECT languages FROM speaks WHERE person = ?").get(person); return r ? (JSON.parse(r.languages as string) as string[]).filter((l) => by.languages.includes(l)) : [] }
   /** Saving how far it is can fail too, when the disk is full. Nothing else depends on it. */
@@ -185,13 +185,14 @@ export function openHearing(server: Server, o: Options = {}, changed: () => void
     await before // of the same one, which is heard anew
     try {
       const mine = making.getOrInsertComputed(person, () => new Set())
-      // One for each person, and more as there is memory, as with the hearing.
+      // One for each person, and more as there is memory that no recording waits for. It takes no turn from those: words come first.
       for (;;) {
         all.throwIfAborted()
         const least = keeps()
         if (!mine.size || least === null) break
-        if (Date.now() - more >= showsMs && (o.free ?? freeMemory)() >= least * 1e6) { more = Date.now(); break }
-        await Promise.race([...mine, sleep(showsMs, all)])
+        if (Date.now() - Math.max(more, extra) >= showsMs && !jobs.some((j) => j.after <= Date.now()) && (o.free ?? freeMemory)() >= least * 1e6) { extra = Date.now(); break }
+        const over = new AbortController()
+        await Promise.race([...mine, sleep(showsMs, AbortSignal.any([all, over.signal]))]).finally(() => over.abort())
       }
       const made = opener.copy(fs.realpathSync(dir), from, path.join(path.dirname(from), path.basename(copy.to)), all, 0, alongMost + 1), ends = made.catch(() => {}).then(() => { mine.delete(ends) })
       mine.add(ends)
