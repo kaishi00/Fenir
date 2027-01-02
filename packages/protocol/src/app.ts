@@ -178,11 +178,13 @@ export type Step = { at: number; state: Task["state"]; why: Task["why"]; by: "pe
  * `said`, in "then": the findings about work that was finished by then. "event": what a chat waited for outside of Fenir is over, and `what` is how its bot named that. "came": it happened, and the text, which others can have written, says more. "late": it didn't in time. "without": the person didn't want it to wait any more. "gone": they took away where it was to come from. `whole`: the text was too long for one message, and all of it is saved under that ID. `size`: its letters.
  */
 export type Card = { kind: "goal"; with?: string[] } | { kind: "part" | "check" | "how" | "back" | "meanwhile" } | Followed | { kind: "told"; from: string; asked?: string[]; words?: true } | { kind: "then"; tasks: Came[]; group?: string; early?: true; idle?: number; said?: string[]; /** Those whose changes to code don't go together, and in which files. */ apart?: Apart[] } | { kind: "limit"; group: string; most?: number; now?: number | null } | ({ kind: "task"; helper?: true; /** Its bot goes on once all of them have ended, and says what came of them. */ then?: true; /** A scheduled task tells this here, so the person reads all of it in the chat. */ result?: true } & Came)
-  | { kind: "finding"; task: string; title: string } | { kind: "question"; task: string; title: string; reads?: true } | { kind: "answer"; task: string | null; title: string; wrong?: true } | { kind: "event"; what: string; how: (typeof eventHows)[number]; whole?: { id: string; size: number } } | Reminded | Resulted | Found | Long
+  | { kind: "finding"; task: string; title: string } | { kind: "question"; task: string; title: string; reads?: true } | { kind: "answer"; task: string | null; title: string; wrong?: true } | { kind: "event"; what: string; how: (typeof eventHows)[number]; whole?: { id: string; size: number } } | Reminded | Resulted | Found | Long | Going
 /** What a bot found when it came back to something by itself. `wake`: the conversation of its own in which it looked. */
 export type Followed = { kind: "followed"; wake: string }
-/** A check takes much longer than it used to, or can't start, or a `command` of this chat takes long. Its text says so, and it goes on. */
-export type Long = { kind: "long"; schedule: string } | { kind: "long"; command: string }
+/** A check takes much longer than it used to, or can't start. Its text says so, and it goes on. */
+export type Long = { kind: "long"; schedule: string }
+/** A `command` of this chat takes long. Its text says so, and it goes on. */
+export type Going = { kind: "going"; command: string }
 /** What the command of a scheduled task found, before a bot was asked. `code`: what it ended with, null if it didn't end by itself. The words are from outside, whoever wrote the command. */
 export type Found = { kind: "found"; command: string; code: number | null }
 /** A scheduled task has ended, and its bot acts on what came of it, as `act` says. `schedule`: null once that is gone. `for`: the bot that did the run, by which the answer's rights go. The server says so, never the report. */
@@ -516,7 +518,8 @@ function parseCard(x: unknown): Card | null {
     case "answer": return { kind: c.kind, task: c.task === null ? null : id(c.task, "task"), title: text(c.title, "title"), ...(c.wrong === true ? { wrong: true } : {}) }
     case "result": return { kind: c.kind, ...parseCame(c), schedule: c.schedule === null ? null : id(c.schedule, "schedule"), for: id(c.for, "for"), act: text(c.act, "act") }
     case "found": return { kind: c.kind, command: text(c.command, "command"), code: c.code === null ? null : integer(c.code, "code", -Number.MAX_SAFE_INTEGER) }
-    case "long": return c.command === undefined ? { kind: c.kind, schedule: id(c.schedule, "schedule") } : { kind: c.kind, command: id(c.command, "command") }
+    case "long": return { kind: c.kind, schedule: id(c.schedule, "schedule") }
+    case "going": return { kind: c.kind, command: id(c.command, "command") }
     case "event": return { kind: c.kind, what: text(c.what, "what"), how: oneOf(c.how, "how", eventHows), ...(c.whole === undefined ? {} : { whole: ((w) => ({ id: id(w.id), size: integer(w.size, "size") }))(object(c.whole, "whole")) }) }
     case "reminder": return { kind: c.kind, schedule: c.schedule === null ? null : id(c.schedule, "schedule"), due: integer(c.due, "due"), zone: text(c.zone, "zone"), more: integer(c.more, "more"), done: c.done === null ? null : integer(c.done, "done"), again: c.again === true }
   }

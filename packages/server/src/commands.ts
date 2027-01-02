@@ -95,9 +95,10 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
   }
   /** Tells its person in its chat that it takes long. What runs for a schedule is told there. */
   function takesLong(space: Db, row: Row): boolean {
-    if (row.chat === null || row.late !== null || row.stop || row.began === null || now() - row.began < lateMs || (JSON.parse(row.command) as Command).job !== row.chat) return false
+    const c = JSON.parse(row.command) as Command
+    if (row.chat === null || row.late !== null || row.stop || row.began === null || now() - row.began < lateMs || c.job !== row.chat) return false
     space.prepare("UPDATE commands SET late = ? WHERE id = ?").run(now(), row.id)
-    const { id } = fenirSays(space, row.chat, { kind: "long", command: row.id } satisfies Card, { now: now(), text: "A command has been running for an hour. It goes on until it ends, and you can stop it at any time." })
+    const { id } = fenirSays(space, row.chat, { kind: "going", command: row.id } satisfies Card, { now: now(), text: c.timeoutMs === undefined ? "A command has been running for an hour. It goes on until it ends, and you can stop it at any time." : "A command has been running for an hour. It goes on, and you can stop it at any time." })
     noteReminder(space, id, row.id, now())
     return true
   }
@@ -303,7 +304,7 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
           for (const row of rows.values()) {
             const report = reports.get(row.id)
             reports.delete(row.id)
-            const set = (state: State) => { if (state !== row.state) { s.prepare("UPDATE commands SET state = ?1, began = iif(?1 = 'running', coalesce(began, ?2), began) WHERE id = ?3").run(state, now(), row.id); if (state === "running") { showAgain(s, row.id); news.push(row.id) } } }, end = (...x: Parameters<typeof settle>) => { settle(...x); news.push(row.id) }
+            const set = (state: State) => { if (state !== row.state) { s.prepare("UPDATE commands SET state = ? WHERE id = ?").run(state, row.id); if (state === "running") { showAgain(s, row.id); news.push(row.id) } } }, end = (...x: Parameters<typeof settle>) => { settle(...x); news.push(row.id) }
             switch (decide(row.state, record, report?.state)) {
               case "send":
                 if (row.held && !row.stop) break // its files aren't there yet
@@ -325,12 +326,14 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
               case "take":
                 if (report!.state === "running") {
                   if (row.state !== "running") set("running")
-                  if (report!.away !== "ready" && (report!.away ?? null) !== row.away) { s.prepare("UPDATE commands SET away = ?1, began = iif(?1 = 'before', NULL, coalesce(began, ?2)) WHERE id = ?3").run(report!.away ?? null, now(), row.id); showAgain(s, row.id); news.push(row.id) }
+                  if (report!.away !== "ready" && (report!.away ?? null) !== row.away) { s.prepare("UPDATE commands SET away = ? WHERE id = ?").run(report!.away ?? null, row.id); showAgain(s, row.id); news.push(row.id) }
+                  const began = report!.away === "before" || report!.away === "ready" ? null : row.began ?? now() // on another machine, only once it was sent there
+                  if (began !== row.began) { s.prepare("UPDATE commands SET began = ? WHERE id = ?").run(began, row.id); row.began = began; showAgain(s, row.id); news.push(row.id) }
                   // Nothing was sent yet, so what was changed meanwhile counts.
                   if ((report!.away === "before" || report!.away === "ready") && !row.stop && notFar(space, row, JSON.parse(row.command) as Command)) { s.prepare("UPDATE commands SET stop = 1 WHERE id = ?").run(row.id); row.stop = 1 }
                   if (row.stop && !report!.stopping) answer.stop.push(row.id)
                   if (!row.stop && report!.away === "ready" && report!.ask) (answer.go ??= []).push(report!.ask)
-                  if (takesLong(s, row)) { news.push(row.id); tell.add(row.person) }
+                  if (report!.away === undefined && takesLong(s, row)) { news.push(row.id); tell.add(row.person) }
                 } else {
                   const whole = wholeOf(s, row, report!.output)
                   end(s, row.id, report!.outcome!, whole === "lost" ? undefined : report!.output) // what was forgotten meanwhile could be in it

@@ -5,9 +5,9 @@ import { tooLong, type Command } from "@fenir/protocol"
 import { portionOf } from "./portion.ts"
 import type { Server } from "./storage.ts"
 
-/** As long as it needs, unless someone said otherwise: whoever asks for it, in `minutes`, or the owner for everyone else's commands. */
-export function timeOf(server: Server, person: string, minutes?: number | null): { timeoutMs?: number } {
-  const { hours } = server.db.prepare("SELECT role FROM people WHERE id = ?").get(person)?.role === "owner" ? { hours: null } : portionOf(server), ms = minutes ? minutes * 60_000 : hours === null ? undefined : hours * 3600_000
+/** As long as it needs, unless someone said otherwise: whoever asks for it, in `minutes`, or the owner for what everyone else runs on Fenir's own computer, which `shared` is. */
+export function timeOf(server: Server, person: string, minutes?: number | null, shared = true): { timeoutMs?: number } {
+  const { hours } = !shared || server.db.prepare("SELECT role FROM people WHERE id = ?").get(person)?.role === "owner" ? { hours: null } : portionOf(server), ms = minutes ? minutes * 60_000 : hours === null ? undefined : hours * 3600_000
   return ms === undefined ? {} : { timeoutMs: ms }
 }
 

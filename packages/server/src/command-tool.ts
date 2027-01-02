@@ -110,7 +110,7 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, le
   }
   const sent = (a: Access, chat: string, x: Order): Omit<Command, "id" | "space"> => ({
     job: chat, command: x.command, shell: (x.computer ? computers.still(a, x.computer.id, x.computer.name).platform : commands.platform(a)) === "win32" ? "powershell" : "bash",
-    level: x.level === "contained" ? "contained" : "trusted", hosts: x.hosts, ...(x.web ? { web: true as const } : {}), ...timeOf(server, a.person, x.minutes),
+    level: x.level === "contained" ? "contained" : "trusted", hosts: x.hosts, ...(x.web ? { web: true as const } : {}), ...timeOf(server, a.person, x.minutes, !x.computer),
     // There is no box there, and nobody but the owner's bots gets this far (limits.ts).
     ...(x.machine ? { shell: "bash", level: "trusted", hosts: [], machine: farOf(a, x.machine, x.level) } : {}),
   })
@@ -251,7 +251,7 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, le
     properties: {
       command: { type: "string", description: "Nobody can type into it" },
       sites: { type: "array", items: { type: "string" }, description: "Names of the sites it has to reach, where it can't reach them anyway" },
-      minutes: { type: "integer", description: `Only if it has to be stopped after so many. Otherwise it runs until it ends. With a code: how long to wait, ${again} if you don't say` },
+      minutes: { type: "integer", description: `After how many to stop it, if ever. With a code: how long to wait, ${again} if you don't say` },
       code: { type: "string", description: "In place of a command: one that you started. Waits until it ends" },
       stop: { type: "boolean", description: "With a code: stops it" },
       give: { type: "array", items: { type: "string" }, description: "Files from there that the person gets to see, play or save. Also without a command" },

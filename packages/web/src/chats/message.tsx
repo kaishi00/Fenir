@@ -136,7 +136,7 @@ export function Told({ of: m }: { of: Extract<Message, { from: "fenir" }> }) {
     {card.whole && <p><a className="button small" href={`/v1/chats/${m.chat}/commands/${card.whole.id}/output`} download="output.txt" aria-label={say("Download all of it: {what}", { what: card.what })}>{say("Download all of it")}</a></p>}
   </article>
   if (card?.kind === "back") return <p className="remembered small muted"><Icon name="globe" size={16} /><span>{say("You gave the browser back")}</span></p>
-  if (card?.kind === "long" && "command" in card) return <LongCommand id={card.command} of={m} />
+  if (card?.kind === "going") return <LongCommand id={card.command} of={m} />
   if (card?.kind === "long") return <article className="reply"><p className="reply-name"><b>{say("A check takes long")}</b><time className="small muted" dateTime={new Date(m.created).toISOString()}>{timeOf(m.created)}</time></p><p>{m.text}</p><a className="text-button" {...linkTo({ id: "soon", schedule: card.schedule })}>{say("Look at it")}</a></article>
   if (card?.kind === "reminder") return <Came of={card} text={m.text} at={m.created} />
   if (card?.kind === "followed") return <article className="reply"><p className="reply-name"><b>{bot?.name}</b><time className="small muted" dateTime={new Date(m.created).toISOString()}>{timeOf(m.created)}</time></p><Markdown text={m.text} live="" />{m.did?.map((d, i) => d.kind === "schedule" && <SetBy key={i} of={d.schedule} bot={bot} />)}</article>
