@@ -27,7 +27,7 @@ const shape = '"follow": [{"what": "...", "why": "...", "next": "...", "quote": 
 const rules = (lines: string, now: string) => `- "follow": what the assistant could usefully come back to by itself later, although nobody asks: something the person still has to do or decide by some day, something they wait for or want to happen, something ahead that a look beforehand would help with, and what the assistant said it would do later. Mostly there is nothing. Leave out what is finished, questions that were answered, vague ideas for some day, and what is only other people's business.
   Write it for someone who comes back to it without the chat and has to go on from there, in the person's language. "what": what it is, with full dates and names. "why": what depends on it for the person, in one sentence. "next": what to look up or check then and what counts in it, or that there is nothing to look up and only a reminder helps. Each is one or two short sentences, with nothing that wasn't said.
   "quote" is copied word for word, and "by" is whose words they are, "person" or "assistant". "when" is the first moment when looking at it is useful, with enough time left to act on it, or null if nothing says when. For what happens at a set time it is that time, not before. "until" is when it is no use any more, or null.
-- "change": for follow-ups that are open already, below, and that the person's words settle or move, in whatever language. "state" is "done" if it happened or isn't needed any more, "dismissed" if they don't want to hear of it, "moved" with a new "when" and "until". "quote" is copied from their words. "what", "why" and "next" are only for "moved", where the old ones aren't right any more. Never list one of those again in "follow".
+- "change": for follow-ups that are open already, below, and that the person's words settle or move, in whatever language. "state" is "done" if it happened or isn't needed any more, "dismissed" if they don't want to hear of it, "moved" with a new "when" and "until". There, "until" is null if they said nothing about it, and "none" if it has no last day any more. "quote" is copied from their words. "what", "why" and "next" are only for "moved", where the old ones aren't right any more. Never list one of those again in "follow".
 
 It is now ${now}. Open follow-ups:
 ${lines || "None."}`
@@ -66,7 +66,7 @@ export function followsIn(answer: string): Found | undefined {
   const items = (x: unknown) => (Array.isArray(x) ? x : []).filter((i) => typeof i === "object" && i !== null) as Record<string, unknown>[]
   const some = (x: unknown) => (typeof x === "string" && x.trim() ? x.trim() : undefined), cut = (x: unknown, name: "what" | "why" | "look") => { const t = some(x); return t === undefined ? {} : { [name]: short(t.replace(/\s+/g, " "), letters[name]) } }
   const words = (x: Record<string, unknown>): Words => {
-    const at = whenOf(x.when), until = x.until === null ? null : whenOf(x.until)
+    const at = whenOf(x.when), until = x.until === "none" ? null : whenOf(x.until)
     return { ...cut(x.what, "what"), ...cut(x.why, "why"), ...cut(x.next, "look"), ...(at === undefined ? {} : { at }), ...(until === undefined ? {} : { until }) }
   }
   return {
@@ -112,8 +112,8 @@ export function saveFound(db: Db, bot: string, { shown, found, last, made }: { s
     if (Object.keys(moved).length) noteFollow(db, row.id, { ...moved, from: [m.id] }, now)
   })
 }
-/** An old last day that is before the new time doesn't hold any more. */
+/** An old last day stays unless it was taken away (null), or is before the new time. */
 const times = (f: FollowRow, at: string | undefined, until: string | null | undefined, zone: string): { at?: string; until?: string | null } => {
   const over = at !== undefined && f.latest !== null && clockIn(f.latest, zone).slice(0, at.length) < at
-  return { ...(at === undefined ? {} : { at }), ...(until ? { until } : over ? { until: null } : {}) }
+  return { ...(at === undefined ? {} : { at }), ...(until !== undefined ? { until } : over ? { until: null } : {}) }
 }

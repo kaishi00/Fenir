@@ -256,6 +256,8 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
       if (hasAsked(db, chat) && !owed(db, chat, true)) return put(db, chat, "waiting", "others")
       const at = db.prepare("SELECT id FROM messages WHERE chat = ? AND sender = 'model' ORDER BY created DESC LIMIT 1").get(chat)
       if (at && beganToWait(db, at.id as string) && !owed(db, chat, true)) return put(db, chat, "waiting", "event")
+      // Its person still has its browser, which the chat remembers. Giving that back lets it go on, and so does whatever they write.
+      if (!owed(db, chat) && db.prepare("SELECT 1 FROM chats WHERE id = ? AND waits = 1").get(chat) && mayBrowse(db, chat)) return put(db, chat, "waiting", "person")
       if (!owed(db, chat)) goOn(db, chat)
       if (twice) { waits(db, chat, "stopped-twice"); db.prepare("UPDATE tasks SET held = ? WHERE chat = ?").run(now(), chat) }
       else put(db, chat, "queued")

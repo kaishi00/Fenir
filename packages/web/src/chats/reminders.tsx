@@ -26,7 +26,7 @@ function often(r: Repeat): string {
   const on = r.nth !== undefined ? ` on the ${r.nth < 0 ? "last" : places[r.nth - 1]} ${weekdays[r.days![0]! - 1]}` : r.days && one !== "Every weekday" ? ` on ${and(r.days.map((d) => weekdays[d - 1]!))}` : ""
   return `${one}${on}${r.until ? `, until ${new Date(`${r.until}T12:00Z`).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })}` : ""}`
 }
-const missed = (s: Pick<Planned, "missed" | "job">) => (s.missed === "skip" ? "If Fenir is off then, it’s left out." : s.job ? "If Fenir is off then, it’s done once when it’s back." : "If Fenir is off then, it comes once when it’s back.")
+const missed = (s: Pick<Planned, "missed" | "job">) => (s.job ? s.missed === "skip" ? say("If Fenir is off or still at the last one then, it’s left out.") : say("If Fenir is off or still at the last one then, it’s done once afterwards.") : s.missed === "skip" ? "If Fenir is off then, it’s left out." : "If Fenir is off then, it comes once when it’s back.")
 type Set = Pick<Planned, "words" | "job">
 const thing = (s: Set) => (s.job ? "scheduled task" : "reminder"), nameIt = (s: Set) => s.job?.title ?? s.words
 const goes: Record<Job["to"], string> = { inbox: "What comes of it goes to Inbox.", chat: "What comes of it goes to the chat it was asked for in.", "bot-chat": "What comes of it goes to the Bot Chat.", history: "What comes of it stays with its schedule. You aren’t told." }
@@ -53,7 +53,7 @@ export const When = ({ of: s, zone, next }: { of: Omit<Planned, "zone">; zone: s
 export const still = (s: Schedule) => s.state === "on" || s.state === "paused" || s.state === "proposed"
 /** Puts it where it belongs on this device too, before the server's list comes again. */
 function known(s: Schedule): Schedule {
-  put("schedules", (all) => ({ ...all, schedules: [...all.schedules.filter((x) => x.id !== s.id), ...(still(s) ? [s] : [])].sort((x, y) => (x.next ?? Infinity) - (y.next ?? Infinity)) }))
+  put("schedules", (all) => ({ ...all, schedules: [...all.schedules.filter((x) => x.id !== s.id), ...(still(s) || (s.state === "over" && s.now?.run?.checking) ? [s] : [])].sort((x, y) => (x.next ?? Infinity) - (y.next ?? Infinity)) }))
   return s
 }
 const schedule = async (method: "POST" | "PATCH", path: string, body?: unknown) => known(parseSchedule(object(await askMine(method, `/v1/schedules${path}`, body), "answer").schedule))
@@ -148,7 +148,7 @@ export function ComingUp() {
   useGlide(list)
   const shut = () => { flushSync(() => setAdds(undefined)); requestAnimationFrame(() => adder.current?.querySelectorAll("button")[from.current]?.focus()) }, add = (what: "reminder" | "task" | "check") => { from.current = ["reminder", "task", "check"].indexOf(what); setSaid(""); setAdds(what) }
   if (!all) return <p className="muted" role="status">{told ? "This hasn’t been loaded on this device yet. It comes when the connection is back." : "Loading"}</p>
-  const { schedules, zone } = all, asks = schedules.filter((s) => s.state === "proposed" || s.wants), others = schedules.filter((s) => s.next === null && !asks.includes(s)), runs = bots.filter((b) => all.checks.includes(b.id)), nameOf = (s: Schedule) => bots.find((b) => b.id === s.bot)?.name ?? "Fenir"
+  const { schedules, zone } = all, asks = schedules.filter((s) => s.state === "proposed" || s.wants), going = schedules.filter((s) => s.state === "over"), others = schedules.filter((s) => s.next === null && !asks.includes(s) && !going.includes(s)), runs = bots.filter((b) => all.checks.includes(b.id)), nameOf = (s: Schedule) => bots.find((b) => b.id === s.bot)?.name ?? "Fenir"
   const row = (s: Schedule) => <One key={s.id} of={s} own={zone.own} name={nameOf(s)} many={bots.length > 1} onSaid={setSaid} />
   return <div className="coming" ref={list}>
     <p className="muted">Fenir reminds you at the time you set, or has a bot do something then. Ask a bot, or add one here.</p>
@@ -156,6 +156,7 @@ export function ComingUp() {
     <div>{adds ? <Form work={adds !== "reminder"} looks={adds === "check"} bots={adds === "check" ? runs : bots} own={zone.own} onClose={shut} onSaved={(s) => { setSaid(`Set: ${nameIt(s)}`); shut() }} /> : <div className="buttons" ref={adder}><button type="button" className="button first" onClick={() => add("reminder")}><Icon name="plus" size={16} />Add a reminder</button><button type="button" className="button" onClick={() => add("task")}><Icon name="plus" size={16} />Add a scheduled task</button>{runs.length > 0 && <button type="button" className="button" onClick={() => add("check")}><Icon name="plus" size={16} />Add a check</button>}</div>}</div>
     <p className="small muted copied" role="status">{said}</p>
     {asks.length > 0 && <section data-glide="asks"><h2 className="label">Waiting for your yes</h2><ul>{asks.map((s) => <li key={s.id}><Asks of={s} name={nameOf(s)} onSaid={(x) => setSaid(x.state === "declined" ? "Not set." : "Saved.")} /></li>)}</ul></section>}
+    {going.length > 0 && <section data-glide="going"><h2 className="label">{say("Still running")}</h2><ul>{going.map(row)}</ul></section>}
     {byDay(schedules.filter((s) => !asks.includes(s))).map(([day, some]) => <section key={day} data-glide={day}><h2 className="label">{day}</h2><ul>{some.map(row)}</ul></section>)}
     {others.length > 0 && <section data-glide="paused"><h2 className="label">Paused</h2><ul>{others.map(row)}</ul></section>}
     {!schedules.length && !adds && <p className="muted">Nothing is coming up.</p>}
@@ -172,7 +173,7 @@ export function One({ of: s, own, name, many, alone = false, onSaid }: { of: Sch
   const now = () => void run("try", () => schedule("POST", `/${s.id}/turn`, { what: "try", version: s.version })).then((ok) => { if (ok) onSaid(`Started: ${nameIt(s)}`); else refresh("schedules") })
   const button = (what: string, on: () => void) => <button type="button" className="text-button" aria-label={`${what}: ${nameIt(s)}`} aria-disabled={!!doing} onClick={on}>{what}</button>
   // Its button goes with the run, and the focus stays in the same row.
-  const stop = () => void run("stop", () => schedule("POST", `/${s.id}/turn`, { what: "stop" })).then((ok) => { if (ok) { onSaid(say("Stopping: {name}", { name: nameIt(s) })); requestAnimationFrame(() => { if (document.activeElement === document.body) row.current?.querySelector("button")?.focus() }) } else refresh("schedules") })
+  const stop = () => void run("stop", () => schedule("POST", `/${s.id}/turn`, { what: "stop", due: s.now!.due })).then((ok) => { if (ok) { onSaid(say("Stopping: {name}", { name: nameIt(s) })); requestAnimationFrame(() => { if (document.activeElement === document.body) row.current?.querySelector("button")?.focus() }) } else refresh("schedules") })
   const stops = s.now && !s.now.run?.checking?.stopping && button(doing === "stop" ? say("Stopping", "what the button that ends a run says meanwhile") : say("Stop this run"), stop)
   if (how === "writes") return <li ref={row}><Form of={s} bots={[]} own={own} onClose={back} onSaved={() => { onSaid(`Changed: ${nameIt(s)}`); back() }} /></li>
   return <li className="reminder" ref={row} data-glide={s.id}>
@@ -181,7 +182,7 @@ export function One({ of: s, own, name, many, alone = false, onSaid }: { of: Sch
     <When of={s} zone={s.zone} next={s.next} />
     {s.now && <p className="small" data-glide="now"><Under of={s.now} zone={s.zone} /></p>}
     {many && <p className="small muted">{s.job ? `${name} does it` : `From ${name}`}</p>}
-    {!still(s) ? <><p className="small muted">{s.state === "canceled" ? "It was canceled." : s.state === "declined" ? "It wasn’t set." : "It is over."}</p>{stops && <div className="buttons">{stops}</div>}</> : how === "cancels" ? <div className="buttons"><button type="button" className="button first" ref={(e) => { e?.focus() }} aria-label={`Cancel this ${thing(s)}: ${nameIt(s)}`} aria-disabled={!!doing} onClick={() => turn("cancel", "Canceled")}>{doing ? "Canceling" : `Cancel this ${thing(s)}`}</button><button type="button" className="button" onClick={back}>Keep it</button></div>
+    {!still(s) ? <>{!(s.now && s.state === "over") && <p className="small muted">{s.state === "canceled" ? "It was canceled." : s.state === "declined" ? "It wasn’t set." : "It is over."}</p>}{stops && <div className="buttons">{stops}</div>}</> : how === "cancels" ? <div className="buttons"><button type="button" className="button first" ref={(e) => { e?.focus() }} aria-label={`Cancel this ${thing(s)}: ${nameIt(s)}`} aria-disabled={!!doing} onClick={() => turn("cancel", "Canceled")}>{doing ? "Canceling" : `Cancel this ${thing(s)}`}</button><button type="button" className="button" onClick={back}>Keep it</button></div>
       : <div className="buttons">{button("Change", () => setHow("writes"))}{s.state === "paused" ? button(doing === "resume" ? "Turning it on" : "Turn on again", () => turn("resume", "On again")) : s.repeat && button(doing === "pause" ? "Pausing" : "Pause", () => turn("pause", "Paused"))}{stops || s.job && !s.now && button(doing === "try" ? "Starting" : "Try now", now)}{button("Cancel", () => setHow("cancels"))}{!alone && s.job && s.last && <a className="text-button" aria-label={`What came of it: ${nameIt(s)}`} {...linkTo({ id: "soon", schedule: s.id })}>What came of it</a>}</div>}
     <p className="problem small" role="alert">{problem}</p>
   </li>
@@ -244,7 +245,7 @@ function Form({ of: s, work = !!s?.job, looks = !!s?.job?.check, bots, own, onCl
     <div className="pair">
       <Field name={repeat ? "First time" : "When"}>{(id) => <input id={id} className="input" type="datetime-local" value={at} onChange={(e) => setAt(e.target.value.slice(0, 16))} />}</Field>
       <Field name="How often">{(id) => <select id={id} className="input" value={how} onChange={(e) => { setHow(e.target.value); if (duringDay.some((r) => r.id === e.target.value)) setOff("skip") }}>{choices.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select>}</Field>
-      <Field name="If Fenir is off then">{(id) => <select id={id} className="input" value={off} onChange={(e) => setOff(e.target.value as Planned["missed"])}><option value="once">{work ? "Do it once it’s back" : "Remind me once it’s back"}</option><option value="skip">Leave it out</option></select>}</Field>
+      <Field name={work ? say("If Fenir is off or still at the last one") : "If Fenir is off then"}>{(id) => <select id={id} className="input" value={off} onChange={(e) => setOff(e.target.value as Planned["missed"])}><option value="once">{work ? say("Do it once afterwards") : "Remind me once it’s back"}</option><option value="skip">Leave it out</option></select>}</Field>
       {bots.length > 1 && <Field name={work ? "Who does it" : "In the Bot Chat with"}>{(id) => <select id={id} className="input" value={bot} onChange={(e) => setBot(e.target.value)}>{bots.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select>}</Field>}
       {work && <Field name="What comes of it goes to">{(id) => <select id={id} className="input" value={to} onChange={(e) => setTo(e.target.value as Job["to"])}><option value="inbox">Inbox</option><option value="bot-chat">The Bot Chat</option>{s?.job?.to === "chat" && <option value="chat">The chat it was asked for in</option>}<option value="history">Only its schedule, without telling me</option></select>}</Field>}
       {work && repeat && <Field name="You hear of it">{(id) => <select id={id} className="input" value={tell} onChange={(e) => setTell(e.target.value as Job["tell"])}><option value="always">{looks ? "Each time it finds something" : "Each time"}</option><option value="news">{looks ? "Only when that is something new" : "Only when there is something to tell"}</option><option value="once">Once there is something to tell, then it ends</option></select>}</Field>}

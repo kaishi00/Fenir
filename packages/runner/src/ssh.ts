@@ -27,19 +27,14 @@ export function sshTo(m: MachineAddress, o: { runner: string; known: string; set
 }
 /** The file for `known`. */
 export function writeKnown(file: string, key: string): void { fs.writeFileSync(file, `fenir ${key}\n`, { mode: 0o600 }) }
-export const startSsh = (args: string[], env: Record<string, string> = {}): ChildProcess => spawn("ssh", args, { stdio: ["pipe", "pipe", "pipe"], windowsHide: true, cwd: os.homedir(), env: { ...process.env, SSH_ASKPASS_REQUIRE: "never", LC_ALL: "C", ...env } })
-/** Whether the shell that `gated` needs starts here. */
-export const shellRuns = (shell = process.platform === "win32" ? process.env.ComSpec ?? "cmd.exe" : "/bin/sh"): Promise<boolean> =>
-  new Promise((r) => { const c = spawn(shell, process.platform === "win32" ? ["/c", "exit 0"] : ["-c", "exit 0"], { stdio: "ignore", windowsHide: true }); c.on("error", () => r(false)); c.on("exit", (code) => r(code === 0)) })
-/** For `set`: SSH runs gate.ts between being let in and sending the command. SSH goes on however that ends, so if it can't do its work,
-    the shell itself holds SSH until its folder is gone. The paths come from `env`, so that no shell has to read them. */
-export const gated = (dir: string) => ({
-  set: ["PermitLocalCommand=yes", `LocalCommand=${process.platform === "win32" ? `""%%FENIR_NODE%%" "%%FENIR_GATE%%" "%%FENIR_AT%%" ${process.pid} || for /L %%i in (0,0,1) do @if exist "%%FENIR_AT%%" (ping -n 2 127.0.0.1 >nul) else exit"`
-    : `"$FENIR_NODE" "$FENIR_GATE" "$FENIR_AT" ${process.pid} || while [ -d "$FENIR_AT" ]; do sleep 1; done`}`],
-  env: { FENIR_NODE: process.execPath, FENIR_GATE: path.join(import.meta.dirname, "gate.ts"), FENIR_AT: dir, ...(process.platform === "win32" ? {} : { SHELL: "/bin/sh" }) },
-})
+export const startSsh = (args: string[]): ChildProcess => spawn("ssh", args, { stdio: ["pipe", "pipe", "pipe"], windowsHide: true, cwd: os.homedir(), env: { ...process.env, SSH_ASKPASS_REQUIRE: "never", LC_ALL: "C" } })
 
 export const noSsh = "The program ssh isn't installed on Fenir's computer"
+/** What the owner's settings say about it, as `ssh -G` prints it. Nothing: SSH can't say it now. */
+export const settingsFor = async (m: MachineAddress, o: { runner: string; known: string }, signal: AbortSignal): Promise<string | undefined> => {
+  const { code, out } = await run("ssh", ["-G", ...sshTo(m, o)], { signal })
+  return code === 0 ? out : undefined
+}
 /** Why SSH itself failed, for people. */
 export function whyNot(said: string, name: string): { why: string; other?: true; denied?: true } {
   if (/IDENTIFICATION HAS CHANGED|Host key verification failed|host key .*(changed|mismatch)/i.test(said))

@@ -192,8 +192,8 @@ export function failedFor(db: Db, follow: string): { failed: number; ended: numb
   const all = db.prepare("SELECT t.state, coalesce(t.ended, h.at) AS ended FROM helps h JOIN tasks t ON t.chat = h.task WHERE h.follow = ? AND h.wake <> '' ORDER BY h.at DESC, h.rowid DESC").all(follow) as { state: string; ended: number }[], worked = all.findIndex((t) => t.state !== "failed")
   return { failed: worked < 0 ? all.length : worked, ended: all[0]?.ended ?? 0 }
 }
-/** How long after so many failures in a row the next try comes: an hour after two, then 2, 4 and so on. */
-export const waitAfter = (failed: number): number => hourMs * 2 ** (failed - 2)
+/** How long after so many failures in a row the next try comes: an hour after two, then 2, 4 and so on, up to a day. */
+export const waitAfter = (failed: number): number => Math.min(dayMs, hourMs * 2 ** (failed - 2))
 /** Has the bot look again when it makes sense to try once more, if it would look later. `none`: also if it wouldn't look at all. In the caller's transaction. */
 export function lookAfterFailure(db: Db, follow: string, now: number, none = false): void {
   const { failed, ended } = failedFor(db, follow), at = ended + waitAfter(failed)

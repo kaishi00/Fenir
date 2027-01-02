@@ -4,7 +4,7 @@
 -- `began` and `took`: its command.
 -- `away`: why nobody can say how it is.
 -- `late`: when the person was told that it takes long.
--- `busy`: left out because the one before wasn't over.
+-- `busy`: 1: left out because the one before wasn't over. 2: so far, and it begins once that one is.
 -- `found`: only to compare with the next, "" for nothing.
 ALTER TABLE schedules ADD COLUMN yes TEXT;
 ALTER TABLE comings ADD COLUMN checking INTEGER NOT NULL DEFAULT 0;
@@ -15,3 +15,4 @@ ALTER TABLE comings ADD COLUMN away TEXT;
 ALTER TABLE comings ADD COLUMN late INTEGER;
 ALTER TABLE comings ADD COLUMN busy INTEGER NOT NULL DEFAULT 0;
 CREATE INDEX comings_checking ON comings (schedule) WHERE checking > 0;
+CREATE INDEX comings_waiting ON comings (schedule) WHERE busy = 2;
