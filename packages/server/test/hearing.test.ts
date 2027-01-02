@@ -424,7 +424,7 @@ describe("a model that hears", { tags: ["file.listened"] }, () => {
     assert.deepEqual([h.heard().length, copies()], [1, []])
   })
   test("its words wait for no sound: one that doesn't hear answers at once, and one that hears gets it as soon as it is there", async (t) => {
-    const h = await listening(t, [], { soundMs: 3600_000 }), made = Promise.withResolvers<void>(), later = Promise.withResolvers<void>()
+    const h = await listening(t, [], { wait: () => new Promise(() => {}) }), made = Promise.withResolvers<void>(), later = Promise.withResolvers<void>()
     t.after(() => { made.resolve(); later.resolve() })
     h.e.state.copies = made.promise
     await h.use("stand-in")
@@ -449,26 +449,31 @@ describe("a model that hears", { tags: ["file.listened"] }, () => {
     assert.deepEqual(fs.readdirSync(path.dirname(h.e.opened[0]!)).filter((f) => f.endsWith(".mp3")), [])
   })
   test("when the sound takes too long the words go alone, and the next steps don't wait for it again", async (t) => {
-    const h = await listening(t, [{ name: "note", description: "Notes it.", input: { type: "object", properties: {} }, run: async () => ({ text: "Noted" }) }], { soundMs: 1000 }), made = Promise.withResolvers<void>()
+    let waits = 0
+    const h = await listening(t, [{ name: "note", description: "Notes it.", input: { type: "object", properties: {} }, run: async () => ({ text: "Noted" }) }], { wait: async () => { waits++ } }), made = Promise.withResolvers<void>()
     t.after(() => made.resolve())
     h.e.state.copies = made.promise
     h.a.ai.next.push(...Array.from({ length: 5 }, () => ({ name: "note", input: {} })))
-    const began = performance.now()
     await h.say("Call me back.")
-    assert.ok(performance.now() - began >= 1000)
-    assert.deepEqual([h.heard(), h.a.ai.asked.length], [[], 6])
-    const at = h.db().prepare("SELECT started FROM requests WHERE purpose = 'chat' ORDER BY rowid").all().map((r) => r.started as number)
-    assert.ok(Math.min(...at.slice(1).map((x, i) => x - at[i]!)) < 1000) // else every step would have waited
+    assert.deepEqual([h.heard(), h.a.ai.asked.length, waits], [[], 6, 1])
   })
-  test("of many recordings one sound is made at a time", async (t) => {
+  test("with little memory one sound of each person is made at a time, also of what they spoke, and without the owner's limit all at once", async (t) => {
     const h = await listening(t), made = Promise.withResolvers<void>()
     t.after(() => made.resolve())
     h.e.state.copies = made.promise
     await h.use("stand-in")
-    for (const words of ["One.", "Two.", "Three."]) await h.say(words)
+    await h.say("One.")
+    await h.say("Two.", { voice: true })
+    await h.say("Three.")
     assert.equal(h.e.state.parts.length, 1)
     made.resolve()
     await until("the others", () => h.e.state.parts.length === 3)
+    const more = Promise.withResolvers<void>()
+    t.after(() => more.resolve())
+    h.e.state.copies = more.promise
+    await h.a.ok(h.ana, "PUT", "/v1/hearing", { keeps: null })
+    for (const words of ["Four.", "Five."]) await h.say(words)
+    await until("both", () => h.e.state.parts.length === 5)
   })
   test("one in which nobody speaks is heard too", async (t) => {
     const h = await listening(t)
