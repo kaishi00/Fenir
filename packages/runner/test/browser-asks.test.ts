@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto"
 import { test } from "node:test"
 import { doInBrowser } from "../src/browser-asks.ts"
 
-test("a picture of which a piece didn't get to the server is sent again, and the page is still watched", { tags: ["browser.sharp"] }, async () => {
+test("a picture of which a piece didn't get to the server is sent again, and the page is still watched", async () => {
   const jpeg = Buffer.alloc(7 << 20, 5), end = new AbortController(), got: Record<string, unknown>[] = []
   let fails = 2, watches = 0
   const b = { watch: async (_: string, __: string, send: (p: unknown) => Promise<void>) => { watches++; await send({ jpeg, title: "Town" }) } } as unknown as Browsers

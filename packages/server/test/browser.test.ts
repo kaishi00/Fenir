@@ -123,7 +123,7 @@ describe("a person's browser, asked for by the server", real, () => {
     await watching
   })
 
-  test("a picture that broke off is forgotten, and pieces can't fill the server's memory", { tags: ["browser.sharp"] }, () => {
+  test("a picture that broke off is forgotten, and pieces can't fill the server's memory", () => {
     const whole = putTogether(), jpeg = Buffer.alloc(9 << 20, 7), rest = { width: 10, height: 10, address: "", title: "", tab: 1, tabs: 1, turn: "bot" }, piece = (n: number) => jpeg.toString("base64", n * (3 << 20), (n + 1) * (3 << 20))
     jpeg.set([0xff, 0xd8])
     assert.equal(whole({ piece: piece(0), nr: 0 }), undefined)
