@@ -171,9 +171,8 @@ describe("a bot with a browser", () => {
     await a.send(ana, chat, `use browser 1 ${JSON.stringify({ do: "click", ref: "e1", page: 2 })}`)
     await asked.promise
     await a.ok(ana, "PATCH", `/v1/bots/${bot.id}`, { browser: false })
-    await new Promise((r) => setTimeout(r, 300)) // longer than word of it takes to the runner
+    await a.answered(ana, chat) // only what ended it can have, since no place came free
     free.resolve()
-    await a.answered(ana, chat)
     assert.deepEqual(did, [])
     assert.match((a.ai.asked.at(-1)!.messages.at(-1) as { text: string }).text, /may not use a browser/)
   })
