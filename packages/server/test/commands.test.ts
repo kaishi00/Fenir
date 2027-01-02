@@ -163,7 +163,8 @@ test("where Fenir can't tell its own computer's address, nobody but its owner op
   const waits = commands.queue(space, his, { ...work, hosts: ["nas"] })
   at.hidden = true
   assert.throws(() => commands.queue(space, his, { ...work, hosts: ["nas"] }), /runs in a container/)
-  commands.sync(his, say())
+  // The first one was sent, and the answer that had it never arrived.
+  assert.deepEqual(commands.sync(his, say()).run.map((r) => [r.id, r.near?.hosts]), [[sent, []]])
   assert.equal(commands.view(space, waits).outcome?.kind, "refused")
   commands.queue(mine, runner, { ...work, hosts: ["nas"] })
   commands.queue(space, his, { ...work, hosts: ["example.com"] })

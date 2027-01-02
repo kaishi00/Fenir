@@ -121,9 +121,9 @@ export function openRecords(dir: string): Records {
     stage: (id) => has(id, "end.json") || has(id, "gone.json") ? "ended" : has(id, "claim.json") ? "claimed" : has(id, "order.json") ? "received" : "none",
     receive(c) {
       if (has(c.id, "order.json")) {
-        // Which networks are home, where Fenir is and what its person may take can have changed since. The command is the same, and if it hasn't begun it goes by the new ones. Its key, if it has one, is the same each time. Whether it gets one can have changed too, but one that may not be used any more opens nothing.
+        // Which networks are home, where Fenir is and what its person may take can have changed since. What it may reach at home can have become less, never more. The command is the same, and if it hasn't begun it goes by the new ones. Its key, if it has one, is the same each time. Whether it gets one can have changed too, but one that may not be used any more opens nothing.
         const had = read(path.join(folder(c.id), "order.json")) as Command
-        if (!isDeepStrictEqual({ ...had, ...(had.near && c.near ? { near: { ...had.near, fenir: c.near.fenir } } : {}), home: c.home, portion: c.portion, key: c.key }, { ...c, home: c.home, portion: c.portion, key: c.key })) throw new Error("This id already belongs to another command")
+        if (!isDeepStrictEqual({ ...had, ...(had.near && c.near?.hosts.every((h) => had.near!.hosts.includes(h)) ? { near: c.near } : {}), home: c.home, portion: c.portion, key: c.key }, { ...c, home: c.home, portion: c.portion, key: c.key })) throw new Error("This id already belongs to another command")
         if (!isDeepStrictEqual({ ...had, key: c.key }, { ...c, key: c.key }) && !["claim.json", "end.json", "gone.json"].some((name) => has(c.id, name))) writeDurable(path.join(folder(c.id), "order.json"), JSON.stringify(c))
         // The server asks again after it lost what it had saved: tell it again.
         fs.rmSync(path.join(folder(c.id), "confirmed.json"), { force: true })

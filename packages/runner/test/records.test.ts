@@ -52,6 +52,10 @@ test("one that comes again after Fenir moved goes by where it is now, and opens 
   assert.equal(records.receive(near("192.168.1.11")), "known")
   assert.deepEqual(records.command("command-1"), near("192.168.1.11"))
   assert.throws(() => records.receive(near("192.168.1.11", "printer")), /another command/)
+  const less = { ...near("192.168.1.11"), near: { ...near("192.168.1.11").near!, hosts: [] } }
+  assert.equal(records.receive(less), "known")
+  assert.deepEqual(records.command("command-1"), less)
+  assert.throws(() => records.receive(near("192.168.1.11")), /another command/)
   assert.throws(() => records.receive(command("command-1")), /another command/)
 })
 

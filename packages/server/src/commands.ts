@@ -308,8 +308,8 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
                   // What is in the home is the owner's to know, so it goes to Fenir's own computer and to theirs.
                   const owns = db.prepare("SELECT role FROM people WHERE id = ?").get(row.person)?.role === "owner", told = shared || (c.web && owns)
                   const sent = told ? { ...c, home: o.home?.() ?? [], ...(shared ? { portion: this.portion() } : {}) }
-                    // Apart from the sites, so that a runner which doesn't know how Fenir stays closed opens nothing in the home.
-                    : before.kind === "remote" && !owns ? { ...c, hosts: c.hosts.filter(hasPublicName), near: { hosts: c.hosts.filter((h) => !hasPublicName(h)), fenir: (o.fenir ?? (() => fenirHere(0, [])))() } } : c
+                    // Apart from the sites, so that a runner which doesn't know how Fenir stays closed opens nothing in the home. One that is sent again may open less by now.
+                    : before.kind === "remote" && !owns ? { ...c, hosts: c.hosts.filter(hasPublicName), near: { hosts: hidden() ? [] : c.hosts.filter((h) => !hasPublicName(h)), fenir: (o.fenir ?? (() => fenirHere(0, [])))() } } : c
                   answer.run.push(key === undefined ? sent : { ...sent, key })
                 } else if (report) set("received")
                 break
