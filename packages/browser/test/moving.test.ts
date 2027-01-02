@@ -11,10 +11,12 @@ import { startChromium } from "../src/box.ts"
 import { arrive, filter, folder, framesOf, inApp, leave, linux, pack, person, ref, unpack, until, type State } from "./rig.ts"
 
 const at = "http://site.test/"
+/** Other pages of it, which a test adds. */
+const others = new Map<string, http.RequestListener>()
 /** It knows who someone is by a cookie that no script sees, and keeps more in every way that there is. */
-let films: http.RequestListener | undefined
 const shop: http.RequestListener = (q, r) => {
-  if (films && q.url === "/films") return films(q, r)
+  const other = others.get(q.url!)
+  if (other) return other(q, r)
   if (q.url === "/in") r.setHeader("set-cookie", ["who=ana; HttpOnly; SameSite=Lax; Max-Age=9999", "now=1; Path=/"]).writeHead(302, { location: "/" })
   r.end(`<title>Shop</title><p id=who>${/who=ana/.test(q.headers.cookie ?? "") && /now=1/.test(q.headers.cookie ?? "") ? "Hello Ana" : "Nobody"}</p><p id=kept></p><input aria-label=Note><a href=/in>In</a><button onclick="fetch('/clicked')">Buy</button><script>
     const q = indexedDB.open("shop", 3)
@@ -105,14 +107,23 @@ describe("a bot's browser moves", { skip: !linux && !inApp, timeout: 240_000, co
     assert.match((await there.act("nova", "c1", { do: "read" })).page!.text, /\[hidden\] Ana/)
   })
 
-  test("what a page keeps in the background is in the copy too, and a browser that nobody uses still ends", async (t) => {
-    const p = await person(t, (q, r) => r.end("<h1>Notes</h1><script>setTimeout(() => { localStorage.note = 'walnut' }, 7000)</script>"), { idleMs: 45_000 }), over = new AbortController(), copies: Buffer[] = []
+  test("what a page keeps in the background is in the copy too", async (t) => {
+    const p = await person(t, (q, r) => r.end("<h1>Notes</h1><script>setTimeout(() => { localStorage.note = 'walnut' }, 7000)</script>")), over = new AbortController(), copies: Buffer[] = []
     t.after(() => over.abort())
     await go(p.browsers, "nova", "c1", at)
     void p.browsers.follow("nova", async (p) => { copies.push(Buffer.concat([...p])) }, over.signal)
     await until("the first", () => copies.length)
-    await until("the note", () => unpack(copies.at(-1)!).sites["http://site.test"]?.local.note === "walnut", 40_000)
-    await until("its end", () => !p.browsers.running().length, 40_000)
+    // How often it looks follows how long a look takes, which is long on a busy computer.
+    await until("the note", () => unpack(copies.at(-1)!).sites["http://site.test"]?.local.note === "walnut", 150_000)
+  })
+
+  test("a browser that nobody uses ends, however often it is copied", async (t) => {
+    const p = await person(t, (q, r) => r.end("<h1>Clock</h1><script>setInterval(() => { document.cookie = 'now=' + Date.now() }, 500)</script>"), { idleMs: 15_000 }), over = new AbortController(), copies: Buffer[] = []
+    t.after(() => over.abort())
+    await go(p.browsers, "nova", "c1", at)
+    void p.browsers.follow("nova", async (p) => { copies.push(Buffer.concat([...p])) }, over.signal)
+    await until("its end", () => !p.browsers.running().length, 90_000)
+    assert.ok(copies.length > 1)
   })
 
   const state = (sites: State["sites"]): State => ({ cookies: [], sites, chats: {} })
@@ -243,8 +254,7 @@ describe("a bot's browser moves", { skip: !linux && !inApp, timeout: 240_000, co
         is.textContent = all.length + " films, " + all.reduce((n, x) => n + x.b.length, 0) + " bytes, last " + all.at(-1).b[0]
       }
     </script>`)
-    films = page
-    t.after(() => { films = undefined })
+    others.set("/films", page)
     await go(here, "nova", "c1", "http://site.test/films#fill")
     const is = async (b: Browsers) => (await b.act("nova", "c1", { do: "read" })).page!.text, all = new RegExp(`307 films, ${mb * (1 << 20) + 300} bytes, last ${399 % 200}`)
     await until("the films", async () => all.test(await is(here)))
@@ -253,6 +263,27 @@ describe("a bot's browser moves", { skip: !linux && !inApp, timeout: 240_000, co
     await arrive(there, "nova", parcel, 1)
     await go(there, "nova", "c1", "http://site.test/films")
     await until("the films there", async () => all.test(await is(there)))
+  })
+
+  test("a database is read as it is at one moment, also while its site goes on writing in it", async (t) => {
+    const { here } = await two(t), rows = 1500
+    others.set("/pairs", (q, r) => r.end(`<p id=is></p><script>
+      const q = indexedDB.open("pairs", 1), b = () => crypto.getRandomValues(new Uint8Array(4000))
+      q.onupgradeneeded = () => { q.result.createObjectStore("a"); q.result.createObjectStore("b") }
+      q.onsuccess = () => {
+        const t = q.result.transaction(["a", "b"], "readwrite")
+        for (let n = 0; n < ${rows}; n++) t.objectStore("a").put(b(), n)
+        // Each time one before all others, one after them, and one in the other store.
+        const more = (n) => { const t = q.result.transaction(["a", "b"], "readwrite"), a = t.objectStore("a"); a.put(1, -n); a.put(1, ${rows} + n); t.objectStore("b").put(1, n); t.oncomplete = () => { is.textContent = "Wrote"; setTimeout(more, 1, n + 1) } }
+        t.oncomplete = () => more(1)
+      }
+    </script>`))
+    await go(here, "nova", "c1", "http://site.test/pairs")
+    await until("the first", async () => /Wrote/.test((await here.act("nova", "c1", { do: "read" })).page!.text))
+    const [a, b] = (unpack((await leave(here, "nova")).data).sites["http://site.test"]!.dbs as { name: string; stores: { rows: [number, unknown][] }[] }[]).find((d) => d.name === "pairs")!.stores.map((s) => s.rows.map(([k]) => k))
+    const before = a!.filter((k) => k < 0).length
+    assert.ok(before > 0)
+    assert.deepEqual([a!.length, a!.filter((k) => k >= rows + 1).length, b!.length], [rows + 2 * before, before, before])
   })
 
   test("one that isn't taken in the end goes on where it is, with what a browser forgets when it closes", async (t) => {
@@ -286,6 +317,22 @@ describe("a bot's browser moves", { skip: !linux && !inApp, timeout: 240_000, co
     t.mock.method(fs, "statfsSync", ((at: string) => { const s = real(at); return at.startsWith(to) ? { ...s, bsize: 4096, bavail: half() ? 1000 : 1 << 30 } : s }) as never)
     await assert.rejects(piece(9, data.length), /no room/)
     await piece(0, data.length)
+    assert.equal(there.epoch("nova"), 1)
+  })
+
+  test("one that found the disk full while it was written down takes no room from the next", async (t) => {
+    const { there, to } = await two(t), site = { local: { a: "1" }, dbs: [] }, parcel = { data: pack({ cookies: [], chats: {}, sites: { "http://site.test": site, "http://other.test": site } }), secrets: [] }
+    const real = fs.statfsSync, its = () => fs.globSync(path.join(to, "**/read/*")), came = () => fs.globSync(path.join(to, "**/coming.gz")).length > 0
+    let first = true
+    t.mock.method(fs, "statfsSync", ((at: string) => { const s = real(at); return at.startsWith(to) ? { ...s, bsize: 4096, bavail: its().some((f) => f.endsWith(".gz")) && (first || !came()) ? 1000 : 1 << 30 } : s }) as never)
+    await assert.rejects(arrive(there, "nova", parcel, 1), /no room/)
+    assert.deepEqual([its(), came()], [[], false])
+    // It can also have ended before it gave the room back.
+    first = false
+    const read = path.join(to, "browser", "nova", "read")
+    fs.mkdirSync(read, { recursive: true })
+    fs.writeFileSync(path.join(read, "left.gz"), "")
+    await arrive(there, "nova", parcel, 1)
     assert.equal(there.epoch("nova"), 1)
   })
 

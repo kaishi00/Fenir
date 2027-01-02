@@ -624,13 +624,13 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
           if (b.read.has(origin) && !b.fresh.has(origin) && !open.has(origin)) continue
           const waits = b.ledger.waits.hold(origin) // from before, since it can be put back while this is read
           try {
-            const now = b.read.begin(origin), is = await readSite(page, origin, now)
-            if (is) { now.end(); b.fresh.delete(origin) } else now.drop()
+            const now = b.read.begin(origin)
+            let is = false
+            try { if (is = await readSite(page, origin, now)) { now.end(); b.fresh.delete(origin) } } finally { now.drop() }
             if (is && !waits) continue
             // One that can't be read now is as it was the last time.
             const to = b.read.begin(origin)
-            join(to, origin, () => b.read.parts(origin), () => waits?.parts() ?? [], !is)
-            to.end()
+            try { join(to, origin, () => b.read.parts(origin), () => waits?.parts() ?? [], !is); to.end() } finally { to.drop() }
           } finally { waits?.drop() }
         }
         const like = o.start ? await likeOf(page) : b.ledger.like(), chats = b.kept.all()
@@ -696,7 +696,8 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
   async function bring(bot: string, epoch: number, { size, from, data, secrets, gone }: { size: number; from: number; data: Buffer; secrets: string[]; gone?: string | undefined }): Promise<void> {
     const b = browserOf(bot)
     if (!size) return b.ledger.begins(epoch)
-    if (!from) b.ledger.drops() // one that broke off takes no room from the next
+    const drop = () => { b.ledger.drops(); b.read.clear() }
+    if (!from) drop() // one that broke off takes no room from the next
     if (isFull()) throw new NoBrowser("The computer that the browser is to go on on has almost no room left on its disk.")
     b.ledger.takes(from, data)
     if (from + data.length < size) return
@@ -704,7 +705,12 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     b.followers.clear()
     await stop(b)
     b.read.clear()
-    for (const [origin, parts] of indexOf(b.ledger.coming)) { const to = b.read.begin(origin); for (const x of parts()) { to.add(x); if (partIn<SitePart>(x)[0] === "lost") lost.push(origin) } to.end() }
+    try {
+      for (const [origin, parts] of indexOf(b.ledger.coming)) {
+        const to = b.read.begin(origin)
+        try { for (const x of parts()) { to.add(x); if (partIn<SitePart>(x)[0] === "lost") lost.push(origin) } to.end() } finally { to.drop() }
+      }
+    } catch (e) { drop(); throw e }
     b.ledger.arrive(s, b.read.origins())
     b.fresh.clear()
     secretsOf(bot).add(...secrets)

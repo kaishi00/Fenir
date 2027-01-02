@@ -90,8 +90,9 @@ export function openSites(dir: string, isFull: () => boolean) {
     begin(origin: string) {
       fs.mkdirSync(dir, { recursive: true, mode: 0o700 })
       const file = path.join(dir, randomUUID()), fd = fs.openSync(file, "w", 0o600)
-      let size = 0, keeps = false, over = false
-      const drop = () => { if (over) return; over = true; fs.closeSync(fd); fs.rmSync(file, { force: true }) }
+      let size = 0, keeps = false, over = false, closed = false
+      const close = () => { if (!closed) { closed = true; fs.closeSync(fd) } }
+      const drop = () => { if (over) return; over = true; try { close() } finally { fs.rmSync(file, { force: true }) } }
       return {
         add(p: SitePart | Buffer): void {
           const x = Buffer.isBuffer(p) ? open<SitePart>(p) : p, b = headed(Buffer.isBuffer(p) ? p : packed(p))
@@ -103,14 +104,15 @@ export function openSites(dir: string, isFull: () => boolean) {
         /** How much there is, to go back to. */
         at: () => size,
         back(to: number): void { fs.ftruncateSync(fd, to); size = to },
+        /** Leaves it as it was. After `end` it does nothing. */
         drop,
         end(): void {
           if (!keeps) { drop(); fs.rmSync(at(origin), { force: true }); all.set(origin, undefined); return }
-          fs.closeSync(fd)
-          over = true
+          close()
           const sum = createHash("sha256")
           for (const b of partsOf(file)) sum.update(b)
           fs.renameSync(file, at(origin))
+          over = true
           all.set(origin, { sum: sum.digest("base64"), size })
         },
       }
@@ -141,9 +143,21 @@ async function openDb(name: string): Promise<Db | undefined> {
   const g = globalThis as any, r = g.indexedDB.open(name)
   const db = await Promise.race([new Promise<any>((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error) }), new Promise<undefined>((ok) => setTimeout(ok, 2000))])
   if (!db) { r.onsuccess = () => r.result.close(); return }
-  db.onversionchange = () => db.close() // the site goes first
-  g.fenirDb = db
-  const names = [...db.objectStoreNames]
+  const names = [...db.objectStoreNames], f: { over: boolean; failed?: unknown; ask?: { run: (t: any) => void; no: (e: unknown) => void } | undefined; end: () => void } = g.fenirReads = { over: false, end: () => { f.over = true; db.close() } }
+  db.onversionchange = () => { f.failed = new Error("The site changes it"); f.end() } // the site goes first
+  if (names.length) {
+    // All is read in one transaction, so that it is how it was at one moment, whatever the site writes meanwhile. One ends by itself once nothing is asked of it, so it is always asked something.
+    const t = db.transaction(names), st = t.objectStore(names[0])
+    const ends = () => { f.failed ??= t.error ?? new Error("It ended"); f.ask?.no(f.failed); f.ask = undefined }
+    t.oncomplete = t.onabort = ends
+    const turn = () => {
+      const { ask } = f
+      f.ask = undefined
+      if (ask) try { ask.run(t) } catch (e) { ask.no(e) }
+      if (!f.over) st.getKey(0).onsuccess = turn
+    }
+    turn()
+  }
   return { name, version: db.version, stores: names.map((s) => { const st = db.transaction(s).objectStore(s); return { name: s, keyPath: st.keyPath, auto: st.autoIncrement, indexes: [...st.indexNames].map((n) => { const i = st.index(n); return { name: n, keyPath: i.keyPath, unique: i.unique, multiEntry: i.multiEntry } }) } }) }
 }
 /** In the page: as many of its rows as it is told, from where it was. */
@@ -168,8 +182,11 @@ async function readRows({ store, first, most }: { store: string; first: boolean;
     for (const [k, x] of Object.entries(v)) o[k] = await plain(x)
     return "$" in v ? { $: "obj", v: o } : o
   }
-  const st = g.fenirDb.transaction(store).objectStore(store), range = first ? undefined : g.IDBKeyRange.lowerBound(g.fenirAt, true)
-  const [keys, values] = await Promise.all([done(st.getAllKeys(range, most)), done(st.getAll(range, most))])
+  const f = g.fenirReads, range = first ? undefined : g.IDBKeyRange.lowerBound(g.fenirAt, true)
+  const [keys, values] = await new Promise<[any[], any[]]>((ok, no) => {
+    if (f.failed) return no(f.failed)
+    f.ask = { no, run: (t: any) => { const st = t.objectStore(store); Promise.all([done(st.getAllKeys(range, most)), done(st.getAll(range, most))]).then(ok as never, no) } }
+  })
   g.fenirAt = keys.at(-1)
   return { rows: await Promise.all(keys.map(async (k: any, n: number) => [await plain(k), await plain(values[n])])), more: keys.length === most }
 }
@@ -273,7 +290,7 @@ export async function readSite(page: Page, origin: string, to: Writing): Promise
           if (size < partChars / 4) most *= 2
           else if (size > partChars && most > 1) most = Math.ceil(most / 2)
         }
-      } catch (e) { if (page.isClosed() || e instanceof NoRoom || e instanceof TooLong) throw e; to.back(from); lost = true } finally { await step(() => { (globalThis as any).fenirDb?.close(); (globalThis as any).fenirDb = undefined }, undefined).catch(() => {}) }
+      } catch (e) { if (page.isClosed() || e instanceof NoRoom || e instanceof TooLong) throw e; to.back(from); lost = true } finally { await step(() => { (globalThis as any).fenirReads?.end(); (globalThis as any).fenirReads = undefined }, undefined).catch(() => {}) }
     }
     if (lost) to.add(["lost"])
     return true
@@ -337,14 +354,16 @@ export async function putSites(on: <T>(run: (page: Page) => Promise<T>) => Promi
 /** Writes down what of a site waits to be put back. */
 export function waitsFor(waits: Sites, origin: string, parts: Iterable<Buffer>, left: Left): void {
   const to = waits.begin(origin)
-  let takes = true
-  for (const b of parts) {
-    const p = open<SitePart>(b)
-    if (p[0] === "db") takes = left === true || left.has(p[1].name)
-    if (p[0] === "site") to.add(left === true ? b : ["site", origin, {}])
-    else if (takes && p[0] !== "lost") to.add(b)
-  }
-  to.end()
+  try {
+    let takes = true
+    for (const b of parts) {
+      const p = open<SitePart>(b)
+      if (p[0] === "db") takes = left === true || left.has(p[1].name)
+      if (p[0] === "site") to.add(left === true ? b : ["site", origin, {}])
+      else if (takes && p[0] !== "lost") to.add(b)
+    }
+    to.end()
+  } finally { to.drop() }
 }
 /** What a site keeps now, and what of it still waits to be put back. What it made itself since counts. */
 export function join(to: Writing, origin: string, now: () => Iterable<Buffer>, waits: () => Iterable<Buffer>, lost: boolean): void {

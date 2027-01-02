@@ -63,7 +63,7 @@ it or after it: a browser's push doesn't reach an Electron app.
   sites as the person's computer does, with its language and time zone, since many sites end a sign-in that changes its computer.
 - **What doesn't:** the Back list, text that wasn't sent, keys that a site bound to the computer, and a database that couldn't be
   read just then. The bot is told which sites lost something.
-- **How much moves has no limit,** also of one site. It is read and put back in parts, and goes in pieces, which the server
+- **How much moves has no limit,** also of one site. Each database is read in parts, all as it was at one moment, and it goes in pieces, which the server
   writes down one by one, sealed, as long as 1 GB of the disk stays free on each side.
 - **The server always has the newest from an app,** since that can be gone at any time: it sends a copy a few seconds after
   something changed. The copy is sealed with the server's key, for that bot and that number. What the person typed is apart
