@@ -41,7 +41,7 @@ export const soundBytes = 6000
 /** One that hears gains little from more than four processors. */
 const threads = Math.min(4, Math.max(1, os.availableParallelism() - 1))
 /** With less memory free than this, a program can have failed because of that. And what one more recording takes, about 400 MB, shows only after a while. */
-const roomy = 1e9, showsMs = 5000
+const roomy = 1e9, showsMs = 5000, takes = 400e6
 /** A program that fails so often at the same part, each time with enough memory, will always fail there: it is the recording. */
 const broken = 3
 /** A program that says nothing for so long hangs. */
@@ -151,11 +151,12 @@ export function openHearing(server: Server, o: Options = {}, changed: () => void
   const keeps = () => JSON.parse(server.setting("hearing keeps", () => String(usualKeeps))) as number | null, owns = (person: string): void => { if (server.db.prepare("SELECT role FROM people WHERE id = ?").get(person)?.role !== "owner") throw new Refused("Only the owner can change this.") }
   const on = () => server.setting("hearing", () => (o.first ? "on" : "off")) === "on"
   const sounds = () => on() && server.setting("hearing sounds", () => "on") === "on"
-  let off = new AbortController(), jobs: Job[] = [], timer: NodeJS.Timeout | undefined, more = -Infinity, extra = -Infinity /* when the last sound beside another one began */, gets: Promise<unknown> = Promise.resolve(), looking: Promise<unknown> = Promise.resolve(), fetching: { size: number; got: number } | undefined, problem: string | undefined
+  let off = new AbortController(), jobs: Job[] = [], timer: NodeJS.Timeout | undefined, more = -Infinity, begun: number[] = [] /* when those began whose memory may not show yet */, gets: Promise<unknown> = Promise.resolve(), looking: Promise<unknown> = Promise.resolve(), fetching: { size: number; got: number } | undefined, problem: string | undefined
 
   const mine = (person: string): string[] => { const r = server.db.prepare("SELECT languages FROM speaks WHERE person = ?").get(person); return r ? (JSON.parse(r.languages as string) as string[]).filter((l) => by.languages.includes(l)) : [] }
   /** Saving how far it is can fail too, when the disk is full. Nothing else depends on it. */
   const shown = (f: () => void): void => { try { f() } catch (e) { console.error(`How far a recording is couldn't be saved: ${whatFailed(e)}`) } }
+  const unseen = (): number => (begun = begun.filter((t) => Date.now() - t < showsMs)).length * takes, begins = (): void => { unseen(); begun.push(Date.now()) }
   /** What of these isn't here yet. One after the other, since two can want the same. */
   const get = async (all: File[], signal: AbortSignal): Promise<void> => {
     fs.mkdirSync(dir, { recursive: true })
@@ -197,10 +198,11 @@ export function openHearing(server: Server, o: Options = {}, changed: () => void
           all.throwIfAborted()
           const least = keeps()
           if (!its.size || least === null) break
-          if (Date.now() - Math.max(more, extra) >= showsMs && !jobs.some((j) => j.after <= Date.now()) && (o.free ?? freeMemory)() >= least * 1e6) { extra = Date.now(); break }
+          if (!jobs.some((j) => j.after <= Date.now()) && (o.free ?? freeMemory)() >= least * 1e6 + unseen()) break
           const over = new AbortController()
           await Promise.race([...its, sleep(showsMs, AbortSignal.any([all, over.signal]))]).finally(() => over.abort())
         }
+        begins()
         const made = opener.copy(fs.realpathSync(dir), from, to, all, 0, alongMost + 1), ends = made.catch(() => {}).then(() => { its.delete(ends) })
         its.add(ends) // in the same moment as the look, so that no other one begins for the same room
         seconds = await made
@@ -291,6 +293,7 @@ export function openHearing(server: Server, o: Options = {}, changed: () => void
         more = now
       }
       jobs = jobs.filter((j) => j !== job)
+      begins()
       busy.set(job, turn(job).finally(() => { busy.delete(job); next() }))
     }
     const later = Math.min(...jobs.map((j) => (own(j) ? j.after : Math.max(j.after, now + showsMs))))
