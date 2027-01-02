@@ -387,7 +387,16 @@ describe("searching", { tags: ["memory.remember"] }, () => {
     assert.ok(line.length < 800, `${line.length} letters`)
     const around = await h.search(await h.open(), { around: /p-[^\]]+/.exec(line)![0], words: "valve" })
     assert.match(around, /the person: use look_up 1 manual[^]*what you got from look_up[^\n]*47 psi[^]*you: It is all in there/)
-    assert.match(around, /shortened\. For another part, give the same code/)
+    // All of it can be read on, without a word of it.
+    let at: string | undefined = /\(all of it: (p-[^)]+)\)/.exec(around)![1], whole = ""
+    for (let i = 0; at; i++) {
+      assert.ok(i < 10)
+      const more = await h.search(await h.open(), { around: at })
+      assert.ok(estimate(more) <= 2100, `${estimate(more)} tokens`)
+      whole += `${more.split("\n")[0]!.replace(/^.*?manual: /, "")} `
+      at = /\nIt goes on at (p-\S+)$/.exec(more)?.[1]
+    }
+    for (const line of pump.split("\n")) assert.ok(whole.replace(/\s/g, "").includes(line.replace(/\s/g, "")), line)
     assert.ok(estimate(around) <= 2100, `${estimate(around)} tokens`)
   })
 

@@ -48,6 +48,18 @@ describe("what changed", { tags: ["memory.correct"] }, () => {
     for (const l of beside) assert.match(l, /before this changed to/)
   })
 
+  test("another number about the same thing isn't taken for the old one", async (t) => {
+    const h = await home(t), chat = await h.open()
+    await h.say(await h.open(), "say The boiler of the neighbors costs £999")
+    await h.say(chat, "say The boiler costs £1,840")
+    const code = /\[(m-[^\]]+)\]/.exec(await h.uses(chat, "remember", { text: "The boiler costs £1,840", quote: "The boiler costs £1,840" }))![1]
+    await h.say(chat, "say Boiler price: £1,695")
+    await h.uses(chat, "remember", { text: "Boiler price: £1,695", replaces: [code], change: "Boiler price: £1,695" })
+    const lines = passages(await h.uses(await h.open(), "search_memory", { words: "boiler costs" })), other = lines.filter((l) => l.includes("£999"))
+    assert.ok(other.length > 0 && lines.some((l) => l.includes("1,840") && l.includes("before this changed")))
+    for (const l of other) assert.doesNotMatch(l, /before this changed/)
+  })
+
   test("what went back to what it was first isn't said to have changed", async (t) => {
     const h = await home(t), chat = await h.open(), [c] = cases
     await h.say(await h.open(), `say ${c!.also}`)

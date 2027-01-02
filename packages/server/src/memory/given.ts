@@ -42,15 +42,17 @@ export function changedSince(db: Db, bot: string, message: string): MemoryRow | 
  */
 export function changesOf(db: Db, bot: string, texts: { message: string; created: number; text: string; used?: string }[]): (MemoryRow | undefined)[] {
   const now = texts.map((t) => (t.used === undefined ? changedSince(db, bot, t.message) : undefined))
-  const olds = db.prepare(`SELECT o.id, o.text, coalesce((SELECT created FROM messages WHERE id = n.message), o.replaced) AS since FROM memories o JOIN memories n ON n.id = o.replaced_by
-    WHERE o.bot = ? ORDER BY o.replaced DESC`).all(bot) as { id: string; text: string; since: number }[]
+  const olds = db.prepare(`SELECT o.id, o.text, coalesce((SELECT created FROM messages WHERE id = n.message), o.replaced) AS since, o.replaced FROM memories o JOIN memories n ON n.id = o.replaced_by
+    WHERE o.bot = ? ORDER BY o.replaced DESC`).all(bot) as { id: string; text: string; since: number; replaced: number }[]
   for (const old of olds) {
-    const some = [...texts.keys()].filter((i) => !now[i] && texts[i]!.created < old.since), could = some.length ? placesIn(db, [factOf(old.text)], some.map((i) => ({ id: `${i}`, text: texts[i]!.text }))) : []
+    const some = [...texts.keys()].filter((i) => !now[i] && texts[i]!.created < Math.max(old.since, old.replaced)), could = some.length ? placesIn(db, [factOf(old.text)], some.map((i) => ({ id: `${i}`, text: texts[i]!.text }))) : []
     const holds = could.length ? nowOf(db, bot, old.id) : undefined
     if (!holds) continue
     // It can have gone back to what it was once.
-    const today = new Set(wordsOf(holds.text)), is = about(db, wordsOf(old.text).filter((w) => !today.has(w)).map((w) => [w]), could.map((p) => texts[Number(p.message)]!.text.slice(p.start, p.start + p.length)), 1)
-    for (const [n, p] of could.entries()) if (is[n]) now[Number(p.message)] ??= holds
+    const was = wordsOf(old.text), is = wordsOf(holds.text), gone = was.filter((w) => !is.includes(w)), numbers = gone.filter((w) => /\d/.test(w)), lines = could.map((p) => texts[Number(p.message)]!.text.slice(p.start, p.start + p.length))
+    // Where a number changed, another one in its place isn't the old one. What was said after the change, before it was saved, can say what holds now.
+    const has = about(db, (numbers.length ? numbers : gone).map((w) => [w]), lines, 1), says = about(db, is.filter((w) => !was.includes(w)).map((w) => [w]), lines, 1)
+    for (const [n, p] of could.entries()) if (has[n] && !(says[n] && texts[Number(p.message)]!.created >= old.since)) now[Number(p.message)] ??= holds
   }
   return now
 }
@@ -110,7 +112,7 @@ export function give(db: Db, asked: Asked): Limits {
 
   /** Those that a page or a file said. */
   const outside = new Set<string>(), told = (m: MemoryRow, old?: { text: string }[]) => { if (m.source) outside.add(m.id); return memoryLine(m, old) }
-  const lines: { memory: string | null; passage: string | null; text: string }[] = []
+  const lines: { memory: string | null; passage: string | null; text: string; outside?: boolean }[] = []
   function add(line: typeof lines[number]): boolean {
     if (estimate(noteOf([...lines, line])) > most) return false
     lines.push(line)
@@ -139,10 +141,10 @@ export function give(db: Db, asked: Asked): Limits {
   for (const p of lately(db, asked)) {
     if (from.has(p.message) || (!elsewhere && source.all(p.message, bot).some((m) => has.has(m.id as string)))) continue // it is there in fewer words
     const now = elsewhere ? undefined : changesOf(db, bot, [p])[0]
-    add({ memory: null, passage: p.message, text: passageLine(now ? { ...p, now } : p) })
+    add({ memory: null, passage: p.message, text: passageLine(now ? { ...p, now } : p), outside: now?.source !== undefined })
   }
   const save = db.prepare("INSERT INTO given (message, nr, memory, passage, text, outside) VALUES (?, ?, ?, ?, ?, ?)")
-  for (const [i, l] of lines.entries()) save.run(message, i, l.memory, l.passage, l.text, Number(l.memory !== null && outside.has(l.memory)))
+  for (const [i, l] of lines.entries()) save.run(message, i, l.memory, l.passage, l.text, Number(l.outside || (l.memory !== null && outside.has(l.memory))))
   return { went, left }
 }
 

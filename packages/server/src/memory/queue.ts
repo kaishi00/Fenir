@@ -22,7 +22,7 @@ function put(db: Db): (message: string, text: string) => void {
 const pieceLetters = 700, longestLine = 2000
 /** What a tool gave, in pieces of whole lines, so that the part that fits a question is found. Each says what it came from. */
 function* piecesOf(name: string, input: string, result: string): Generator<string> {
-  const from = `${name} ${toldIn(input).replace(/\s+/g, " ").slice(0, 300)}`.trim()
+  const from = `${name} ${withoutSecrets(toldIn(input)).replace(/\s+/g, " ").slice(0, 300)}`.trim()
   let some = ""
   for (const line of result.split("\n").flatMap((l) => (l.length <= longestLine ? [l] : l.match(/.{1,2000}/gsu)!))) {
     if (some && some.length + line.length > pieceLetters) { yield `${from}\n${some}`; some = "" }
@@ -107,10 +107,10 @@ export function indexFirst(db: Db, bot: string): void {
   const end = performance.now() + searchMs, chats = () => db.prepare("SELECT id FROM chats WHERE bot = ? AND kind <> 'task' ORDER BY active DESC LIMIT 200").all(bot).map((c) => c.id as string)
   if (db.prepare("SELECT 1 FROM to_index LIMIT 1").get()) messagesFirst(db, chats(), end)
   if (!db.prepare("SELECT 1 FROM results_to_index LIMIT 1").get()) return
-  const one = putResult(db), waiting = db.prepare("SELECT t.message, t.part FROM messages m CROSS JOIN results_to_index t ON t.message = m.id WHERE m.chat = ? ORDER BY m.created DESC, t.part DESC LIMIT 500")
+  const until = performance.now() + searchMs, one = putResult(db), waiting = db.prepare("SELECT t.message, t.part FROM messages m CROSS JOIN results_to_index t ON t.message = m.id WHERE m.chat = ? ORDER BY m.created DESC, t.part DESC LIMIT 500")
   for (const chat of chats()) for (const p of waiting.all(chat) as { message: string; part: number }[]) {
-    if (performance.now() > end) return
     one(p.message, p.part)
+    if (performance.now() > until) return
   }
 }
 function messagesFirst(db: Db, chats: string[], end: number): void {

@@ -20,10 +20,12 @@ const fitsWell = 0.5
 const ofTools = 0.9
 
 /** Only what is in an index, since that holds what a model may read. The bot is given by the server. */
-const where = "JOIN messages m ON m.id = i.message JOIN chats c ON c.id = m.chat WHERE c.bot = ?2 AND c.kind <> 'task' AND m.sender <> 'fenir' AND NOT (m.chat = ?3 AND m.created >= ?4)"
+const where = "JOIN messages m ON m.id = i.message JOIN chats c ON c.id = m.chat WHERE c.bot = ?2 AND c.kind <> 'task' AND m.sender <> 'fenir' "
+const sent = "m.chat = ?3 AND m.created >= ?4"
 const indexes = [
-  { index: "message_words", from: `message_words w JOIN indexed i ON i.nr = w.rowid ${where}` },
-  { index: "result_words", from: `result_words w JOIN result_places i ON i.nr = w.rowid ${where}` },
+  { index: "message_words", from: `message_words w JOIN indexed i ON i.nr = w.rowid ${where} AND NOT (${sent})` },
+  // The older steps of a long answer are sent in short, so what those gave isn't there any more.
+  { index: "result_words", from: `result_words w JOIN result_places i ON i.nr = w.rowid ${where} AND NOT (${sent} AND i.part > coalesce((SELECT upto FROM shorter WHERE message = m.id), 0))` },
 ]
 type Score = { nr: number; chat: string; message: string; created: number; score: number; tool: boolean }
 
@@ -35,15 +37,16 @@ export function passagesOf(db: Db, bot: string, words: string[], here: Here = { 
   if (said && gave) for (const x of sets[1]!.all) x.score *= (ofTools * said) / gave
   for (const s of sets) for (const x of s.all) shown.set(x, () => s.show(x))
   const all = [...shown.keys()].sort((a, b) => b.score - a.score), chats = [...Map.groupBy(all, (s) => s.chat).values()].map((of) => ({ of, score: counts.reduce((n, count, i) => n + count * (of[i]?.score ?? 0), 0) })).sort((a, b) => b.score - a.score)
-  const some = new Set(chats.slice(0, mostChats).map(({ of }) => of[0]!)), well = all.filter((s) => s.score >= fitsWell * all[0]!.score), times = new Map<string, number>()
+  const some = new Set(chats.slice(0, mostChats).map(({ of }) => of[0]!)), newer = all.filter((s) => s.score >= fitsWell * all[0]!.score).sort((a, b) => b.created - a.created), times = new Map<string, number>()
   const count = (s: Score) => { if (s.tool) times.set(s.message, (times.get(s.message) ?? 0) + 1) }
   for (const s of some) count(s)
   const add = (s: Score) => { if (!some.has(s) && !(s.tool && times.get(s.message)! >= 2)) { some.add(s); count(s) } } // one long output has many pieces
   for (const s of all) { if (some.size >= mostBest) break; add(s) }
-  const [first, ...rest] = some, before = some.size
-  for (const s of well.toSorted((a, b) => b.created - a.created)) { if (some.size >= before + mostNewest) break; add(s) }
-  const newest = [...some].slice(before)
-  return first ? [first, ...newest, ...rest].map((s) => shown.get(s)!()) : []
+  const before = some.size
+  for (const s of newer) { if (some.size >= before + mostNewest) break; add(s) }
+  // If not all fit, the best one and the newest are there.
+  const rest = [...some], newest = newer.filter((s) => some.has(s)).slice(0, mostNewest)
+  return [...new Set([...rest.slice(0, 1), ...newest, ...rest])].map((s) => shown.get(s)!())
 }
 
 /** What one index has of the words, and how a passage of it is shown. */
@@ -55,7 +58,7 @@ function scored(db: Db, index: string, from: string, whose: Record<number, strin
   }
   const scores = new Map<number, Score>()
   const put = (r: Record<string, unknown>, score: number) => scores.set(r.nr as number, { nr: r.nr as number, chat: r.chat as string, message: r.message as string, created: r.created as number, tool, score: score + (scores.get(r.nr as number)?.score ?? 0) })
-  if (matches.length) for (const r of db.prepare(`SELECT i.nr, m.chat, m.id AS message, m.created, bm25(${index}) AS score FROM ${from} AND ${index} MATCH ?1 ORDER BY score LIMIT 200`).all({ 1: matches.join(" OR "), ...whose })) put(r, -Number(r.score))
+  if (matches.length) for (const r of db.prepare(`SELECT i.nr, m.chat, m.id AS message, m.created, bm25(${index}) AS score FROM ${from} AND ${index} MATCH ?1 ORDER BY score LIMIT 2000`).all({ 1: matches.join(" OR "), ...whose })) put(r, -Number(r.score))
   // These aren't words of the index, so all of the bot's texts there are read once.
   if (inside.length) {
     const likes = inside.flatMap((x) => x.like), given = Object.fromEntries(likes.map((x, i) => [i + 5, x]))
