@@ -31,6 +31,7 @@ const browsers = openBrowsers({
 function run(m: Exclude<ToBrowsers, { do: "stop" | "seen" | "checked" | "queued" | "go" }>, signal: AbortSignal, call: { seen: (() => void) | undefined }): unknown {
   switch (m.do) {
     case "act": return browsers.act(m.bot, m.chat, m.act, signal, (waits) => say({ n: m.n, waits }))
+    case "size": return browsers.size(m.bot, m.chat, m.size)
     case "input": return browsers.input(m.bot, m.chat, m.input)
     case "watch": return (async () => {
       await browsers.watch(m.bot, m.chat, async ({ jpeg, ...rest }) => {

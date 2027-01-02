@@ -41,6 +41,7 @@ import * as code from "./cases/code.ts"
 import * as commands from "./cases/commands.ts"
 import * as follows from "./cases/follows.ts"
 import * as files from "./cases/files.ts"
+import * as events from "./cases/events.ts"
 import * as grok from "./cases/grok.ts"
 import * as handing from "./cases/handing.ts"
 import * as machines from "./cases/machines.ts"
@@ -94,7 +95,7 @@ export type Household = Awaited<ReturnType<typeof household>>
 /** By the route's name. */
 export type Cases = Record<string, (h: Household) => Promise<void>>
 
-const areas = () => [runners, newer, awake, people, commands, chats, tasks, code, machines, schedules, follows, files, bots, handing, admin, browser, memory, skills, notices, tokens, models, web, away, claude, grok, chatgpt] // the last three sign people out of their plans
+const areas = () => [runners, newer, awake, people, commands, chats, tasks, code, machines, schedules, events, follows, files, bots, handing, admin, browser, memory, skills, notices, tokens, models, web, away, claude, grok, chatgpt] // the last three sign people out of their plans
 const madeUp = "00000000-0000-4000-8000-000000000000"
 
 export async function household(t: TestContext) {

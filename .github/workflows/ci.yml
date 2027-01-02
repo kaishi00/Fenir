@@ -145,6 +145,8 @@ jobs:
       - name: The server under its own account (Linux and Mac)
         if: runner.os != 'Windows'
         run: |
+          # With a firewall on, as some Linux computers have. It still lets in what keeps GitHub's runner going.
+          if [ "$RUNNER_OS" = Linux ]; then sudo ufw allow 22/tcp; sudo ufw --force enable; fi
           sudo sh scripts/setup/server.sh "$(command -v node)"
           pnpm --filter @fenir/web build
           node scripts/release/bundle.ts ${{ runner.os == 'Linux' && 'linux-x64' || 'mac-arm64' }} 0.0.1 "$RUNNER_TEMP"
@@ -165,6 +167,12 @@ jobs:
             if (why) throw new Error(why)'; fi
           test "$(fenir code)" = "$(sed -n 's/.*Set-up code: //p; s/.*Set it up at //p' <<<"$said")"
           fenir code | grep -Fx "http://127.0.0.1:8420/start#$(fenir code | sed -n 1p)"
+          if [ "$RUNNER_OS" = Linux ]; then
+            test "$(sudo ufw status | grep -c '# Fenir')" -ge 9
+            sudo sh scripts/setup/firewall.sh close /opt/fenir/node
+            if sudo ufw status | grep Fenir; then exit 1; fi
+            sudo sh scripts/setup/firewall.sh open /opt/fenir/node
+          else /usr/libexec/ApplicationFirewall/socketfilterfw --listapps | grep -F /opt/fenir/node; fi
           curl -fsS http://127.0.0.1:8420/ | grep '<title>'
           mkdir "$RUNNER_TEMP/updates"
           node scripts/stage4/try-update.ts go "$RUNNER_TEMP/$name" "$RUNNER_TEMP/updates"
@@ -187,6 +195,7 @@ jobs:
             if [ -e "$left" ]; then echo "$left is still there"; exit 1; fi
           done
           if pgrep -fl "^/opt/fenir/" || id fenir || id _fenir; then exit 1; fi
+          if [ "$RUNNER_OS" = Linux ]; then if sudo ufw status | grep Fenir; then exit 1; fi; sudo ufw disable; fi
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:

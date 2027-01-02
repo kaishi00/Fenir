@@ -193,6 +193,15 @@ function Install-Fenir {
   Add-Task 'Update' '<UserId>S-1-5-18</UserId>' '<BootTrigger />' "$system\cmd.exe" `
     "/d /s /c `"if exist `"$data\update\wanted.json`" `"$run`" `"$app\packages\server\src\newer\apply.ts`" `"$data`" $Owner`"" $app
 
+  # Nobody sees Windows' own question about a program without a window. On every kind of network, since many homes are marked as public ones,
+  # and only from the same one. The server looks at who comes, too (packages/server/src/at-home.ts).
+  try {
+    Get-NetFirewallRule -Group 'Fenir' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+    foreach ($rule in @('TCP', '8420', 'Fenir for browsers at home'), @('UDP', '8420-8429', "Fenir's app at home"), @('UDP', '5353', 'Finding Fenir at home')) {
+      New-NetFirewallRule -DisplayName $rule[2] -Group 'Fenir' -Direction Inbound -Action Allow -Protocol $rule[0] -LocalPort $rule[1] -RemoteAddress LocalSubnet -Profile Any | Out-Null
+    }
+  } catch { "This computer's firewall couldn't be changed, so other devices may not reach Fenir: $($_.Exception.Message)" }
+
   if (-not (Test-Answers)) { throw "Fenir didn't start.`n$((Get-Content $log -Tail 20 -ErrorAction SilentlyContinue) -join "`n")" }
   Remove-Item -Force $trying -ErrorAction SilentlyContinue
   $used = Get-Ours | ForEach-Object { Split-Path $_.ExecutablePath }

@@ -42,6 +42,7 @@ function Remove-Fenir {
     } finally { $server | Disable-ScheduledTask | Out-Null } # its triggers would do that again
   }
   $ours | Unregister-ScheduledTask -Confirm:$false
+  Get-NetFirewallRule -Group 'Fenir' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
   $tasks = New-Object -ComObject Schedule.Service
   $tasks.Connect()
   try { $tasks.GetFolder('\').DeleteFolder('Fenir', 0) } catch { } # none was there

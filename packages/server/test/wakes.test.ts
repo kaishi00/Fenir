@@ -70,6 +70,7 @@ describe("something that is due", () => {
   test("is looked at when it was announced and told in the Bot Chat, without another word of the person", async (t) => {
     const page: Tool = { name: "read_page", description: "Reads a page.", work: true, outside: true, input: { type: "object", properties: {} }, run: async () => ({ text: "Harbor 4.2 is out." }) }
     const h = await setup(t, { tools: [page], looks: (r, n) => (n === 1 ? { name: "read_page", input: {} } : finish(r, "Harbor 4.2 is out, and your driver still works.", { now: "closed" })) }), chat = await h.open()
+    await h.a.ok(h.ana, "POST", "/v1/events/sources", { id: randomUUID(), name: "GitHub", kind: "github" }) // a look waits for nothing outside, its tasks do
     const id = await h.promise(chat, "say Harbor 4.2 comes out on Friday at three", { what: "Harbor 4.2: is it out?", look: "The release page", at: "2027-01-08T15:00", quote: "Harbor 4.2 comes out on Friday at three" })
     h.clock.now = at("2027-01-08T14:59")
     await h.quiet()
@@ -317,6 +318,16 @@ describe("off", () => {
     const task = db.prepare("SELECT task FROM helps").get()!.task as string
     await h.a.ok(h.ana, "PUT", `/v1/bots/${h.bot}/follows`, { plan: true })
     await until("its answer", () => db.prepare("SELECT 1 FROM messages WHERE chat = ? AND sender = 'model'").get(task) !== undefined, 5000)
+  })
+
+  test("what a task that a look had started comes to stands in the Bot Chat in full, since its bot isn't asked about it", async (t) => {
+    let h!: Awaited<ReturnType<typeof setup>>
+    h = await setup(t, { looks: (r, n) => (n === 1 ? { name: "start_help", input: { code: dueIn(r)[0], title: "Compare", goal: "say They work" } } : finish(r, "I compare them.")) })
+    await h.promise(h.home, "say Look tomorrow", { what: "The drivers", at: "2027-01-05" })
+    h.clock.now = at("2027-01-05T09:00")
+    const came = async () => (await h.a.messages(h.ana, h.home)).filter((m) => m.from === "fenir" && m.card?.kind === "task")
+    await until("what came of it", async () => (await came()).length > 0, 5000)
+    assert.deepEqual((await came()).map((m) => [m.text, m.from === "fenir" && m.card?.kind === "task" && [m.card.state, m.card.result, m.card.then]]), [["They work", ["done", true, undefined]]])
   })
 
   test("a second task for the same in one look starts, once the first has ended and there is something new", async (t) => {

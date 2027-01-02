@@ -59,7 +59,7 @@ export function isNear(ip: string, interfaces = os.networkInterfaces()): boolean
 }
 
 /** Which of this computer's addresses a connection to `ip` would come from. Connecting such a socket sends nothing. */
-function ownAddressFor(ip: string): Promise<string> {
+export function ownAddressFor(ip: string): Promise<string> {
   const { promise, resolve, reject } = Promise.withResolvers<string>(), socket = dgram.createSocket(net.isIPv6(ip) ? "udp6" : "udp4")
   socket.on("error", reject)
   socket.connect(443, ip, () => { try { resolve(socket.address().address) } catch (e) { reject(e) } })
