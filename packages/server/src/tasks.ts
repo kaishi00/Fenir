@@ -184,10 +184,10 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
   /** `quiet`: nobody is told yet. */
   function waits(db: Db, chat: string, why: keyof typeof waitsFor | "limit", o: { until?: number | null; problem?: string | undefined; quiet?: boolean } = {}): void {
     put(db, chat, "waiting", why, o.until ?? null)
-    if (o.quiet) return
+    if (o.quiet || (why === "stopped-twice" && isWake(db, chat))) return // a look that waits for that isn't over, and nobody has to know
     // One that asked its model again by itself, and still has to wait, says nothing new unless it got further meanwhile, or someone wrote to it.
     // What came after what it said last is told by the rows, since the two chats' times can't be compared once a clock was set back.
-    const { parent } = db.prepare("SELECT parent FROM chats WHERE id = ?").get(chat) as { parent: string }, last = db.prepare("SELECT card, rowid AS row FROM messages WHERE chat = ? AND sender = 'fenir' AND card ->> 'task' = ? ORDER BY rowid DESC LIMIT 1").get(parent, chat)
+    const { parent } = db.prepare("SELECT parent FROM chats WHERE id = ?").get(chat) as { parent: string }, last = db.prepare("SELECT card, rowid AS row FROM messages WHERE chat IN (?1, ?2) AND sender = 'fenir' AND card ->> 'kind' = 'task' AND card ->> 'task' = ?2 ORDER BY rowid DESC LIMIT 1").get({ 1: parent, 2: chat }) // that of a scheduled task is in its own chat
     if (why !== "limit" && last && (JSON.parse(last.card as string) as { why: string }).why === why
       && !db.prepare(`SELECT 1 FROM messages m WHERE chat = ? AND rowid > ? AND (sender = 'person' OR card ->> 'kind' = 'told' OR ${gotFurther}) LIMIT 1`).get(chat, last.row!)) return
     report(db, chat, o.problem ?? (why === "limit" ? "" : waitsFor[why]))
@@ -344,10 +344,11 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
   function letAnswer(db: Db, places: number, can: (chat: string) => boolean): string[] {
     const all = readersIn(db), some: string[] = []
     for (const chat of askedAtRest(db)) {
-      if (all.has(chat)) continue
-      const t = rowOf(db, chat)!, first = db.prepare("SELECT created FROM messages WHERE id = ?").get(questionsTo(db, chat)[0]!.message)?.created as number | undefined ?? 0
+      const t = rowOf(db, chat)!
+      if (all.has(chat) || t.why === "stopped-twice") continue // it goes on by itself, and reads that then
+      const first = db.prepare("SELECT created FROM messages WHERE id = ?").get(questionsTo(db, chat)[0]!.message)?.created as number | undefined ?? 0
       const tried = Number(db.prepare("SELECT count(*) AS n FROM messages WHERE chat = ? AND created > ? AND problem = ?").get(chat, first, cutOff)!.n)
-      const no = isFull(db, t) ? noTokens : t.why === "model" || t.why === "stopped-twice" || !can(chat) ? "It can't go on now, so it doesn't answer." : tried > 1 ? "It couldn't answer." : undefined
+      const no = isFull(db, t) ? noTokens : t.why === "model" || !can(chat) ? "It can't go on now, so it doesn't answer." : tried > 1 ? "It couldn't answer." : undefined
       if (no) { for (const q of readBy(db, chat, undefined)) answer(db, q, { title: titled(db, chat).title, text: no, outside: false, now: now() }); continue }
       if (some.length >= places) continue
       if (!owed(db, chat)) askAgain(db, chat, now())

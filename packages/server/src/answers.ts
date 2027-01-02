@@ -141,7 +141,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
         touch(db, chat)
         continue
       }
-      if (broke) db.prepare("UPDATE messages SET starts = 1 WHERE id = ?").run(id) // for a task, whose next answer is another one
+      if (broke && !db.prepare("SELECT 1 FROM tasks WHERE chat = ? AND state = 'waiting'").get(chat)) db.prepare("UPDATE messages SET starts = 1 WHERE id = ?").run(id) // for a task, whose next answer is another one. One that only waited broke nothing
       close(db, id, { text, state: "interrupted", problem: cutOff })
       forgetEnded(db, id)
       forgetMade(db, id)
@@ -920,6 +920,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
       const db = open(a), m = chats.message(a, chat, message), r = running.get(key(a.space, chat))
       if (m.from !== "model") throw new Refused("Only an answer can go on.")
       if (r?.writing?.message === message && Number(db.prepare("UPDATE messages SET n = ?, problem = NULL, until = NULL WHERE id = ? AND state = 'writing' AND until IS NOT NULL").run(nextN(db), message).changes)) {
+        unread(db, message, false, now()) // what it waited for is no news any more
         if (r.pauses) r.news.abort("said")
         chats.saved(a.space)
       }

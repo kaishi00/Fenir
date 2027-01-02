@@ -14,7 +14,7 @@ import type { Tool } from "../src/answers.ts"
 import { openChats } from "../src/chats.ts"
 import { openServer } from "../src/storage.ts"
 import { spaceSteps } from "../src/tables.ts"
-import { app, model, type App, type Device } from "./app.ts"
+import { app, crash, model, type App, type Device } from "./app.ts"
 import { signedIn } from "./session.ts"
 import { summary } from "./standin.ts"
 import { carrier } from "./carrier.ts"
@@ -1000,15 +1000,6 @@ describe("a stop of the server", { tags: ["task.recover"] }, () => {
     assert.ok(heard.some((m) => m.from === "model" && m.text === "I heard you") && heard.some((m) => m.from === "fenir" && m.card?.kind === "how"))
   })
 
-  /** As after a crash or a power cut: nothing says that it was stopped on purpose. */
-  async function crash(a: App, d: Device): Promise<void> {
-    await a.stop()
-    const server = openServer(a.dir)
-    server.space(server.access(d.person, d.space)).exec("UPDATE starts SET ended = NULL")
-    server.close()
-    await a.start()
-  }
-
   test("another step that the server broke down in is another matter, and the same call again waits before it is made", async (t) => {
     const g = gate(), { a, ana, start, is, get, calls } = await setup(t, { go: g.go }), other = await start("use note 3 %n // say Done"), same = await start("use note 3 the same // say Done")
     await until("both steps", () => calls.length === 2)
@@ -1048,6 +1039,35 @@ describe("a stop of the server", { tags: ["task.recover"] }, () => {
     await is(task, "waiting")
     await a.send(ana, task, "say Never mind") // what they write goes on at once, too
     await until("the answer", async () => (await a.messages(ana, task)).some((m) => m.text === "Never mind"))
+  })
+
+  test("one that only waited for the person's yes broke nothing", async (t) => {
+    const ask = (_: unknown, approvals: { ask: (...x: any[]) => Promise<string> }): Tool[] => [{ name: "note", description: "Asks first.", work: true, input: { type: "object", properties: {} }, async run(of, chat, _, signal) {
+      const message = a.server.space(of).prepare("SELECT id FROM messages WHERE chat = ? AND state = 'writing'").get(chat)!.id
+      return { text: await approvals.ask(of, chat, message, { of: "command", value: "deploy", title: "Deploy?", may: ["once"] }, signal) }
+    } }]
+    const a = await app(t, { tools: ask as never }), ana = a.person("Ana", "owner"), task = randomUUID(), asked = () => Number(a.db(ana).prepare("SELECT count(*) AS n FROM approvals").get()!.n)
+    await a.ok(ana, "POST", "/v1/tasks", { id: task, from: await a.chat(ana), goal: "use note 9 the same // say Done" })
+    for (let n = 1; n <= 2; n++) { await until("the question", () => asked() === n); a.db(ana).exec("UPDATE tasks SET state = 'waiting', why = 'approval'"); await crash(a, ana) } // as `holds` has it
+    await until("the question", () => asked() === 3)
+    assert.equal(a.db(ana).prepare("SELECT count(*) AS n FROM task_states WHERE why = 'stopped-twice'").get()!.n, 0)
+    assert.equal((await get(a, ana, task)).task.state, "running")
+  })
+
+  test("one that an older Fenir had stopped for that goes on, and its restarts from then count for nothing", async (t) => {
+    const { a, ana, start, get } = await setup(t), one = await start("hang"), two = await start("hang")
+    await until("the requests", () => a.ai.asked.length === 2)
+    await a.stop()
+    const server = openServer(a.dir), db = server.space(server.access(ana.person, ana.space))
+    db.exec("ALTER TABLE starts DROP COLUMN ended; DELETE FROM steps WHERE name = 'ended-starts'; UPDATE messages SET starts = 3")
+    db.prepare("UPDATE messages SET state = 'interrupted' WHERE chat = ? AND sender = 'model'").run(one)
+    db.prepare("UPDATE tasks SET state = 'waiting', why = 'stopped-twice', held = 5 WHERE chat = ?").run(one)
+    server.close()
+    await a.start()
+    await until("both", () => a.ai.asked.length === 4)
+    assert.deepEqual([(await get(one)).task.state, (await get(two)).task.state, a.db(ana).prepare("SELECT held FROM tasks WHERE chat = ?").get(one)!.held], ["running", "running", 0])
+    await crash(a, ana)
+    await until("both again", () => a.ai.asked.length === 6)
   })
 
   test("restarts on purpose never hold up a task", async (t) => {

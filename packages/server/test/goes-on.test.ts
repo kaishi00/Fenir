@@ -5,8 +5,7 @@ import { wholeOf, type Tool } from "../src/answers.ts"
 import type { Approvals } from "../src/approvals.ts"
 import { writingIn } from "../src/web/pages.ts"
 import { until } from "../../runner/test/helpers.ts"
-import { openServer } from "../src/storage.ts"
-import { app, type App, type Device } from "./app.ts"
+import { app, crash, type App, type Device } from "./app.ts"
 
 const never = () => new Promise<never>(() => {})
 /** Ana's Fenir with a tool that does something and never ends the first time, and one that first asks her. */
@@ -26,14 +25,7 @@ async function setup(t: TestContext, o: Parameters<typeof app>[1] = {}) {
     } },
   ] }), ana = a.person("Ana", "owner"), chat = await a.chat(ana)
   return { a, ana, chat, ran, by, had, async restart() { await a.stop(); await a.start() },
-    /** As after a crash or a power cut: nothing says that it was stopped on purpose. */
-    async crash() {
-      await a.stop()
-      const server = openServer(a.dir)
-      server.space(server.access(ana.person, ana.space)).exec("UPDATE starts SET ended = NULL")
-      server.close()
-      await a.start()
-    } }
+    crash: () => crash(a, ana) }
 }
 const last = async (a: App, d: Device, chat: string) => { const m = (await a.messages(d, chat)).at(-1)!; assert.equal(m.from, "model"); return m as Extract<typeof m, { from: "model" }> }
 /** What the model got, in short. */
@@ -159,7 +151,7 @@ describe("an answer that was under way when the server stopped", { tags: ["chat.
     const { a, ana, chat, crash, restart } = await setup(t), rows = () => a.db(ana).prepare("SELECT until, problem FROM messages WHERE state = 'writing'").get() as { until: number | null; problem: string | null }
     a.ai.means["Wait"] = "hang"
     await a.send(ana, chat, "Wait")
-    const { id } = await last(a, ana, chat), now = () => a.ok(ana, "POST", `/v1/chats/${chat}/now`, { message: id }), waits: number[] = []
+    const { id } = await last(a, ana, chat), now = () => a.ok(ana, "POST", `/v1/chats/${chat}/now`, { message: id }), waits: number[] = [], notices = () => Number(a.db(ana).prepare("SELECT count(*) AS n FROM notices").get()!.n)
     await until("the request", () => a.ai.asked.length === 1)
     await crash() // once is nothing: it goes on by itself, at once
     await until("the request", () => a.ai.asked.length === 2)
@@ -171,7 +163,9 @@ describe("an answer that was under way when the server stopped", { tags: ["chat.
       waits.push(Math.round((m.until! - at) / 1000))
       await new Promise((r) => setTimeout(r, 50))
       assert.equal(a.ai.asked.length, n - 1, "it asks nothing meanwhile")
+      assert.equal(notices(), n === 5 ? 1 : 0, "the person is told once, when it takes longer than a moment")
       await now()
+      assert.equal(notices(), 0, "and not any more once it goes on")
       await until("the request", () => a.ai.asked.length === n)
       assert.deepEqual({ ...rows() }, { until: null, problem: null })
     }
