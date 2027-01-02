@@ -41,22 +41,20 @@ function parseShot(x: unknown): Shot {
   if (!/^\/9j\/[\w+/]+={0,2}$/.test(jpeg)) throw new Error("Not a valid message: jpeg")
   return { jpeg, width: integer(p.width, "width", 1, 10_000), height: integer(p.height, "height", 1, 10_000) }
 }
-/** How long a live picture can be in base64, so that no computer fills the server's memory. What the largest screens show is well below it. */
-const mostOfPicture = 96 << 20
-/** A large picture comes in pieces, and is there with the last one. */
-function putTogether(): (part: unknown) => Picture | undefined {
+/** How long a live picture can be in base64, so that no computer fills the server's memory. What the largest screens show is well below it. And how long a piece of one is at least. */
+const mostOfPicture = 96 << 20, leastPiece = 1 << 20
+/** A large picture comes in pieces, and is there with the last one. One that broke off is forgotten once the next begins. */
+export function putTogether(): (part: unknown) => Picture | undefined {
   let pieces: string[] = [], length = 0
   return (part) => {
-    const p = object(part, "picture")
-    if (p.piece === undefined) {
-      const all = pieces
-      pieces = []; length = 0
-      return parsePicture(all.length ? { ...p, jpeg: all.join("") + text(p.jpeg, "jpeg") } : p)
-    }
-    const piece = text(p.piece, "piece")
-    if ((length += piece.length) > mostOfPicture) throw new Error("Not a valid message: picture")
-    pieces.push(piece)
-    return undefined
+    const p = object(part, "picture"), last = p.piece === undefined, piece = last ? undefined : text(p.piece, "piece"), nr = last && p.nr === undefined ? 0 : integer(p.nr, "nr")
+    if (!nr) { pieces = []; length = 0 }
+    length += (piece ?? (nr ? text(p.jpeg, "jpeg") : "")).length
+    if (nr !== pieces.length || length > mostOfPicture || (piece && piece.length < leastPiece) || piece === "") throw new Error("Not a valid message: picture")
+    if (piece !== undefined) { pieces.push(piece); return undefined }
+    const all = pieces
+    pieces = []
+    return parsePicture(nr ? { ...p, jpeg: all.join("") + String(p.jpeg) } : p)
   }
 }
 function parsePicture(x: unknown): Picture {
