@@ -449,7 +449,7 @@ describe("watching", { ...real, tags: ["browser.takeover"] }, () => {
     await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
     const quick: Picture[] = [], slow: Picture[] = [], end = new AbortController()
     await b.watch("nova", "c1", (x) => void quick.push(x), end.signal)
-    await b.watch("nova", "c1", async (x) => { slow.push(x); await pause(400) }, end.signal)
+    await b.watch("nova", "c1", async (x) => { slow.push(x); const n = quick.length; await until("more pictures", () => quick.length >= n + 4 || end.signal.aborted) }, end.signal) // slow beside the other, however fast this computer draws
     await until("pictures", () => quick.filter((x) => x.jpeg).length > 20 && slow.length > 3, 20_000)
     assert.ok(slow.length < quick.length / 2)
     const last = quick.at(-1)!
