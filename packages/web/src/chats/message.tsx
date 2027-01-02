@@ -115,7 +115,10 @@ export const became = { queued: () => say("It waits for its turn."), running: ()
 /** What Fenir says itself, such as what came of a task. What is only there for the bot isn't shown. */
 export function Told({ of: m }: { of: Extract<Message, { from: "fenir" }> }) {
   const { card } = m, schedule = useStore(app, (a) => (card?.kind === "goal" ? a.data.chats[m.chat]?.task?.schedule : undefined))
+  const bot = useStore(app, (a) => a.data.bots[a.data.chats[m.chat]?.bot ?? ""])
   if (card?.kind === "goal" || card?.kind === "told") return <article className="reply"><p className="reply-name"><b>{card.kind === "goal" ? say("The task") : say("Passed on from the chat")}</b><time className="small muted" dateTime={new Date(m.created).toISOString()}>{timeOf(m.created)}</time></p><Markdown text={m.text} live="" />{schedule && <a className="text-button" {...linkTo({ id: "soon", schedule })}>{say("Its schedule")}</a>}</article>
+  if (card?.kind === "found") return <article className="reply"><p className="reply-name"><b>{say("What the check found")}</b><time className="small muted" dateTime={new Date(m.created).toISOString()}>{timeOf(m.created)}</time></p>
+    <pre className="found" tabIndex={0} aria-label={say("What the check found")}>{m.text}</pre><details className="small"><summary>{say("The command")}</summary><pre className="found">{card.command}</pre>{card.code !== null && <p className="muted">{say("It ended with {code}.", { code: String(card.code) })}</p>}</details></article>
   if (card?.kind === "limit") return <article className="reply"><p className="reply-name"><b>{say("Tasks", "of a bot")}</b><time className="small muted" dateTime={new Date(m.created).toISOString()}>{timeOf(m.created)}</time></p><p>{m.text}</p>{(card.most !== undefined || card.now !== undefined) && <MoreTogether group={card.group} most={card.most} now={card.now} />}</article>
   if (card?.kind === "finding" || card?.kind === "question" || card?.kind === "answer") return <article className="reply">
     <p className="reply-name"><b>{card.title}</b><time className="small muted" dateTime={new Date(m.created).toISOString()}>{timeOf(m.created)}</time></p>
@@ -123,7 +126,9 @@ export function Told({ of: m }: { of: Extract<Message, { from: "fenir" }> }) {
     <Markdown text={m.text} live="" />
   </article>
   if (card?.kind === "back") return <p className="remembered small muted"><Icon name="globe" size={16} /><span>{say("You gave the browser back")}</span></p>
+  if (card?.kind === "long") return <article className="reply"><p className="reply-name"><b>{say("A check takes long")}</b><time className="small muted" dateTime={new Date(m.created).toISOString()}>{timeOf(m.created)}</time></p><p>{m.text}</p><a className="text-button" {...linkTo({ id: "soon", schedule: card.schedule })}>{say("Look at it")}</a></article>
   if (card?.kind === "reminder") return <Came of={card} text={m.text} at={m.created} />
+  if (card?.kind === "followed") return <article className="reply"><p className="reply-name"><b>{bot?.name}</b><time className="small muted" dateTime={new Date(m.created).toISOString()}>{timeOf(m.created)}</time></p><Markdown text={m.text} live="" />{m.did?.map((d, i) => d.kind === "schedule" && <SetBy key={i} of={d.schedule} bot={bot} />)}</article>
   if (card?.kind !== "task" && card?.kind !== "result") return null
   const s = taskSays({ state: card.state, why: card.why } as Task)
   return <article className="reply came-of">
@@ -134,6 +139,7 @@ export function Told({ of: m }: { of: Extract<Message, { from: "fenir" }> }) {
     {card.why === "unsaid" && <p className="small muted">{say("It ended without saying whether all of it is done.")}</p>}
     {m.text && <Markdown text={m.text} live="" />}
     {card.files && <MadeFiles of={card.files} />}
+    {m.did?.map((d) => d.kind === "approval" && <Approval key={d.id} of={d} bot={bot} chat={card.task ?? m.chat} here="task" elsewhere />)}
     {card.kind === "result" && <Acts of={card} />}
     {card.kind === "result" && card.schedule !== null && <div className="buttons links"><a className="text-button" {...linkTo({ id: "soon", schedule: card.schedule })}>{say("Its schedule")}</a></div>}
   </article>
@@ -169,7 +175,7 @@ export const Reply = memo(function Reply({ of: m, bot, models, last, task, open 
   useEffect(() => {
     if (writing) { setSettles(true); return }
     // Not under someone’s selection or focus, which would be gone.
-    const t = setInterval(() => { const s = getSelection(); if ((!s || s.isCollapsed || !s.containsNode(row.current!, true)) && !row.current!.contains(document.activeElement)) { clearInterval(t); setSettles(false) } }, 1200)
+    const t = setInterval(() => { const e = row.current, s = getSelection(); if (!e) return; /* it just left the page */ if ((!s || s.isCollapsed || !s.containsNode(e, true)) && !e.contains(document.activeElement)) { clearInterval(t); setSettles(false) } }, 1200)
     return () => clearInterval(t)
   }, [writing])
   const card = useRef<HTMLDivElement>(null), { menu, below } = useMessageMenu({ bot: bot?.id, chat: m.chat, message: m.id, text: lastTold(m), whose: "this answer" })

@@ -122,6 +122,8 @@ function stayAway(data: string, newer: string): void {
         UPDATE main.people SET password = n.password FROM newer.people n WHERE n.id = main.people.id;
         UPDATE main.runners SET fingerprint = NULL;
         UPDATE main.runners SET fingerprint = n.fingerprint FROM newer.runners n WHERE n.id = main.runners.id;`)
+      // A sign-in that belongs to one phone by now still does. A version from before that knows of none.
+      if (["main", "newer"].every((x) => db.prepare("SELECT 1 FROM pragma_table_info('sessions', ?) WHERE name = 'phone'").get(x))) db.exec("UPDATE main.sessions SET phone = n.phone FROM newer.sessions n WHERE n.fingerprint = main.sessions.fingerprint")
     })
     db.exec("PRAGMA wal_checkpoint(TRUNCATE)")
   } finally { db.close() }

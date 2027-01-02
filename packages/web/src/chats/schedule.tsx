@@ -9,10 +9,11 @@ import { Status } from "../status.tsx"
 import { useStore } from "../store.ts"
 import { line } from "./connection.ts"
 import { useBots } from "./lists.tsx"
-import { number } from "../words.ts"
+import { number, say } from "../words.ts"
 import { became } from "./message.tsx"
 import { One } from "./reminders.tsx"
 import { app, askMine, chatIn, Over } from "./state.ts"
+import { lasting, Under } from "./under.tsx"
 import { momentIn } from "./when.ts"
 
 export function OneSchedule({ id }: { id: string }) {
@@ -32,13 +33,13 @@ export function OneSchedule({ id }: { id: string }) {
     <p className="small muted copied" role="status">{said}</p>
     <section><h2 className="label">What came of it</h2>
       {!!whole?.used && <p className="muted small">About {number(whole.used)} tokens in the last 30 days.</p>}
-      {!whole ? <p className="muted small" role="status">{told ? "It comes when the connection is back." : "Loading"}</p> : whole.comings.length ? <ul className="runs">{whole.comings.map((c) => <Ran key={c.due} of={c} zone={s.zone} />)}</ul> : <p className="muted small">Nothing yet.</p>}</section>
+      {!whole ? <p className="muted small" role="status">{told ? "It comes when the connection is back." : "Loading"}</p> : whole.comings.length ? <ul className="runs">{whole.comings.map((c) => <Ran key={c.due} of={c} s={s} />)}</ul> : <p className="muted small">Nothing yet.</p>}</section>
     <p className="problem small" role="alert">{problem}</p>
   </div>
 }
-function Ran({ of: c, zone }: { of: Coming; zone: string }) {
-  const task = c.run?.task ?? null, state = useStore(app, (a) => (task === null ? undefined : chatIn(a, task)?.task?.state)) ?? "running", r = c.run, when = momentIn(c.due, zone), failed = (r?.how ?? (task === null ? undefined : state)) === "failed"
+function Ran({ of: c, s }: { of: Coming; s: Schedule }) {
+  const task = c.run?.task ?? null, state = useStore(app, (a) => (task === null ? undefined : chatIn(a, task)?.task?.state)) ?? "running", r = c.run, when = momentIn(c.due, s.zone), failed = (r?.how ?? (task === null ? undefined : state)) === "failed"
   return <li data-glide={c.due}>{task === null ? <span>{when}</span> : <a className="text-button" {...linkTo({ id: "chat", chat: task })}>{when}</a>}
-    <span className={failed ? "small broken" : "small muted"}>{c.state === "skipped" ? "Left out" : r && `${r.tried ? "You tried it. " : ""}${r.how === "nothing" ? "There was nothing to tell." : r.how ? became[r.how]() : task === null ? "" : became[state]()}${r.old ? " It ran as it was set before you changed it." : ""}${task === null ? " It was deleted." : r.used ? ` About ${number(r.used)} tokens.` : ""}`}</span>
+    <span className={failed ? "small broken" : "small muted"}>{c.state === "skipped" ? c.waits ? say("It comes once the one before is over.") : c.busy ? say("{n, plural, one {Left out, because the one before wasn’t over.} other {Left out # times, because the one before wasn’t over.}}", { n: c.more + 1 }) : "Left out" : r?.checking ? <Under of={c} zone={s.zone} /> : r && `${r.tried ? "You tried it. " : ""}${c.more ? `${say("{n, plural, one {The time before it was left out.} other {The # times before it were left out.}}", { n: c.more })} ` : ""}${r.how === "nothing" ? "There was nothing to tell." : r.how === "same" ? "It found the same as the last time." : r.how ? became[r.how]() : task === null ? "It didn’t get to the end." : became[state]()}${r.old ? " It ran as it was set before you changed it." : ""}${r.took !== null && r.took >= 60_000 ? ` ${say("Its check ran for {time}.", { time: lasting(r.took) })}` : ""}${task === null ? (r.how === "nothing" || r.how === "same" || s.job?.check && r.how === "stopped" ? "" : " It was deleted.") : r.used ? ` About ${number(r.used)} tokens.` : ""}`}</span>
     {task !== null && <Status chat={task} />}</li>
 }

@@ -27,7 +27,7 @@ const rows = "SELECT x.*, m.chat, c.bot FROM approvals x JOIN messages m ON m.id
 /** Asks the person, and gives a task's place to another meanwhile. `then` is done with their answer at once, before the task has its place again. */
 export type AskPerson = (a: Access, chat: string, message: string, q: Question, signal: AbortSignal, then?: (said: Said) => void) => Promise<Said>
 export const askPerson = (approvals: Approvals, tasks: Pick<Tasks, "holds" | "placeFor">): AskPerson => async (a, chat, message, q, signal, then) => {
-  const said = await approvals.ask(a, chat, message, q, signal, { waits: (on) => { if (on) tasks.holds(a, chat) } })
+  const said = await approvals.ask(a, chat, message, q, signal, { waits: (on) => { if (on) tasks.holds(a, chat, "approval", message) } })
   signal.throwIfAborted()
   try { then?.(said) } finally { await tasks.placeFor(a, chat, signal) }
   return said
@@ -177,6 +177,8 @@ export function openApprovals(chats: Chats, now: () => number = Date.now, level:
     allowedNow(a: Access): void {
       for (const r of open(chats.open(a))) if (r.of === "browser" && allowed(a, r.chat, r.of, r.value)) settle(a, r.id, "once")
     },
+    /** Whether they allowed exactly this command, and not only all of its kind. */
+    saidYesTo: (a: Access, command: string): boolean => chats.open(a).prepare("SELECT 1 FROM commands c JOIN approvals x ON x.message = c.message AND x.part = c.part WHERE c.id = ? AND x.answer IN ('once', 'again')").get(command) !== undefined,
     /** Whether a question of this kind is open in a chat. */
     waits: (a: Access, chat: string, kind: Shown["of"]): boolean => open(chats.open(a)).some((r) => r.chat === chat && r.of === kind && isOpen(a, r)),
     /** They did what a bot asked for in its browser. False if it asked for nothing. */
@@ -191,6 +193,12 @@ export function openApprovals(chats: Chats, now: () => number = Date.now, level:
     always: (a: Access, bot: string): { of: Shown["of"]; value: string; title: string; chat: boolean; giver?: string }[] => {
       chats.bot(a, bot)
       return chats.open(a).prepare("SELECT of, value, title, min(chat IS NOT NULL) AS chat, giver FROM allowed WHERE bot = ? GROUP BY of, value, giver ORDER BY of, value, giver").all(bot).map(({ giver, ...r }) => ({ ...r, chat: r.chat === 1, ...(giver === null ? {} : { giver }) })) as never
+    },
+    /** What it was for is gone, so nobody's yes to it counts any more. In the transaction of whoever removes it. */
+    forget(db: Db, of: Shown["of"], value: string): void {
+      db.prepare("UPDATE approvals SET goes = 1 WHERE of = ? AND value = ? AND answer IS NULL").run(of, value) // a yes to what is asked just now is for this once
+      const bots = db.prepare("DELETE FROM allowed WHERE of = ? AND value = ? RETURNING bot").all(of, value)
+      for (const bot of new Set(bots.map((r) => r.bot as string))) news(db, bot)
     },
     /** Also where it was said for one chat only. */
     takeBack(a: Access, bot: string, of: string, value: string, giver: string | null = null): void {

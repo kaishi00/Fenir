@@ -121,6 +121,7 @@ const keyOf = (s: Allowed["sites"][number]) => `${s.of} ${s.giver ?? ""} ${s.val
 /** What it does without asking, in words. A file's value is its site, its ID and its name. */
 const called = (s: { of: string; value: string }, all: { of: string; value: string }[]) => {
   if (s.of === "browser") return "Use its own browser"
+  if (s.of === "machine") return `commands on ${s.value}`
   if (s.of !== "file") return s.value
   const parts = (value: string) => { const [site, id, ...name] = value.split(" "); return { site, id, name: name.join(" ") } }, { site, id, name } = parts(s.value)
   // Two of the same name are told apart by the code that the bot knows them by too.
@@ -154,7 +155,7 @@ function Browses({ bot }: { bot: Bot }) {
     {runs.edit?.why && <p className="problem small" role="alert">{runs.edit.why}</p>}
   </section>}
   {has.administer && <Administers bot={bot} unboxed={level === "ask" || level === "trusted"} />}
-  {has.sites.length > 0 && <section><h2 className="label">Does without asking</h2><ul className="allowed">{has.sites.map((s) => <li key={keyOf(s)}><span className="cut">{s.of === "command" ? <code>{s.value}</code> : called(s, has.sites)}{s.giver !== undefined && <span className="muted"> for work from {from(s)}</span>}{s.chat && <span className="muted"> in some chats</span>}</span><button type="button" className="text-button" aria-label={`Ask again before ${called(s, has.sites)}${s.giver === undefined ? "" : ` for work from ${from(s)}`}`} aria-disabled={!!taking} onClick={() => void back(s)}>{taking === keyOf(s) ? "Saving" : "Ask again"}</button></li>)}</ul>
+  {has.sites.length > 0 && <section><h2 className="label">Does without asking</h2><ul className="allowed">{has.sites.map((s) => <li key={keyOf(s)}><span className="cut">{s.of === "command" ? <code>{s.value}</code> : s.of === "machine" ? `Commands on ${s.value}` : called(s, has.sites)}{s.giver !== undefined && <span className="muted"> for work from {from(s)}</span>}{s.chat && <span className="muted"> in some chats</span>}</span><button type="button" className="text-button" aria-label={`Ask again before ${called(s, has.sites)}${s.giver === undefined ? "" : ` for work from ${from(s)}`}`} aria-disabled={!!taking} onClick={() => void back(s)}>{taking === keyOf(s) ? "Saving" : "Ask again"}</button></li>)}</ul>
     <p className="problem small" role="alert">{problem}</p>
   </section>}</>
 }
