@@ -77,6 +77,8 @@ export async function machine(t: Pick<TestContext, "after">, o: { shell?: string
     stall(): void { for (const s of open) { s.unpipe(); s.pause() } },
     /** How often someone tried to reach it. */
     met: () => met,
+    /** How many connections there are now. */
+    open: () => open.size,
     /** It was set up again: another key. */
     async other(): Promise<void> { cut(); await halt(); own = hostKey(dir, "second"); await start() },
     /** The folder of a command there. */

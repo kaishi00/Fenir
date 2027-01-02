@@ -141,6 +141,22 @@ describe("what the reader finds", () => {
       assert.match(text(h.a.ai.noticed.at(-1)), new RegExp(`\\[f-[0-9a-f]{8}\\] ${first} 2 \\(look: 2027-01-12T10:00; "`))
     })
   }
+  test("loses its last day when the person takes that away, and keeps it when they say nothing about it", async (t) => {
+    let gives: object = { follow: [{ what: "Call the dentist", quote: "call the dentist by Friday", when: "2027-01-07", until: "2027-01-08" }] }
+    const h = await home(t, { notices: () => finds(gives) })
+    await h.say(await h.open(), "say I have to call the dentist by Friday")
+    await h.read()
+    const { latest } = (await h.list())[0]!, code = await h.code()
+    assert.notEqual(latest, null)
+    gives = { change: [{ code, state: "moved", quote: "ask for Dr. Lim", what: "Call the dentist, Dr. Lim", when: null, until: null }] }
+    await h.say(await h.open(), "say For the dentist, ask for Dr. Lim")
+    await h.read()
+    assert.deepEqual((await h.list()).map((f) => [f.what, f.latest]), [["Call the dentist, Dr. Lim", latest]])
+    gives = { change: [{ code, state: "moved", quote: "no longer has to be by Friday", when: null, until: "none" }] }
+    await h.say(await h.open(), "say The dentist no longer has to be by Friday")
+    await h.read()
+    assert.deepEqual((await h.list()).map((f) => [f.state, f.latest, local(f.next)]), [["open", null, "2027-01-07 09:00"]])
+  })
   test("isn't changed by words that the person didn't say, by older ones, or if it was changed meanwhile", async (t) => {
     let gives: object = {}, first = () => {}
     const h = await home(t, { notices: () => { first(); return finds(gives) } }), chat = await h.open()

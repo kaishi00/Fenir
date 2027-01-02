@@ -226,7 +226,7 @@ export function openWakes(server: Server, chats: Chats, tasks: Tasks, models: Pi
           if (before.some((h) => h.open)) throw new Refused("A task for this is under way already.")
           const theirs = before.length ? db.prepare("SELECT 1 FROM follow_sources s JOIN messages m ON m.id = s.message WHERE s.follow = ?1 AND m.sender = 'person' AND m.created > ?2 UNION SELECT 1 FROM wake_items i, json_each(i.since) s JOIN messages m ON m.id = s.value WHERE i.wake = ?3 AND i.follow = ?1 AND m.created > ?2").get({ 1: follow, 2: before[0]!.at, 3: chat }) !== undefined : true
           if (!theirs && before[0]!.state === "stopped" && before[0]!.by === "person") throw new Refused("The person stopped the task for this, so start another only once they want that.")
-          const { failed, ended } = failedFor(db, follow), from = failed < failsInARow ? 0 : ended + Math.min(dayMs, waitAfter(failed))
+          const { failed, ended } = failedFor(db, follow), from = failed < failsInARow ? 0 : ended + waitAfter(failed)
           if (!theirs && from > now()) throw new Refused(`The last ${failed} tasks for this failed, so another can begin from ${clockIn(from, zoneNow(db))} on. Look again then, and tell the person what is in the way if it helps them.`)
           if (!theirs && !failed && !(typeof input.new === "string" && input.new.trim())) throw new Refused('You started a task for this before. Say in "new" what is new since then, or leave it.')
           const { model: usual, parent } = { model: tasks.modelFor(a, w.bot) ?? choiceOf(findBot(db, w.bot)), parent: db.prepare("SELECT parent FROM chats WHERE id = ?").get(chat)!.parent as string }

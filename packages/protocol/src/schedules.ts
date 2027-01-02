@@ -38,8 +38,8 @@ export type Schedule = Omit<Planned, "zone"> & {
   id: string; bot: string; chat: string; zone: string; own: boolean; state: (typeof scheduleStates)[number]; version: number; next: number | null; undo: boolean
   wants: { what: (typeof wanted)[number]; set?: Planned } | null; last: Coming | null; /** The one that isn't over yet. */ now: Coming | null
 }
-/** One time that it came. `due`: when it was meant for. `more`: how many times before it were left out, since Fenir was off. `busy`: it was left out, with those, because the one before wasn't over. `done`: when the person marked it so. */
-export type Coming = { due: number; state: (typeof cameStates)[number]; more: number; busy: boolean; done: number | null; run: Run | null }
+/** One time that it came. `due`: when it was meant for. `more`: how many times before it were left out, since Fenir was off. `busy`: it was left out, with those, because the one before wasn't over. `waits`: so far, and it comes once that one is. `done`: when the person marked it so. */
+export type Coming = { due: number; state: (typeof cameStates)[number]; more: number; busy: boolean; waits?: true; done: number | null; run: Run | null }
 /** `own`: the person's time zone. `here`: that of the device they wrote from last, if it is another one and they haven't said yet that theirs stays. Null: not known. */
 export type Zones = { own: string | null; here: string | null }
 
@@ -70,8 +70,8 @@ export function parsePlanned(x: unknown): Planned {
 const or = <T>(x: unknown, f: (x: unknown) => T): T | null => (x === null || x === undefined ? null : f(x))
 export function parseComing(x: unknown): Coming {
   const c = object(x, "coming")
-  return { due: integer(c.due, "due"), state: oneOf(c.state, "state", cameStates), more: integer(c.more, "more"), busy: c.busy === true, done: or(c.done, (d) => integer(d, "done")),
-    run: or(c.run, (y) => { const r = object(y, "run"); return { task: or(r.task, (t) => id(t, "task")), to: oneOf(r.to, "to", places), inbox: r.inbox === true, delivered: or(r.delivered, (d) => integer(d, "delivered")), acted: or(r.acted, (m) => id(m, "acted")), how: or(r.how, (h) => oneOf(h, "how", ends)), used: integer(r.used, "used"), old: r.old === true, tried: r.tried === true, checking: or(r.checking, (k) => { const o = object(k, "checking"); return { away: or(o.away, (w) => text(w, "away")), late: or(o.late, (n) => integer(n, "late")), stopping: o.stopping === true } }), asked: integer(r.asked, "asked"), began: or(r.began, (b) => integer(b, "began")), took: or(r.took, (n) => integer(n, "took")) } }) }
+  return { due: integer(c.due, "due"), state: oneOf(c.state, "state", cameStates), more: integer(c.more, "more"), busy: c.busy === true, ...(c.waits === true ? { waits: true as const } : {}), done: or(c.done, (d) => integer(d, "done")),
+    run: or(c.run, (y) => { const r = object(y, "run"); return { task: or(r.task, (t) => id(t, "task")), to: oneOf(r.to, "to", places), inbox: r.inbox === true, delivered: or(r.delivered, (d) => integer(d, "delivered")), acted: or(r.acted, (m) => id(m, "acted")), how: or(r.how, (h) => oneOf(h, "how", ends)), used: integer(r.used, "used"), old: r.old === true, tried: r.tried === true, checking: or(r.checking, (k) => { const o = object(k, "checking"); return { away: or(o.away, (w) => text(w, "away")), late: or(o.late, (n) => integer(n, "late")), stopping: o.stopping === true } }), asked: integer(r.asked ?? c.due, "asked"), began: or(r.began, (b) => integer(b, "began")), took: or(r.took, (n) => integer(n, "took")) } }) }
 }
 export function parseSchedule(x: unknown): Schedule {
   const s = object(x, "schedule")
