@@ -189,7 +189,7 @@ describe("a task", { tags: ["task.run"] }, () => {
     assert.match(await use({ code }), /^t-\S+ running: Look into it\n\nIts last steps: note \(not finished\)\n\nIt has said nothing yet\.$/)
     assert.match(await use({ code, do: "tell", text: "use note 1 told // say Heard" }), /^It has it/)
     await g.next()
-    assert.match(await use({ code, do: "stop" }), /stopped/)
+    assert.match(await use({ code: ` ${code}, `, do: "stop" }), /stopped/)
     assert.match(await use({ code }), /stopped: Look into it\n\nWhat it did is kept\. If the person wants it to go on, use tell with this code and don't start another one\./)
     assert.match(await use({ code: "t-ffff" }), /no such task/)
     assert.equal((await get(a, ana, did.task)).task.state, "stopped")

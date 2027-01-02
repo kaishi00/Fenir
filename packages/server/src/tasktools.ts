@@ -192,7 +192,7 @@ export function taskTools(chats: Chats, tasks: Tasks, approvals: Approvals, ther
         }
         const codes = [...new Set(code.split(/[\s,]+/).filter(Boolean))]
         if (what === "stop" && codes.length > 1) throw new Refused("Stop takes one code at a time. Nothing was stopped.")
-        if (what === "stop") { const id = coded(db, chat, code); tasks.stop(a, id, "bot"); return { text: line(chats.get(a, id)) } }
+        if (what === "stop") { const id = coded(db, chat, codes[0] ?? ""); tasks.stop(a, id, "bot"); return { text: line(chats.get(a, id)) } }
         if (what !== "look") throw new Refused('"do" has to be look, tell or stop.')
         if (codes.length < 2) return { text: looked(a, db, now.id, coded(db, chat, codes[0] ?? ""), longest, line) }
         // One that isn't there doesn't keep the others from being seen.

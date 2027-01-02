@@ -45,14 +45,16 @@ export function findLines(db: Db, { lines: long, words, bytes, from }: AskedLine
   const room = Math.min(most, Math.max(0, bytes - aboveIt))
   type Part = { from: number; to: number; first: number; last: number; has: Set<number> }
   const parts: Part[] = []
+  /** The room that is left after a stretch. One with more characters than that has more bytes too, and isn't measured: it can be many MB. */
+  const after = (left: number, a: number, b: number) => (b - a > left ? -1 : left - Buffer.byteLength(text.slice(a, b)))
   /** What is shown of a place. */
   function partOf(at: number, end: number): Part {
     const line = lastUpTo(starts, at), start = starts[line]!, stop = endOf(line), whole = Buffer.byteLength(text.slice(start, Math.min(stop, start + room))) <= room * wholeLine && stop - start < room
     let a = whole ? start : Math.max(start, at - Math.floor(room * ofLine)), b = whole ? stop : Math.min(stop, end + Math.floor(room * ofLine))
     if (a > start && /[\udc00-\udfff]/.test(text[a]!)) a++
     if (b < stop && /[\ud800-\udbff]/.test(text[b - 1]!)) b--
-    if (a === start) for (let i = 1, left = room * aroundLine; i <= linesAround && i <= line && (left -= Buffer.byteLength(text.slice(starts[line - i], a))) >= 0; i++) a = starts[line - i]!
-    if (b === stop) for (let i = 1, left = room * aroundLine; i <= linesAround && line + i < starts.length && (left -= Buffer.byteLength(text.slice(b, endOf(line + i)))) >= 0; i++) b = endOf(line + i)
+    if (a === start) for (let i = 1, left = room * aroundLine; i <= linesAround && i <= line && (left = after(left, starts[line - i]!, a)) >= 0; i++) a = starts[line - i]!
+    if (b === stop) for (let i = 1, left = room * aroundLine; i <= linesAround && line + i < starts.length && (left = after(left, b, endOf(line + i))) >= 0; i++) b = endOf(line + i)
     return { from: a, to: b, first: at, last: end - 1, has: new Set([line]) }
   }
   /** False if there is no room for it, in what is really shown. The first one is always there. */
