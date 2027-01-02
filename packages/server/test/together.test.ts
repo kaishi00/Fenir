@@ -218,6 +218,24 @@ describe("tasks that begin after others", { tags: ["task.order", "task.together"
     assert.deepEqual(await told(), [{ early: false, came: { Second: "done" } }])
   })
 
+  test("a bot that looked at several at once has read them, but not one whose last words were shortened there", async (t) => {
+    const { a, ana, chat, does, go, come, answers, rest, told, all } = await setup(t)
+    for (const [n, long] of [[1, ""], [2, "Long ago. ".repeat(500)]] as const) {
+      const titles = [`Shop ${n}`, `Roof ${n}`]
+      does({ title: titles[0]!, goal: "say Two shops" }, { title: titles[1]!, goal: `say ${long}The end` })
+      a.ai.next.push({ name: "note", input: { text: `read ${n}` } })
+      await a.send(ana, chat, "Look for it")
+      await until("the tasks", async () => { const now = await all(); return titles.every((x) => now.has(x)) })
+      const now = await all(), tasks = titles.map((x) => now.get(x)!)
+      for (const x of tasks) await come(x)
+      a.ai.next.push({ name: "tasks", input: { code: tasks.map(code).join(" ") } })
+      await go(`read ${n}`)
+      if (long) await rest(3)
+      else await until("its answer", async () => (await answers()) === 1)
+    }
+    assert.deepEqual(await told(), [{ early: false, came: { "Shop 2": "done", "Roof 2": "done" } }])
+  })
+
   test("a bot that read one, had it go on and ended its answer before that was done, is asked for what came of it then", async (t) => {
     const { a, ana, chat, does, go, come, rest, told, all } = await setup(t)
     does({ title: "Shop", goal: "say Two shops" })
