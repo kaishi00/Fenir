@@ -30,7 +30,7 @@ function ears() {
     languages: ["yue", "en", "de"], needs: () => [],
     hear(_, sound, languages, signal, done) { assert.ok(fs.existsSync(sound)); const end = Promise.withResolvers<Said>(); signal.addEventListener("abort", () => end.reject(signal.reason)); all.push({ languages, done, end, signal }); return end.promise },
   }
-  const o: Options = { first: true, free: () => 0, hears, opens: { needs: [], async open(_, from, to) { opened.push(from); fs.writeFileSync(to, "sound"); return !state.silent && (state.long ?? true) }, async copy(_, from, to, __, start, seconds) { await state.copies; state.parts.push([start, seconds]); fs.writeFileSync(to, `mp3 of ${start}`); return Math.max(0, Math.min(seconds, (state.long ?? 10) - start)) }, async look(_, from, to, __, at) { if (at) state.asked.push(at); fs.writeFileSync(to, state.stills.map((s) => "x".repeat(s.size)).join("")); return state.stills } } }
+  const o: Options = { first: true, free: () => 0, hears, opens: { needs: [], async open(_, from, to) { opened.push(from); fs.writeFileSync(to, "sound"); return !state.silent && (state.long ?? true) }, async copy(_, from, to, __, start, seconds) { state.parts.push([start, seconds]); await state.copies; fs.writeFileSync(to, `mp3 of ${start}`); return Math.max(0, Math.min(seconds, (state.long ?? 10) - start)) }, async look(_, from, to, __, at) { if (at) state.asked.push(at); fs.writeFileSync(to, state.stills.map((s) => "x".repeat(s.size)).join("")); return state.stills } } }
   return { o, all, opened, state }
 }
 async function home(t: TestContext, more: Options = {}, tools: Tool[] = []) {
@@ -385,8 +385,8 @@ describe("a video that is sent", { tags: ["file.seen"] }, () => {
 
 describe("a model that hears", { tags: ["file.listened"] }, () => {
   const mp3 = (start = 0) => Buffer.from(`mp3 of ${start}`).toString("base64")
-  async function listening(t: TestContext, tools?: Tool[]) {
-    const h = await home(t, {}, tools), chat = await h.open(), use = (model: string, of = chat) => h.a.ok(h.ana, "PATCH", `/v1/chats/${of}`, { model: { account: "stand-in", model } }), heard = () => h.a.ai.sounds.at(-1)!
+  async function listening(t: TestContext, tools?: Tool[], more: Options = {}) {
+    const h = await home(t, more, tools), chat = await h.open(), use = (model: string, of = chat) => h.a.ok(h.ana, "PATCH", `/v1/chats/${of}`, { model: { account: "stand-in", model } }), heard = () => h.a.ai.sounds.at(-1)!
     let n = 0
     /** Sends a recording in which this is said, and waits for the answer. */
     const say = async (words: string, { voice = false, name = "voice.m4a" as Parameters<typeof media>[0], text = "" } = {}) => {
@@ -424,7 +424,8 @@ describe("a model that hears", { tags: ["file.listened"] }, () => {
     assert.deepEqual([h.heard().length, copies()], [1, []])
   })
   test("its words wait for no sound: one that doesn't hear answers at once, and one that hears gets it as soon as it is there", async (t) => {
-    const h = await listening(t), made = Promise.withResolvers<void>()
+    const h = await listening(t, [], { soundMs: 3600_000 }), made = Promise.withResolvers<void>(), later = Promise.withResolvers<void>()
+    t.after(() => { made.resolve(); later.resolve() })
     h.e.state.copies = made.promise
     await h.use("stand-in")
     const { id } = await h.say("Call me back.")
@@ -438,7 +439,6 @@ describe("a model that hears", { tags: ["file.listened"] }, () => {
     await h.a.answered(h.ana, h.chat)
     assert.equal(h.heard().length, 1)
     // One that is deleted meanwhile leaves none behind.
-    const later = Promise.withResolvers<void>()
     h.e.state.copies = later.promise
     await h.use("stand-in")
     const { id: gone } = await h.say("And this.")
@@ -447,6 +447,28 @@ describe("a model that hears", { tags: ["file.listened"] }, () => {
     later.resolve()
     await new Promise((r) => setTimeout(r, 50))
     assert.deepEqual(fs.readdirSync(path.dirname(h.e.opened[0]!)).filter((f) => f.endsWith(".mp3")), [])
+  })
+  test("when the sound takes too long the words go alone, and the next steps don't wait for it again", async (t) => {
+    const h = await listening(t, [{ name: "note", description: "Notes it.", input: { type: "object", properties: {} }, run: async () => ({ text: "Noted" }) }], { soundMs: 1000 }), made = Promise.withResolvers<void>()
+    t.after(() => made.resolve())
+    h.e.state.copies = made.promise
+    h.a.ai.next.push(...Array.from({ length: 5 }, () => ({ name: "note", input: {} })))
+    const began = performance.now()
+    await h.say("Call me back.")
+    assert.ok(performance.now() - began >= 1000)
+    assert.deepEqual([h.heard(), h.a.ai.asked.length], [[], 6])
+    const at = h.db().prepare("SELECT started FROM requests WHERE purpose = 'chat' ORDER BY rowid").all().map((r) => r.started as number)
+    assert.ok(Math.min(...at.slice(1).map((x, i) => x - at[i]!)) < 1000) // else every step would have waited
+  })
+  test("of many recordings one sound is made at a time", async (t) => {
+    const h = await listening(t), made = Promise.withResolvers<void>()
+    t.after(() => made.resolve())
+    h.e.state.copies = made.promise
+    await h.use("stand-in")
+    for (const words of ["One.", "Two.", "Three."]) await h.say(words)
+    assert.equal(h.e.state.parts.length, 1)
+    made.resolve()
+    await until("the others", () => h.e.state.parts.length === 3)
   })
   test("one in which nobody speaks is heard too", async (t) => {
     const h = await listening(t)

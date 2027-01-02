@@ -24,8 +24,8 @@ export type Said = { language?: string; lines: Line[] }
 export type Hears = { languages: string[]; needs(languages: string[]): File[]; hear(dir: string, sound: string, languages: string[], signal: AbortSignal, done: (part: number) => void): Promise<Said> }
 /** Gets the sound of a file, an hour of it from `start` on, in seconds. False: it has none. A number: how long all of it is, in seconds, if that is known. `look`: gets stills of a video, one JPEG after the other in `to`. `at`: these moments, in seconds, as one picture. `copy`: gets so many seconds of its sound from `start` on as an MP3, `soundBytes` for each, and says how many there were. */
 export type Opening = { needs: File[]; open(dir: string, from: string, to: string, signal: AbortSignal, start: number): Promise<boolean | number>; look(dir: string, from: string, to: string, signal: AbortSignal, at?: number[]): Promise<Still[]>; copy(dir: string, from: string, to: string, signal: AbortSignal, start: number, seconds: number): Promise<number> }
-/** `first`: whether it is on until the owner says otherwise. The rest: others than the real ones, for tests. `againMs`: until what failed is tried again, then twice as long each time. `free`: how much memory there is, in bytes. */
-export type Options = { first?: boolean; opens?: Opening; hears?: Hears; againMs?: number; free?: () => number }
+/** `first`: whether it is on until the owner says otherwise. The rest: others than the real ones, for tests. `againMs`: until what failed is tried again, then twice as long each time. `soundMs`: how long an answer waits for the sound of its recordings once their words are there. Making it takes a second for each three minutes. `free`: how much memory there is, in bytes. */
+export type Options = { first?: boolean; opens?: Opening; hears?: Hears; againMs?: number; soundMs?: number; free?: () => number }
 
 /** A recording is heard an hour at a time, however long it is: loose, an hour of sound takes 115 MB. In seconds, and in bytes for each second. */
 const hour = 3600, second = 32_000
@@ -142,7 +142,7 @@ export function openHearing(server: Server, o: Options = {}, changed: () => void
   const by = o.hears ?? hears, opener = o.opens ?? opens, dir = path.join(server.dir, "hearing"), stop = new AbortController()
   const busy = new Map<Job, Promise<void>>()
   /** The sounds that are being made for models that hear, by their recording. Nothing waits for one but an answer of such a model. */
-  const copies = new Map<string, Promise<void>>()
+  const copies = new Map<string, Promise<void>>(), inTurn = new Map<string, Promise<void>>()
   const keeps = () => JSON.parse(server.setting("hearing keeps", () => String(usualKeeps))) as number | null, owns = (person: string): void => { if (server.db.prepare("SELECT role FROM people WHERE id = ?").get(person)?.role !== "owner") throw new Refused("Only the owner can change this.") }
   const on = () => server.setting("hearing", () => (o.first ? "on" : "off")) === "on"
   const sounds = () => on() && server.setting("hearing sounds", () => "on") === "on"
@@ -179,8 +179,8 @@ export function openHearing(server: Server, o: Options = {}, changed: () => void
   const unsaved = (e: unknown): unknown => e instanceof Refused ? e : new Passes(`What was made of it isn't saved: ${whatFailed(e)}`)
   const saves = (f: () => void): void => { try { f() } catch (e) { throw unsaved(e) } }
   /** The sound for models that hear. Without it they have the words, so nothing fails with it. */
-  async function copied(copy: NonNullable<Job["copy"]>, from: string, all: AbortSignal, before?: Promise<void>): Promise<void> {
-    await before // of the same one, which is heard anew
+  async function copied(copy: NonNullable<Job["copy"]>, from: string, all: AbortSignal, before: (Promise<void> | undefined)[]): Promise<void> {
+    await Promise.all(before)
     try {
       all.throwIfAborted()
       const seconds = await opener.copy(fs.realpathSync(dir), from, path.join(path.dirname(from), path.basename(copy.to)), all, 0, alongMost + 1)
@@ -208,8 +208,9 @@ export function openHearing(server: Server, o: Options = {}, changed: () => void
       await have(needs)
       const total = long === true ? (size < (hour - 1) * second ? start + size / second : undefined) : Math.max(long, start + size / second) // of some nobody knows before their end
       if (job.copy && !start && total !== undefined && total <= alongMost) { // beside the hearing, since somebody may wait for what they just spoke
-        const mine = copied(job.copy, at, all, copies.get(job.from)).finally(() => { if (copies.get(job.from) === mine) copies.delete(job.from) })
+        const mine = copied(job.copy, at, all, [copies.get(job.from) /* it is heard anew */, job.first ? undefined : inTurn.get(job.person)]).finally(() => { if (copies.get(job.from) === mine) copies.delete(job.from); if (inTurn.get(job.person) === mine) inTurn.delete(job.person) })
         copies.set(job.from, mine)
+        if (!job.first) inTurn.set(job.person, mine) // one at a time for each person, so that many recordings take no more memory than one
       }
       job.copy = undefined
       const heard = await by.hear(fs.realpathSync(dir), sound, said.language === undefined ? languages : [said.language], all, (n) => { if (total) done(Math.min(1, (start + n * (size / second)) / total)) })
@@ -291,6 +292,7 @@ export function openHearing(server: Server, o: Options = {}, changed: () => void
       looking = mine
       return mine
     },
+    soundMs: o.soundMs ?? 10_000,
     /** Until the sound of this recording is there, if it is being made. */
     copying: (from: string): Promise<void> | undefined => copies.get(from),
     /** Whether models that hear get the sound of recordings too. */

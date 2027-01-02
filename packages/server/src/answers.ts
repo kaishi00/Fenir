@@ -54,8 +54,6 @@ async function orStopped<T>(what: Promise<T>, signal: AbortSignal): Promise<T> {
   signal.addEventListener("abort", stop, { once: true })
   try { return await Promise.race([stopped.promise, what]) } finally { signal.removeEventListener("abort", stop) }
 }
-/** So long an answer waits for the sound of a recording once its words are there. It takes a second for each three minutes. */
-const soundMs = 10_000
 /** A step that took this long, as one that waited for the person's yes, says what time it is after it. */
 const longStep = 5 * 60_000
 
@@ -81,7 +79,7 @@ function close(db: Db, message: string, o: { text: string; state: State; problem
 
 /** An answer that is being written. `id`: its last request, and `sent`: whether that is still open. `text`: all that the person sees, and `before`: what of it was there before that request. `forgot`: how often its bot had forgotten something, or a skill had changed, when that request was made, and `began`: how often it had forgotten something when the answer began. `looking`: what is remembered about it and which skills fit, until that is there and the first request is made. `step`: the one that runs, by its number in `step_counts`. `until`: when it asks its model again, while it waits for that. `shortens`: its request asks for its steps up to there in short, so nothing of that is an answer. */
 type Found = { memories: Looked | undefined; skills: string[] }
-type Begun = { looking?: () => Promise<Found>; forgot: number; began: number; id: string; sent: boolean; message: string; ref: Choice; request: Request; before: string; text: string; step?: number; thought?: Thought; until?: number; shortens?: { upto: number; most: number; gone: number } | undefined; /** What its last request had room for, and what it had taken in by then. */ spare: number; taken: number }
+type Begun = { /** Since when it waited for the sound of a recording. It does that once. */ listens?: number; looking?: () => Promise<Found>; forgot: number; began: number; id: string; sent: boolean; message: string; ref: Choice; request: Request; before: string; text: string; step?: number; thought?: Thought; until?: number; shortens?: { upto: number; most: number; gone: number } | undefined; /** What its last request had room for, and what it had taken in by then. */ spare: number; taken: number }
 
 /** `helps`: it is a helper. */
 type Where = { kind: string; helps: number }
@@ -220,8 +218,8 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
   const says = (db: Db, message: string, left: number) => { if (left) addDid(db, message, { kind: "left-out", id: String(left) }) }
   /** Puts what models get of the files at the messages before this answer, where that isn't there yet. */
   const told = (db: Db, a: Access, chat: string, ref: ModelRef, answer: string) => tell(db, chat, { before: answer, reads: by(a, chat, ref).tools!.some((t) => t.name === "read"), room: models.known(a, ref).context ?? null })
-  /** Until the sound of its recordings is there, for a model that hears. It is made while their words are found, so mostly it is there already. After a while the words go alone. */
-  const soundOf = (a: Access, chat: string, ref: ModelRef): Promise<unknown> | undefined => { const all = models.hears(a, ref) ? kept?.sounding(a, chat) : undefined; return all && Promise.race([all, pause(soundMs, undefined, { ref: false })]) }
+  /** Until the sound of its recordings is there, for a model that hears. It is made while their words are found, so mostly it is there already. */
+  const soundOf = (a: Access, chat: string, ref: ModelRef, since: number): Promise<unknown> | undefined => (models.hears(a, ref) ? kept?.sounding(a, chat, since) : undefined)
   /** Saves an answer that is still empty, and the request for it unless that waits for what is remembered. Then a message that is too long is refused all the same. */
   function begin(db: Db, a: Access, chat: string, zone = zoneNow(db)): Begun {
     const ref = chats.modelOf(a, chat)!, message = randomUUID()
@@ -230,12 +228,12 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
     const at = now(), created = laterThan(db, chat, at)
     db.prepare("INSERT INTO messages (id, chat, n, created, text, sender, account, model, state, zone, written) VALUES (?, ?, ?, ?, '', 'model', ?, ?, 'writing', ?, ?)").run(message, chat, nextN(db), created, ref.account, ref.model, zone, created - at < 60_000 ? null : at)
     told(db, a, chat, ref, message)
-    const asked = tasks.is(db, chat) ? undefined : askedIn(db, chat, message), memories = asked && memory?.before(a, chat, asked.text, asked.before), near = asked && skills?.before(a, chat, asked.text), sound = soundOf(a, chat, ref)
+    const asked = tasks.is(db, chat) ? undefined : askedIn(db, chat, message), memories = asked && memory?.before(a, chat, asked.text, asked.before), near = asked && skills?.before(a, chat, asked.text), since = performance.now(), sound = soundOf(a, chat, ref, since)
     const looking = memories || near || sound ? async (): Promise<Found> => { const [m, s] = await Promise.all([memories?.(), near?.(), sound]); return { memories: m, skills: s ?? [] } } : undefined
     const { fit, request, left } = looking ? { ...wouldBe(db, () => next(db, a, chat, ref, message)), left: 0 } : withMemory(db, a, chat, ref, undefined, message), forgot = changesIn(db, chat)
     if (!looking) db.prepare("UPDATE messages SET since = ? WHERE id = ?").run(fit.since ?? null, message)
     says(db, message, left)
-    const b = { message, ref, request, before: "", text: "", forgot, began: forgotIn(db, chat), ...roomFor(db, message, fit) }
+    const b = { message, ref, request, ...(sound ? { listens: since } : {}), before: "", text: "", forgot, began: forgotIn(db, chat), ...roomFor(db, message, fit) }
     return looking ? { ...b, id: "", sent: false, looking } : { ...b, id: enter(db, chat, message, ref, fit), sent: true }
   }
   /** Saves the first request of an answer that waited for it. What was found before something was forgotten isn't used. */
@@ -561,8 +559,8 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
           r.writing = undefined
         }
         if (r.writing) {
-          const sound = soundOf(a, chat, r.writing.ref)
-          if (sound) { await orStopped(sound, signal); signal.throwIfAborted() }
+          const sound = soundOf(a, chat, r.writing.ref, r.writing.listens ?? performance.now())
+          if (sound) { r.writing.listens ??= performance.now(); await orStopped(sound, signal); signal.throwIfAborted() }
           transaction(db, () => goOn(db, a, chat, r.writing!))
           return r.writing.request
         }

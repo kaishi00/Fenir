@@ -654,11 +654,11 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
     /** Whether a chat has a video, which a bot can look at more closely. */
     films: (a: Access, chat: string): boolean => !!hearing?.on() && filmsIn(chats.open(a), chat).length > 0,
     /** Whether a chat has recordings of which more can be heard than came with its messages. */
-    /** Until the sound of this chat's recordings is there, where it is being made. */
-    sounding(a: Access, chat: string): Promise<unknown> | undefined {
+    /** Until the sound of this chat's recordings is there, where it is being made. After a while their words go alone. `since`: when the answer began to wait for it. */
+    sounding(a: Access, chat: string, since: number): Promise<unknown> | undefined {
       if (!hearing?.sounds()) return undefined
       const all = soundsIn(chats.open(a), chat).flatMap((s) => (s.seconds === null ? hearing.copying(at(a, s.disk)) ?? [] : []))
-      return all.length ? Promise.all(all) : undefined
+      return all.length ? Promise.race([Promise.all(all), pause(Math.max(0, since + hearing.soundMs - performance.now()), undefined, { ref: false })]) : undefined
     },
     plays(a: Access, chat: string): boolean {
       if (!hearing?.sounds()) return false
