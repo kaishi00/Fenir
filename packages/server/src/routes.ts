@@ -26,5 +26,6 @@ import "./routes/claude.ts"
 import "./routes/web.ts"
 import "./routes/away.ts"
 import "./routes/newer.ts"
+import "./routes/awake.ts"
 
 export { routes, serve } from "./http.ts"

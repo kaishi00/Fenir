@@ -87,6 +87,10 @@ export const behaviors: Record<string, Behavior> = {
     promise: "A person signs in on a new device, and nobody gets in without a password or an unused link.",
     joined: true,
   },
+  "account.start-link": {
+    promise: "The link that the installer shows begins setting up Fenir without anyone typing a code. Once Fenir is set up, it lets nobody in.",
+    joined: true,
+  },
   "account.end-session": {
     promise: "A device that is signed out loses access at once, from any other device.",
   },
@@ -659,6 +663,11 @@ export const behaviors: Record<string, Behavior> = {
   },
   "update.signed": {
     promise: "Only a newer version that Fenir signed is ever installed by an update.",
+  },
+  "computer.awake": {
+    promise: "On a Mac or Windows computer that is plugged in, a Fenir that was installed from a release keeps it from going to sleep by itself while it runs, and its owner can turn that off.",
+    real: ["Mac", "Windows"],
+    open: "Not seen on a real computer yet.",
   },
   "desktop.open": {
     promise: "Fenir's app for computers finds the person's Fenir by its address and shows the same as the web app. It goes on when its window is closed, and comes back by itself when Fenir didn't answer.",

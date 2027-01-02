@@ -41,6 +41,71 @@ test("a new server is set up with its code, and then its owner is in", { tag: "@
   await expect(page.getByRole("link", { name: /^Invite someone/ })).toBeVisible()
 })
 
+test("the installer's link has the code already, and an old one asks for the new code", { tag: "@account.start-link" }, async ({ page, open }) => {
+  const choose = async () => { await page.getByLabel("Name").fill("Ana"); await secret(page, "Choose a password").fill(password); await button(page, "Continue").click() }
+  await open("set-up", { path: "/start#WRONG-CODE" })
+  await expect(page.getByRole("heading", { name: "Who are you?" })).toBeVisible()
+  await expect(page.getByText("Step 1 of 3")).toBeVisible()
+  await choose()
+  // The server makes a new code each time it starts. The old one is gone from the page and its address.
+  await expect(problem(page)).toContainText("This code is wrong or was used")
+  await expect(page.getByLabel("Set-up code")).toHaveValue("")
+  await expect(page.getByText("Step 1 of 4")).toBeVisible()
+  expect(new URL(page.url()).pathname + new URL(page.url()).hash).toBe("/")
+
+  await page.goto(new URL("/start#code-1", page.url()).href)
+  await choose()
+  await expect(page.getByText("Step 2 of 3")).toBeVisible()
+  await button(page, "Later").click()
+  await expect(page.getByText("Step 3 of 3")).toBeVisible()
+  await expect(page.getByText(/^Parallel gets/)).toBeVisible()
+  await button(page, "Later").click()
+  await expect(page.getByRole("heading", { name: "What’s on your mind, Ana?" })).toBeVisible()
+  expect(new URL(page.url()).pathname + new URL(page.url()).hash).toBe("/")
+})
+
+test("a page that is loaded anew goes on with the set-up, and the used code is gone at the end", { tag: "@account.start-link" }, async ({ page, open }) => {
+  await open("set-up", { path: "/start#WRONG-CODE" })
+  await page.getByLabel("Name").fill("Ana")
+  await secret(page, "Choose a password").fill(password)
+  await button(page, "Continue").click()
+  await page.goto(new URL("/start#code-1", page.url()).href)
+  await page.getByLabel("Name").fill("Ana")
+  await secret(page, "Choose a password").fill(password)
+  await button(page, "Continue").click()
+  await expect(page.getByText("Step 2 of 3")).toBeVisible()
+  await page.reload()
+  await expect(page.getByText("Step 2 of 3")).toBeVisible()
+  await button(page, "Later").click()
+  await button(page, "Later").click()
+  await expect(page.getByRole("heading", { name: "What’s on your mind, Ana?" })).toBeVisible()
+  await expect.poll(() => new URL(page.url()).pathname + new URL(page.url()).hash).toBe("/")
+})
+
+test("the installer's link works where someone was signed in to the Fenir before", { tag: "@account.start-link" }, async ({ page, open }) => {
+  await page.addInitScript(() => { localStorage.setItem("fenir.names", '["Ana"]'); localStorage.setItem("fenir.me", '{"person":"p","name":"Ana","role":"owner","session":"s"}') })
+  await open("set-up", { path: "/start#code-1" })
+  await expect(page.getByRole("heading", { name: "Who are you?" })).toBeVisible()
+})
+
+test("the installer's newer link counts in a page that has the older one open", { tag: "@account.start-link" }, async ({ page, open }) => {
+  await open("set-up", { path: "/start#OLD" })
+  await page.getByLabel("Name").fill("Ann")
+  await page.evaluate(() => { document.title = "before"; location.hash = "#WRONG-CODE" })
+  await expect(page).not.toHaveTitle("before") // it began anew
+  await expect(page.getByLabel("Name")).toHaveValue("Ann")
+  await page.evaluate(() => { location.hash = "#code-1" })
+  await page.waitForLoadState()
+  await expect(page.getByLabel("Name")).toBeVisible()
+  expect(new URL(page.url()).hash).toBe("#code-1")
+})
+
+test("the installer's link only leads to signing in once Fenir is set up", { tag: "@account.start-link" }, async ({ page, open }) => {
+  await open("sign-in", { path: "/start#code-1" })
+  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible()
+  expect(new URL(page.url()).pathname + new URL(page.url()).hash).toBe("/")
+})
+
 test("loading the page again during the set-up goes on at the same step, with what was typed", { tag: "@account.sign-in" }, async ({ page, open }) => {
   const server = await open("set-up")
   await page.getByLabel("Set-up code").fill("WRONG-CODE")

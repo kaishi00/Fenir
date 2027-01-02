@@ -7,7 +7,7 @@ words() {
   case $1 in
     help) cat <<'HELP'
 fenir status          whether Fenir runs, and its version
-fenir code            the code to set it up with
+fenir code            the code to set it up with, and a link that has it
 fenir allow-http      lets browsers in your home in without HTTPS again
 fenir update          gets the newest version
 fenir admin           for a bot that may administer Fenir: what it can do
@@ -43,7 +43,10 @@ case ${1:-help}:${2:-} in
     if [ "$is" = set ]; then words set; exit 0; fi
     # The last start's is the one that counts. Only an administrator can read it.
     if [ "$(uname -s)" = Linux ]; then said=$(sudo journalctl -o cat -u fenir); else said=$(sudo cat "/Library/Application Support/Fenir/server.log"); fi
-    printf '%s\n' "$said" | sed -n 's/.*Set-up code: //p' | tail -n 1 | grep . || { words nocode >&2; exit 1; } ;;
+    code=$(printf '%s\n' "$said" | sed -n 's/.*Set-up code: //p' | tail -n 1)
+    [ -n "$code" ] || { words nocode >&2; exit 1; }
+    echo "$code"
+    printf '%s\n' "$said" | sed -n 's/.*Set it up at //p' | grep -F "#$code" | tail -n 1 ;;
   allow-http:)
     if [ "$(uname -s)" = Linux ]; then account=fenir data=/var/lib/fenir; else account=_fenir data="/Library/Application Support/Fenir"; fi
     exec sudo -H -u "$account" sh -c 'cd /; exec "$1/node" "$1/packages/server/src/main.ts" allow-http --dir "$2"' sh "$app" "$data" ;;

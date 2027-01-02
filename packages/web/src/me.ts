@@ -47,7 +47,12 @@ function forget(): void {
   kept.drop("fenir.me")
   wear(undefined)
 }
+/** The set-up code in the link that the installer shows, such as /start#ABC. */
+export const codeToStart = (): string => (location.pathname === "/start" ? location.hash.slice(1) : "")
+/** One that was used or is out of date goes from the address, and from what the browser remembers of this page. */
+export const dropStart = (): void => { if (codeToStart()) history.replaceState(null, "", "/") }
 export function enter(m: Me): void {
+  dropStart()
   if (me()?.session !== m.session) entered.times++
   if (me() && me()!.person !== m.person) { forget(); void quiet() }
   kept.drop("fenir.first")
@@ -61,14 +66,15 @@ function leave(ended: boolean): void {
   entered.times++
   forget()
   void quiet()
-  // The next person starts at home, not where this one was. An invitation that is open stays.
-  if (location.pathname !== "/join") go({ id: "home" })
+  // The next person starts at home, not where this one was. A link with a code that is open stays.
+  if (!["/join", "/start"].includes(location.pathname)) go({ id: "home" })
   getting.set({ at: "out", setUp: true, ended })
   void house().then(here).catch(() => {}) // it may be a new one
 }
 const house = async (): Promise<boolean> => object(await ask("GET", "/v1/house"), "house").setUp === true
 /** Whether this Fenir is set up. It matters only while nobody is in. */
 function here(setUp: boolean): void {
+  if (setUp) dropStart()
   const now = getting.get()
   if (now.at === "looking" || (now.at === "out" && now.setUp !== setUp)) getting.set({ at: "out", setUp, ended: now.at === "out" && now.ended && setUp })
 }
