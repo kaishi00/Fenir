@@ -32,7 +32,7 @@ const never = new AbortController().signal
 async function read(t: TestContext, bytes: Buffer, o: { most?: number | null; limits?: Limits; parts?: { ms: number; letters: number }; name?: string } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fenir-")), to = path.join(dir, "text")
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
-  const got = await readArchive(to, bytes, { name: o.name ?? "all.zip", type: typeOf(bytes), most: o.most ?? null }, never, o.limits, o.parts), texts = [...linesOf(to)]
+  const got = await readArchive(to, bytes, { name: o.name ?? "all.zip", type: typeOf(bytes), most: o.most ?? null }, never, () => o.limits, o.parts ? { parts: o.parts } : {}), texts = [...linesOf(to)]
   assert.deepEqual([got.texts, fs.readdirSync(dir)], [texts.length, ["text"]])
   return { ...got, list: texts.filter((x) => x.page === undefined).map((x) => x.text).join(""), text: texts.map((x) => x.text).join(""), of: (path: string) => texts.filter((x) => x.page === texts.find((y) => y.text.startsWith(headOf(path)))?.page).map((x) => x.text).join("").slice(headOf(path).length).trimEnd() }
 }

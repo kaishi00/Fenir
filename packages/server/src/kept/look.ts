@@ -1,7 +1,7 @@
 // What a file is, told by its first bytes. archive.ts asks it about the files in
 // an archive, in a process that can load nothing else, so it imports nothing.
 
-const starts = (b: Uint8Array, ...bytes: number[]) => bytes.every((x, i) => b[i] === x)
+export const starts = (b: Uint8Array, ...bytes: number[]) => bytes.every((x, i) => b[i] === x)
 /** Any kind that Fenir doesn't know. */
 export const unknown = "application/octet-stream"
 /** Word and Excel until 2003, and those of today with a password. */

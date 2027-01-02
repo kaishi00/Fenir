@@ -21,7 +21,7 @@ import { wayOf } from "./uploads.ts"
 import { chatsOf, remove, useFiles, words } from "./list.ts"
 
 export function Files({ me }: { me: Me }) {
-  const typed = useStore(words), find = typed.trim(), { all, sure, more } = useFiles(find), told = useStore(line, (l) => l.told), space = useList("space")?.find((s) => s.person === me.person)
+  const typed = useStore(words), find = typed.trim(), { all, sure, more } = useFiles(find), told = useStore(line, (l) => l.told), space = useList("space")?.people.find((s) => s.person === me.person)
   const list = useRef<HTMLUListElement>(null), search = useRef<HTMLInputElement>(null), [getting, setGetting] = useState(false), [problem, setProblem] = useState("")
   useGlide(list)
   async function next() {

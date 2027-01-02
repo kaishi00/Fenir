@@ -1,7 +1,7 @@
 // Opens a page for a chat, turns it into text and keeps that for the chat. What
 // an answer asked of the web is saved before it is asked, for the person to see.
 import { bothMay, useOf } from "../handing.ts"
-import { largestFile, type Did } from "@fenir/protocol"
+import { type Did } from "@fenir/protocol"
 import { addDid, type Chats, type DidId } from "../chats.ts"
 import { Refused } from "../commands.ts"
 import { html, readApart, type Read } from "../long/apart.ts"
@@ -14,6 +14,8 @@ import { whyHeld } from "./carries.ts"
 import type { Drawn } from "./firecrawl.ts"
 import type { Outside } from "./open.ts"
 
+/** A picture on a page is loaded into memory whole. */
+const mostPicture = 25 * 2 ** 20
 const longestName = 300
 /** A page with less text than this, in characters, may show the rest only in a browser. */
 const almostNone = 200
@@ -74,7 +76,7 @@ export function openPages(chats: Chats, save: (a: Access, page: NewLong, signal?
   /** Those that are on their way, by their page and number, so that two devices don't load one twice. */
   const coming = new Map<string, Promise<{ type: string; bytes: Uint8Array }>>()
   async function fetched(a: Access, long: string, nr: number, address: string): Promise<{ type: string; bytes: Uint8Array }> {
-    const { bytes } = await outside.open(address, new AbortController().signal, (t) => t === "" || t === "application/octet-stream" || isPicture(t), 30_000, largestFile)
+    const { bytes } = await outside.open(address, new AbortController().signal, (t) => t === "" || t === "application/octet-stream" || isPicture(t), 30_000, mostPicture)
     const type = typeOf(bytes, false)
     if (!isPicture(type) || !harmless(type)) throw new Refused("This is no picture that can be shown.")
     const db = chats.open(a)

@@ -218,7 +218,7 @@ export type MadeFile = { source: Writing; versions: { id: string; name: string; 
 export type MadeSheet = { name: string | null; head: boolean; more: number; rows: { text: string; right?: true }[][] }
 /** What "/text" gives of one that a bot made: what the bot wrote for it, and for a table how that looks. */
 export type MadeText = { source: Writing; text: string; sheets?: MadeSheet[] }
-/** `made`: only of one that a bot made. `type`: such as "text/plain", told by what is in it. Null until that is here. `has`: how many of its bytes are. `problem`: why it failed. `chats`: those it is in. */
+/** `made`: only of one that a bot made. `type`: such as "text/plain", told by what is in it. Null until that is here. `has`: how many of its bytes are. `problem`: why it failed, or of one that is ready, what of it couldn't be read. `chats`: those it is in. */
 export type KeptFile = { id: string; name: string; type: string | null; size: number; has: number; created: number; state: (typeof fileStates)[number]; problem?: string; chats: string[]; /** Who can read it. `given`: the person gave it to this bot by itself, so that can be taken back. */ bots: { id: string; given: boolean }[]; made?: MadeFile; words?: string } & Hearable
 /** What is said in a recording. `through`: how much of it is written out, of 100. `language`: what it was heard as. */
 export type HeardState = { state: (typeof heardStates)[number]; through?: number; language?: string; problem?: string }
@@ -227,12 +227,16 @@ export const heardStates = ["waits", "done", "none", "failed"] as const
 export type Hearable = { voice?: true; heard?: HeardState }
 /** A file as its message shows it. "gone": it was deleted, and only its name is left. `wide`, `high`: of a picture, as "/picture" gives it. `part`: how many tokens of it went to a model that can't read on by itself, if not all did. */
 export type AddedFile = { id: string; name: string; type: string | null; size: number; state: (typeof fileStates)[number]; problem?: string; part?: { tokens: number; of: number }; wide?: number; high?: number } & Hearable | { id: null; name: string; state: "gone" }
-/** How many files fit into a message, how large each can be, sound and video apart, and how much of it goes in one piece at most, in bytes. */
-export const mostFiles = 10, largestFile = 25 * 2 ** 20, firstLargest = 500_000_000, largestPiece = 2 ** 20
+/** How much of a file goes in one piece at most, in bytes. */
+export const largestPiece = 2 ** 20
 /** For models, the app makes a copy of a picture: a JPEG with at most so many pixels a side, and at most so many bytes. It is sent as a file of its own, with the ID of the picture as `smallOf`. The picture is ready once both are there. */
 export const longestSide = 1600, largestCopy = 3 * 2 ** 20
 /** How much a person's files take, in bytes. `limit`: null if there is none. */
 export type Space = { person: string; name: string; used: number; limit: number | null }
+/** How many bytes one file can have, and how many sound or a video, which is never less. Null: only the disk decides. */
+export type Largest = { file: number | null; media: number | null }
+/** `largest`: for everyone, as the owner says. `memory`: how many bytes of memory reading one may take, null for as many as it needs. */
+export type Spaces = { people: Space[]; largest: Largest; memory: number | null }
 /**
  * What Fenir did beside answering, for the person to see and take back. An app skips one it doesn't know.
  * `text`: null once it was forgotten. `count`: in how many places it was said. `until`: how long it can be undone, null once it can't.
@@ -509,18 +513,16 @@ const parseSheet = (x: unknown): MadeSheet => {
 }
 export const parseMadeText = (x: unknown): MadeText => { const m = object(x, "answer"); return { source: sourceOf(m.source), text: text(m.text, "text"), ...(m.sheets === undefined ? {} : { sheets: list(m.sheets, "sheets", parseSheet) }) } }
 export const parseFiles = (x: unknown): KeptFile[] => list(object(x, "answer").files, "files", parseFile)
-export const parseSpaces = (x: unknown): Space[] => list(object(x, "answer").people, "people", (y) => {
+export const parseSpaces = (x: unknown): Spaces => { const s = object(x, "answer"), l = object(s.largest, "largest"); return { people: list(s.people, "people", parseSpace), largest: { file: l.file === null ? null : integer(l.file, "file"), media: l.media === null ? null : integer(l.media, "media") }, memory: s.memory === null ? null : integer(s.memory, "memory") } }
+function parseSpace(y: unknown): Space {
   const p = object(y, "person")
   return { person: id(p.person, "person"), name: text(p.name, "name"), used: integer(p.used, "used"), limit: p.limit === null ? null : integer(p.limit, "limit") }
-})
+}
 /** One that only a newer server knows is left out. */
 function hearable(f: Record<string, unknown>): Hearable {
   const h = f.heard === undefined ? undefined : object(f.heard, "heard"), state = heardStates.find((x) => x === h?.state)
   return { ...(f.voice === true ? { voice: true } : {}), ...(h && state ? { heard: { state, ...(h.through === undefined ? {} : { through: integer(h.through, "through") }), ...(h.language === undefined ? {} : { language: text(h.language, "language") }), ...(h.problem === undefined ? {} : { problem: text(h.problem, "problem") }) } } : {}) }
 }
-/** How large sound or a video can be, in bytes, as the owner says. Null: as large as there is room for. */
-export type Largest = { bytes: number | null }
-export const parseLargest = (x: unknown): Largest => { const { bytes } = object(x, "answer"); return { bytes: bytes === null ? null : integer(bytes, "bytes") } }
 function parseAdded(x: unknown): AddedFile {
   const f = object(x, "file")
   if (f.id === null) return { id: null, name: text(f.name, "name"), state: "gone" }

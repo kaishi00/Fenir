@@ -22,7 +22,7 @@ export function sizeOf(bytes: number): string {
 /** Where it can be had. Always to save it: the server never lets one open here. */
 export const contentOf = (id: string): string => `/v1/files/${id}/content`
 
-const goes = (u: Upload, told: boolean) => (told ? "Waits for the connection" : `Sending, ${Math.floor(wayOf(u) * 100)}%`)
+const goes = (u: Upload, told: boolean) => (told ? "Waits for the connection" : u.why ? say("{why} It goes on once there is some.", { why: u.why }) : `Sending, ${Math.floor(wayOf(u) * 100)}%`)
 const Way = ({ of: u }: { of: Upload }) => <span className="ribbon" aria-hidden="true"><i style={{ width: `${wayOf(u) * 100}%` }} /></span>
 
 /** Of one that is all there. */
@@ -51,12 +51,14 @@ function Small({ of: u }: { of: Upload }) {
 }
 
 const states = { arriving: "On its way", stalled: "Still on the device that it was added on", reading: "Fenir is reading it" }
+/** Also what it has to wait for. */
+const during = (state: keyof typeof states, f: object): string => ("problem" in f && f.problem ? String(f.problem) : states[state])
 /** Those of a message that waits, in few words. */
 export function Beside({ files }: { files: (AddedFile | Attached)[] }) {
   const uploads = useStore(app, (a) => a.uploads), told = useStore(line, (l) => l.told)
   return <ul className="beside small" aria-label={files.length === 1 ? "Its file" : "Its files"}>{files.map((f, i) => {
     const up = f.id === null ? undefined : uploads.find((u) => u.id === f.id), state = "state" in f ? f.state : undefined
-    const words = state === "gone" ? "It was deleted, so the message goes without it" : state === "failed" ? `${("problem" in f && f.problem) || "It didn’t arrive."} The message goes without it` : up?.state === "going" && state !== "ready" && state !== "reading" ? goes(up, told) : state === undefined || state === "ready" ? "" : states[state]
+    const words = state === "gone" ? "It was deleted, so the message goes without it" : state === "failed" ? `${("problem" in f && f.problem) || "It didn’t arrive."} The message goes without it` : up?.state === "going" && state !== "ready" && state !== "reading" ? goes(up, told) : state === undefined || state === "ready" ? "" : during(state, f)
     return <li key={f.id ?? i} data-state={state}><Icon name="file" size={14} /><span className="cut">{f.name}</span>{words && <span className={state === "failed" ? "broken" : state === "gone" ? "problem" : "muted"}>{words}</span>}</li>
   })}</ul>
 }
@@ -72,7 +74,7 @@ export function One({ of: f }: { of: AddedFile | Attached }) {
   if (size && state !== "failed" && state !== "gone") return <li className="picture" ref={box} data-state={state}><Picture of={f as Attached} size={size} seen={seen} here={here} />
     {(going || (state !== undefined && state !== "ready")) && <p className="small muted">{going ? goes(up, told) : states[state as keyof typeof states] ?? ""}</p>}{going && <Way of={up} />}</li>
   if (state === "ready" && "type" in f && isMedia(f.type)) return <Plays of={f} />
-  const part = "part" in f && f.part, words = going ? goes(up, told) : state === "gone" ? "Deleted" : state === "failed" ? ("problem" in f && f.problem) || "It didn’t arrive." : state === undefined || state === "ready" ? sizeOf("size" in f ? f.size : 0) : states[state]
+  const part = "part" in f && f.part, words = going ? goes(up, told) : state === "gone" ? "Deleted" : state === "failed" ? ("problem" in f && f.problem) || "It didn’t arrive." : state === undefined || state === "ready" ? sizeOf("size" in f ? f.size : 0) : during(state, f)
   return <li className="file" data-state={state}><Icon name="file" /><div>
     <p className="cut">{here && f.id !== null ? <a href={contentOf(f.id)} download={f.name} title={`Download ${f.name}`}>{f.name}</a> : f.name}</p>
     <p className={state === "failed" ? "small broken" : "small muted"}>{words}</p>

@@ -124,9 +124,8 @@ describe("a file from a bot's folder", { tags: ["file.give"] }, () => {
     set("INSERT INTO file_limits (person, bytes) VALUES (?, ?)", h.ana.person, 1000)
     assert.match(await h.run({ give: ["big.bin"] }), /^Not given: "big\.bin"\. There is no room left for this person's files/)
     set("DELETE FROM file_limits")
-    h.a.server.setting("largest", () => "1")
-    set("UPDATE settings SET value = ? WHERE name = 'largest'", "1")
-    assert.match(await h.run({ give: ["big.bin"] }), /^Not given: "big\.bin"\. This file is too large\. One can have up to 26 MB here, which the owner of this Fenir can change in Settings, under Room for files\. Otherwise give it in parts/)
+    await h.a.ok(h.ana, "PUT", "/v1/space", { largest: { file: 25 * 2 ** 20, media: 25 * 2 ** 20 } })
+    assert.match(await h.run({ give: ["big.bin"] }), /^Not given: "big\.bin"\. This file is too large\. One can have up to 25 MB here, which the owner of this Fenir can change in Settings, under Room for files\. Otherwise give it in parts/)
     assert.deepEqual(await h.made(), [])
   })
 

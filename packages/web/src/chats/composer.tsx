@@ -1,5 +1,5 @@
 // The message box. On Home it says where a message goes: on in a bot's Bot Chat, or into a new session.
-import { mostFiles, type Bot, type Chat, type Choice as Chosen, type How } from "@fenir/protocol"
+import { type Bot, type Chat, type Choice as Chosen, type How } from "@fenir/protocol"
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { Icon } from "../icon.tsx"
 import { InBox, useDrop } from "../files/files.tsx"
@@ -84,7 +84,8 @@ export function Composer({ place, beside, nr = 0, to }: { place: Extract<Place, 
   const { over, listen } = useDrop((files, folders) => !document.querySelector("dialog[open]") && box.current?.checkVisibility?.() !== false && !box.current?.closest("[inert]") && attach(files, folders ? "A folder can’t be added, only the files in it." : ""), (e) => ((e.target instanceof Element && e.target.closest(".side-task, .page")) || document.querySelector(".page[data-on]")) === box.current?.closest(".side-task, .page"))
   useLayoutEffect(listen, [])
   function attach(files: File[], also = "") {
-    setProblem([files.length ? add(where, files) : "", also].filter(Boolean).join(" "))
+    if (files.length) add(where, files)
+    setProblem(also)
     if (!touch.matches) text.current!.focus()
   }
   function paste(e: React.ClipboardEvent) {
@@ -106,7 +107,6 @@ export function Composer({ place, beside, nr = 0, to }: { place: Extract<Place, 
     const said = text.current!.value, files = inBox(where), bad = files.find((u) => u.state === "refused")
     if (!said.trim() && !files.length) return
     if (bad) { setProblem(`Take out “${bad.name}” first, or add it again.`); return }
-    if (files.length > mostFiles) { setProblem(`A message can have up to ${mostFiles} files.`); return }
     const reads = files.find((u) => u.write && (u.heard ? u.heard.state === "waits" : u.state !== "read"))
     if (reads && unread.current !== reads.id) { unread.current = reads.id; setProblem(say("What you said is still being written out, so that you can read it first. Press Send once more to send it as it is.")); return }
     // A chat opened by its address can be written in before anything about it has come. The server knows its bot.
@@ -136,7 +136,6 @@ export function Composer({ place, beside, nr = 0, to }: { place: Extract<Place, 
   const setSpeaks = (s: typeof spoken) => { speaks.current = s; setSpoken(s) }
   async function speak() {
     if (speaks.current) return
-    if (inBox(where).length >= mostFiles) return setProblem(say("{n, plural, one {A message can have # file} other {A message can have up to # files}}, so there is no room for what you say. Take one out first.", { n: mostFiles }))
     setProblem("")
     const mine: NonNullable<typeof spoken> = { where, times: entered.times }, still = () => speaks.current === mine
     setSpeaks(mine)
@@ -155,8 +154,8 @@ export function Composer({ place, beside, nr = 0, to }: { place: Extract<Place, 
     const said = await s.by.end()
     if (s.times !== entered.times) return // they signed out, and it is nobody else's
     if (!said.size) return how === "keep" ? undefined : tell(say("Nothing was recorded yet. Speak, and press after that."))
-    const why = add(s.where, [said], { write: how === "write" })
-    if (why) tell(why); else if (how === "send" && now.current === s.where && text.current) send()
+    add(s.where, [said], { write: how === "write" })
+    if (how === "send" && now.current === s.where && text.current) send()
   }
   // Whoever goes elsewhere finds what they said when they come back.
   useEffect(() => () => void done("keep"), [where])

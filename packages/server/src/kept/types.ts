@@ -6,7 +6,7 @@ import path from "node:path"
 import { isMedia, mediaOf } from "@fenir/protocol"
 import { Refused } from "../commands.ts"
 import { html, type Source } from "../long/apart.ts"
-import { lookOf, oldOffice, unknown } from "./look.ts"
+import { lookOf, oldOffice, starts, unknown } from "./look.ts"
 
 /** Where the package really is: pnpm only links to it, and Node's permissions are for the folder itself. */
 const pdfjs = fs.realpathSync(path.dirname(createRequire(import.meta.url).resolve("pdfjs-dist/package.json")))
@@ -64,6 +64,18 @@ const known = new Set(["application/pdf", "image/png", "image/jpeg", "image/gif"
 export const harmless = (type: string) => known.has(type) || isMedia(type)
 /** Why a bot can't read one that it gets all the same. */
 export const unreadable = (type: string): string => type === oldOffice ? "Fenir can't read old Word and Excel files, or ones with a password. Saved as .docx or .xlsx without a password, it can." : "Fenir can't read this kind of file."
+
+/** The same for one on the disk, which can be too large to have all of it in memory. */
+export async function typeIn(file: string): Promise<string> {
+  const from = await fs.promises.open(file)
+  try {
+    const some = Buffer.alloc(1 << 20), { size } = await from.stat(), next = async () => some.subarray(0, (await from.read(some, 0, some.length, null)).bytesRead)
+    let b = await next()
+    const type = typeOf(b, b.length === size)
+    if (type.startsWith("text/") && !starts(b, 0xff, 0xfe) && !starts(b, 0xfe, 0xff)) while ((b = await next()).length) if (b.includes(0)) return unknown
+    return type
+  } finally { await from.close() }
+}
 
 /** With fewer bytes than this, even a kind that Fenir knows can't be told. */
 export const enoughToTell = 262
