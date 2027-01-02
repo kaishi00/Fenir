@@ -53,14 +53,11 @@ test("a file of the person comes into the folder of its chat and nowhere else, a
     for (const name of ["../b.txt", "..", ".", "", "/b.txt", "x\\b.txt"]) await assert.rejects(take(name, ["x"]), name)
     for (const job of ["../../s-ben/jobs", "..", ""]) await assert.rejects(take("b.txt", ["x"], { job }), job)
     await assert.rejects(take("b.txt", ["x"], { file: "../b" }))
-    const left = `.fenir-coming-${randomUUID()}`, theirs = `.fenir-coming-${randomUUID()}`, note = path.join(work, "..", "coming.json")
-    assert.ok(!fs.existsSync(note))
-    for (const f of [left, theirs]) fs.writeFileSync(path.join(work, f), "half") // the last time it ended in between, and a file of somebody that is called the same way
-    fs.writeFileSync(note, JSON.stringify([left]))
-    fs.writeFileSync(path.join(work, "..", "tmp", theirs), "") // whatever a command says there
+    // Nothing but what it puts there itself is ever taken out again, whatever it is called.
+    const theirs = `.fenir-coming-${randomUUID()}`
+    fs.writeFileSync(path.join(work, theirs), "mine")
     await take("c.txt", ["x"])
-    assert.deepEqual([left, theirs].map((f) => fs.existsSync(path.join(work, f))), [false, true])
-    assert.ok(!fs.existsSync(note))
+    assert.deepEqual(fs.readdirSync(work).filter((f) => f.startsWith(".")), [theirs])
     for (const f of ["c.txt", theirs]) fs.rmSync(path.join(work, f))
     // A repository leaves it out of what it commits.
     fs.mkdirSync(path.join(work, ".git", "info"), { recursive: true })

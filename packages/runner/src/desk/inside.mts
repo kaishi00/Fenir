@@ -151,9 +151,9 @@ const does: Record<string, (x: Asked) => unknown> = {
     return { bytes: part.toString("base64", 0, fs.readSync(f.fd, part, 0, part.length, Number(x.from))) }
   },
   handed(x) { const f = handing.get(Number(x.id)); handing.delete(Number(x.id)); if (f) fs.closeSync(f.fd); return {} },
-  /** One part of a file that its person gave the bot. With the last one it gets its place, never that of another file. Gives how it is called here, and whether it was here already. `half`: what it is called until it is whole. `left`: those of earlier ones that ended in between. */
+  /** One part of a file that its person gave the bot. With the last one it gets its place, never that of another file. Gives how it is called here, and whether it was here already. */
   bring(x) {
-    const from = path.join(temporary, String(x.file)), aside = path.join(work, String(x.half)), name = String(x.name)
+    const from = path.join(temporary, String(x.file)), aside = path.join(work, `.fenir-coming-${randomUUID()}`), name = String(x.name)
     if (x.end === true) { fs.rmSync(from, { force: true }); return {} }
     fs.writeFileSync(from, Buffer.from(String(x.bytes), "base64"), { flag: x.from === 0 ? "wx" : "a" })
     const size = fs.statSync(from).size
@@ -168,10 +168,10 @@ const does: Record<string, (x: Asked) => unknown> = {
         const info = path.join(work, ".git", "info")
         if (fs.existsSync(info) && fs.realpathSync(info) === path.join(fs.realpathSync(work), ".git", "info")) {
           const list = fs.openSync(path.join(info, "exclude"), fs.constants.O_WRONLY | fs.constants.O_APPEND | fs.constants.O_CREAT | (fs.constants.O_NOFOLLOW ?? 0))
-          try { fs.writeSync(list, `\n/${as.replace(/[\\*?[\] ]/g, "\\$&")}\n`) } finally { fs.closeSync(list) }
+          try { fs.writeSync(list, `\n/.fenir-coming-*\n/${as.replace(/[\\*?[\] ]/g, "\\$&")}\n`) } finally { fs.closeSync(list) }
         }
-        // All of it or nothing has that name, also if this ends in between.
-        for (const left of x.left as string[]) fs.rmSync(path.join(work, left), { force: true })
+        // All of it or nothing has that name, also if this ends in between. What is left then stays until the folder is
+        // cleared, since nothing could say for sure that it isn't somebody's by now.
         fs.closeSync(fs.openSync(aside, "wx"))
         made = true
         fs.copyFileSync(from, aside)
