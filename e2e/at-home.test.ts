@@ -1,11 +1,10 @@
 // A browser without HTTPS, at the address of a computer in the home. Browsers keep much from such a page, so the whole way in is tried there.
 import assert from "node:assert/strict"
-import os from "node:os"
 import { test } from "node:test"
-import { fromHome } from "../packages/server/src/at-home.ts"
+import { homeAddresses } from "../packages/server/src/at-home.ts"
 import { expect, home, house } from "./house.ts"
 
-const mine = Object.values(os.networkInterfaces()).flatMap((x) => x!).find((x) => !x.internal && x.family === "IPv4" && fromHome(x.address))?.address
+const mine = (await homeAddresses(1)).map((at) => new URL(at).hostname)[0]
 
 test("Ana sets up Fenir at its address in the home, and is still there when she comes back", { tags: ["home.open"], skip: !mine && "this computer has no network" }, async (t) => {
   const { base, setUpCode, browser } = await house(t), page = await browser("phone"), wrong: string[] = [], url = base.replace("127.0.0.1", mine!)

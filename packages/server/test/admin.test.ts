@@ -78,6 +78,8 @@ describe("a bot that may administer Fenir", () => {
     assert.match((await asks()).own_address!.why!, /another Fenir/)
     answer = (res) => { res.end("<h1>Router</h1>") }
     assert.match((await asks()).own_address!.why!, /isn't Fenir/)
+    answer = (res) => { res.writeHead(200).write("{"); setTimeout(() => res.destroy(), 50) }
+    assert.doesNotMatch((await asks()).own_address!.why!, /isn't Fenir/) // it broke off, which says nothing about who answers
     answer = (res) => { res.writeHead(502).end() }
     assert.match((await asks()).own_address!.why!, /502/)
     answer = (res) => { res.writeHead(302, { location: "http://127.0.0.1:1/secret" }).end() }

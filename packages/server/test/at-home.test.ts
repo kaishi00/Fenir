@@ -55,8 +55,10 @@ describe("at home", { tags: ["home.open"] }, () => {
   test("who counts as in the home", () => {
     // A rented server: its neighbours are strangers.
     const rented: Interfaces = { lo: [v4("127.0.0.1", 8)], eth0: [v4("8.8.8.20"), v6("2a01:4f8:1:2::1")] }
-    for (const ip of ["127.0.0.1", "::1", "::ffff:127.0.0.1", "192.168.1.5", "::ffff:192.168.1.5", "10.0.0.9", "172.20.1.1", "fe80::1", "fd00::5", "2a01:4f8:1:2::9"]) assert.equal(fromHome(ip, rented), true, ip)
-    for (const ip of ["8.8.8.8", "8.8.8.21", "::ffff:8.8.8.21", "100.64.0.7", "2a01:4f8:1:3::9", "", "fenir"]) assert.equal(fromHome(ip, rented), false, ip)
+    for (const ip of ["127.0.0.1", "::1", "::ffff:127.0.0.1", "192.168.1.5", "::ffff:192.168.1.5", "10.0.0.9", "172.20.1.1", "fe80::1", "fd00::5"]) assert.equal(fromHome(ip, rented), true, ip)
+    for (const ip of ["8.8.8.8", "8.8.8.21", "::ffff:8.8.8.21", "100.64.0.7", "2a01:4f8:1:2::9", "2a01:4f8:1:3::9", "", "fenir"]) assert.equal(fromHome(ip, rented), false, ip)
+    const home = { eth0: [v4("192.168.1.20"), v6("2a01:4f8:1:2::1")] }
+    for (const [ip, is] of [["2a01:4f8:1:2::9", true], ["2a01:4f8:1:3::9", false]] as const) assert.equal(fromHome(ip, home), is, ip)
     // A provider's shared network isn't the home either.
     assert.equal(fromHome("100.64.0.7", { wwan0: [v4("100.64.0.9")] }), false)
   })
@@ -85,7 +87,8 @@ describe("only over HTTPS", { tags: ["home.https"] }, () => {
     const { s, ana, ask, here, only } = await setting(t)
     assert.equal((await ask(ana, "GET", "/v1/me")).status, 200)
     assert.equal((await only(ana, true, far)).status, 200)
-    for (const at of ["/v1/me", "/v1/house", "/"]) assert.equal((await ask(ana, "GET", at)).status, 403, at)
+    for (const at of ["/v1/me", "/v1/house/more", "/"]) assert.equal((await ask(ana, "GET", at)).status, 403, at)
+    assert.equal((await ask(undefined, "GET", "/v1/house")).status, 200) // where an app that someone typed the address in finds its own way
     assert.equal((await ask(ana, "GET", "/v1/me", { "x-forwarded-proto": "http" })).status, 403)
     assert.equal((await ask(ana, "GET", "/v1/me", far)).status, 200)
     here(true)

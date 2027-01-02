@@ -8,10 +8,11 @@ import { isNear, isPublic, ownAddressFor } from "@fenir/home"
 
 type Interfaces = ReturnType<typeof os.networkInterfaces>
 
-/** A device in the home. Stricter than for an app, whose way in is encrypted: where this computer has an IPv4 address of the internet, as a rented server does, the ones beside it are strangers. */
+/** A device in the home. Stricter than for an app, whose way in is encrypted: where this computer has an IPv4 address of the internet, as a rented server does, the ones beside it are strangers, over IPv6 too, where some providers give several customers one network. */
 export function fromHome(ip: string, interfaces: Interfaces = os.networkInterfaces()): boolean {
   const plain = ip.replace(/^::ffff:(?=\d+\.)/i, "")
-  return isNear(plain, net.isIPv4(plain) ? {} : interfaces)
+  const rented = Object.values(interfaces).some((some) => some!.some((i) => i.family === "IPv4" && isPublic(i.address)))
+  return isNear(plain, net.isIPv4(plain) || rented ? {} : interfaces)
 }
 export const isLoopback = (ip: string): boolean => /^(::ffff:)?127\.|^::1$/i.test(ip)
 

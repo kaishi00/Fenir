@@ -290,7 +290,7 @@ export function serve(server: Server, o: { words?: string; goneAfterMs?: number;
   function without(req: http.IncomingMessage, res: http.ServerResponse): boolean {
     if (req.socket instanceof Wire || overHttps(req) || (itself(req) && req.headers["x-forwarded-proto"] === undefined)) return false
     const { only, at } = away.https()
-    if (!only) return false
+    if (!only || req.url === "/v1/house") return false // an app finds its encrypted way with that, and it says nothing else
     const to = req.url?.startsWith("/") ? req.url : "/", page = !/^\/v1(\/|$)/.test(to), why = words.inTheirs(req.headers["accept-language"], "This Fenir opens only over HTTPS. Use its address that starts with https://, or Fenir's app.")
     if (page && at) res.writeHead(307, { location: at + to, "cache-control": "no-store" }).end()
     else res.writeHead(403, { "content-type": page ? "text/plain; charset=utf-8" : "application/json", "cache-control": "no-store" }).end(page ? why : JSON.stringify({ error: why }))

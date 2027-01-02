@@ -17,20 +17,22 @@ test("the firewall lets in only addresses that homes have, and closing takes bac
   "delete allow "*) shift; grep -Fxq "ufw $*" "$list"; grep -Fxv "ufw $*" "$list" > "$list.new" || true; mv "$list.new" "$list" ;;
   *) exit 1 ;;
 esac`)
-  program("firewall-cmd", `case "$*" in
-  --state | --reload) ;;
+  program("firewall-cmd", `all="$*" rule="\${*#*rich-rule=}"
+all="\${all% --*-rich-rule=*} $rule"
+case "$*" in
+  --state) ;; # never --reload, which would end what someone let in only for now
   --get-default-zone) echo public ;;
   --get-active-zones) printf 'home (default)\\n  interfaces: eth0\\n' ;;
   "--permanent --get-zones") echo "home public work" ;;
-  *--query-rich-rule=*) grep -Fxq -- "$2 \${3#*=}" "$list" ;;
-  *--add-rich-rule=*) echo "$2 \${3#*=}" >> "$list" ;;
-  *--remove-rich-rule=*) grep -Fxv -- "$2 \${3#*=}" "$list" > "$list.new" || true; mv "$list.new" "$list" ;;
+  *--query-rich-rule=*) grep -Fxq -- "$all" "$list" ;;
+  *--add-rich-rule=*) echo "$all" >> "$list" ;;
+  *--remove-rich-rule=*) grep -Fxv -- "$all" "$list" > "$list.new" || true; mv "$list.new" "$list" ;;
   *) exit 1 ;;
 esac`)
   fs.writeFileSync(list, "ufw allow proto tcp from any to any port 22\n")
   const run = (does: string) => { execFileSync("/bin/sh", [script, does, "/opt/fenir/node"], { env: { PATH: `${dir}:${process.env.PATH}` } }); return fs.readFileSync(list, "utf8").trim().split("\n") }
   const open = run("open").slice(1)
-  assert.equal(open.length, 9 + 2 * 15) // without IPv6 in the first
+  assert.equal(open.length, 9 + 2 * 2 * 15) // without IPv6 in the first, and in the second for now and for later
   for (const rule of open) assert.match(rule, /(10\.0\.0\.0\/8|172\.16\.0\.0\/12|192\.168\.0\.0\/16|fe80::\/10|fc00::\/7)/)
   assert.deepEqual(run("close"), ["ufw allow proto tcp from any to any port 22"])
 })

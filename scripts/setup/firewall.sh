@@ -41,11 +41,13 @@ if command -v firewall-cmd >/dev/null && firewall-cmd --state >/dev/null 2>&1; t
       case $home in *:*) family=ipv6 ;; *) family=ipv4 ;; esac
       for what in "tcp 8420" "udp 8420-8429" "udp 5353"; do
         rule="rule family=\"$family\" source address=\"$home\" port port=\"${what#* }\" protocol=\"${what% *}\" accept"
-        # Asked first, since one that is there or isn't would only be a warning.
-        if firewall-cmd --permanent --zone="$zone" --query-rich-rule="$rule" >/dev/null 2>&1; then there=close; else there=open; fi
-        if [ "$does" = "$there" ]; then firewall-cmd --permanent --zone="$zone" "--$did-rich-rule=$rule" >/dev/null; fi
+        # For now and for after a restart, each by itself: a reload would end what someone let in only for now, such as their own way in.
+        # Asked first, since one that is there or isn't would only be a warning. A zone that isn't in use yet has nothing for now.
+        for kept in --permanent ""; do
+          if firewall-cmd $kept --zone="$zone" --query-rich-rule="$rule" >/dev/null 2>&1; then there=close; else there=open; fi
+          if [ "$does" = "$there" ]; then firewall-cmd $kept --zone="$zone" "--$did-rich-rule=$rule" >/dev/null; fi
+        done
       done
     done
   done
-  firewall-cmd --reload >/dev/null
 fi

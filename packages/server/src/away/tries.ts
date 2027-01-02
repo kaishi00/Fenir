@@ -14,7 +14,7 @@ export async function tries(address: string, key: string | null, signal: AbortSi
   try {
     const res = await fetch(new URL("/v1/house", address), { signal: AbortSignal.any([signal, AbortSignal.timeout(ms)]), redirect: "manual", headers: { connection: "close" } })
     if (res.status !== 200) { await res.body?.cancel(); return no(`Something answers there, but with ${res.status} instead of Fenir's page. What passes requests on may not reach Fenir.`) }
-    const said = await res.json().catch(() => undefined) as { setUp?: unknown; key?: unknown } | null | undefined
+    const said = await res.json().catch((e: unknown) => { if (!(e instanceof SyntaxError)) throw e }) as { setUp?: unknown; key?: unknown } | null | undefined
     if (typeof said?.setUp !== "boolean") return no("What answers there isn't Fenir.")
     return said.key === key || key === null ? { works: true } : no("It leads to another Fenir than this one.")
   } catch (e) {
