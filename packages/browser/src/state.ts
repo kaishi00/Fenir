@@ -164,6 +164,17 @@ async function openDb(name: string): Promise<Db | undefined> {
 async function readRows({ store, first, most }: { store: string; first: boolean; most: number }): Promise<{ rows: string; more: boolean; lost: boolean }> {
   const g = globalThis as any
   const base64 = (b: ArrayBuffer) => { const u = new Uint8Array(b); let s = ""; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode(...u.subarray(i, i + 32768)); return btoa(s) }
+  /** Whether a view grows with its buffer. Nothing says so but trying it. */
+  const follows = (v: any): boolean => {
+    const { buffer: b, byteLength: n } = v, all = b.byteLength, one = v.BYTES_PER_ELEMENT ?? 1, grows = all + one <= b.maxByteLength
+    if (!b.resizable || (!grows && n <= one)) return false
+    const was = b.slice(0)
+    b.resize(grows ? all + one : all - one)
+    const is = v.byteLength === (grows ? n + one : n - one)
+    b.resize(all)
+    new Uint8Array(b).set(new Uint8Array(was))
+    return is
+  }
   /** What JSON has stays as it is, and all else says with `$` what it is. An object that was there before is named by its number, in the order in which they come: so one that holds itself, or is there twice, stays so. */
   const plainly = () => {
     const seen = new Map<object, number>()
@@ -183,13 +194,13 @@ async function readRows({ store, first, most }: { store: string; first: boolean;
       if (v instanceof Error) return { $: "error", c: v.name, v: v.message, s: v.stack, ...("cause" in v ? { w: await plain(v.cause) } : {}) }
       if (v instanceof String || v instanceof Number || v instanceof Boolean || v instanceof BigInt) return { $: "box", v: await plain(v.valueOf()) }
       if (v instanceof Blob) return { $: "blob", v: base64(await v.arrayBuffer()), t: v.type, ...(v instanceof File ? { n: v.name, m: v.lastModified } : {}) }
-      if (v instanceof ArrayBuffer) return { $: "buf", v: base64(v) }
-      if (ArrayBuffer.isView(v)) return { $: "view", c: v.constructor.name, v: await plain(v.buffer), at: v.byteOffset, n: (v as any).length ?? v.byteLength }
+      if (v instanceof ArrayBuffer) return { $: "buf", v: base64(v), ...((v as any).resizable ? { max: (v as any).maxByteLength } : {}) }
+      if (ArrayBuffer.isView(v)) return { $: "view", c: v.constructor.name, v: await plain(v.buffer), at: v.byteOffset, ...(follows(v) ? {} : { n: (v as any).length ?? v.byteLength }) }
       if (v instanceof Map) return { $: "map", v: await some([...v].flat()) }
       if (v instanceof Set) return { $: "set", v: await some(v) }
       if (v instanceof g.ImageData) return { $: "image", v: await plain(v.data), w: v.width, h: v.height, s: v.colorSpace }
       for (const c of ["Rect", "Point", "Matrix", "Quad"]) for (const d of [`DOM${c}`, `DOM${c}ReadOnly`]) if (v.constructor === g[d]) return { $: "shape", c: d, f: `from${c}`, v: await plain(v.toJSON()) }
-      if (Array.isArray(v)) return Object.keys(v).length === v.length && v.every((_, i) => i in v) ? some(v) : { $: "list", n: v.length, v: await entries() }
+      if (Array.isArray(v)) return Object.keys(v).length === v.length && Object.keys(v).every((k, i) => k === String(i)) ? some(v) : { $: "list", n: v.length, v: await entries() }
       if (Object.getPrototypeOf(v) !== Object.prototype) throw new Error("It can't go anywhere else")
       const o = await entries()
       return "$" in v ? { $: "obj", v: o } : o
@@ -257,7 +268,7 @@ async function addRows({ store, rows }: { store: number; rows: string }): Promis
         case "box": return is(Object(await real(v.v)))
         case "key": return is(await g.crypto.subtle.importKey("jwk", v.v, v.a, true, v.u))
         case "blob": return is(v.n === undefined ? new Blob([bytes(v.v)], { type: v.t }) : new File([bytes(v.v)], v.n, { type: v.t, lastModified: v.m }))
-        case "buf": return is(bytes(v.v).buffer)
+        case "buf": { const b = bytes(v.v); if (v.max === undefined) return is(b.buffer); const to = is(new (ArrayBuffer as any)(b.length, { maxByteLength: v.max })); new Uint8Array(to).set(b); return to }
         case "view": return is(new g[v.c](await real(v.v), v.at, v.n))
         case "map": { const to = is(new Map()); for (let i = 0; i < v.v.length; i += 2) { const k = await real(v.v[i]); to.set(k, await real(v.v[i + 1])) } return to }
         case "set": { const to = is(new Set()); for (const x of v.v) to.add(await real(x)); return to }
