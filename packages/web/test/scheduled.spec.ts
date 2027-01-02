@@ -382,3 +382,12 @@ test("a check that comes only once is there while it runs, and can be stopped", 
   await expect(going).toContainText("It is being stopped.")
   expect(asked).toEqual([{ what: "stop", due: expect.any(Number) }])
 })
+
+test("its pages stand still: nothing on them pulses without end", async ({ page, open }) => {
+  await open("scheduled", { signedIn: true, after: "POST /v1/chats/chat-2/messages", path: "/coming-up" })
+  for (const path of ["/coming-up", "/coming-up/schedule-1", "/inbox"]) {
+    await page.goto(new URL(path, page.url()).href)
+    await expect(page.locator("main .coming")).toBeVisible()
+    expect(await page.locator("main .coming").evaluate((e) => e.getAnimations().filter((a) => a.effect?.getTiming().iterations === Infinity).length)).toBe(0)
+  }
+})

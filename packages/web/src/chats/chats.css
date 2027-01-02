@@ -167,9 +167,9 @@
 .formula .katex { font-size: 1.12em; }
 .formula.wide { padding: 4px 0; text-align: center; }
 .formula.wide .katex-display { margin: 0; }
-.written > .formula.wide, .written > .coming { max-width: var(--line); }
-.coming { animation: coming 1.6s ease-in-out infinite alternate; }
-@keyframes coming { from { opacity: 0.55; } }
+.written > .formula.wide, .written > .drawing { max-width: var(--line); }
+.drawing { animation: drawing 1.6s ease-in-out infinite alternate; }
+@keyframes drawing { from { opacity: 0.55; } }
 .does { display: flex; gap: 14px; margin-top: 6px; }
 .table { min-width: 0; }
 .sort { display: inline-flex; align-items: baseline; gap: 4px; min-height: 28px; font: inherit; color: inherit; text-align: inherit; }
