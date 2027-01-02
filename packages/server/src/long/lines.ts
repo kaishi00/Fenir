@@ -5,9 +5,9 @@ import type { Gap } from "@fenir/protocol"
 import type { Db } from "../storage.ts"
 import { ranked, type Found } from "./find.ts"
 
-/** `lines`: the ID of the output. `bytes`: how much all that is found may take. `from`: the piece where it begins. */
+/** `lines`: the ID of the output. `bytes`: how much all that is found may take. `from`: the place that is shown first, counted from 1. */
 export type AskedLines = { lines: string; words: string; bytes: number; from: number }
-/** `exact`: how many places have just these words, one after the other. With none, `text` has the closest lines, and `without` the words that are nowhere in it. `next`: the piece of the first place that isn't shown. */
+/** `exact`: how many places have just these words, one after the other. With none, `text` has the closest lines, and `without` the words that are nowhere in it. `next`: the first place after them that isn't shown. */
 export type FoundLines = { exact: number; shown: number; next?: number; without: string[]; text: string }
 
 /** What one search gives at most, in bytes, and of that: the longest line that is shown whole, what is shown of a longer one on each side, and the lines around it on each side. */
@@ -80,13 +80,13 @@ export function findLines(db: Db, { lines: long, words, bytes, from }: AskedLine
 
   const look = exactly(words)
   let exact = 0, count = 0, next: number | undefined
-  look.lastIndex = begins[from - 1] ?? 0
-  for (let m = look.exec(text); m; m = look.exec(text)) {
+  for (const m of text.matchAll(look)) {
     if (lastUpTo(starts, m.index) === hole) continue // Fenir's own line
-    exact++
-    if (next === undefined) { if (add(m.index, m.index + m[0].length)) count++; else next = pieceOf(m.index) }
+    if (++exact < from || next !== undefined) continue
+    if (add(m.index, m.index + m[0].length)) count++
+    else next = exact
   }
-  if (exact || from > 1) return { exact, shown: count, ...(next === undefined ? {} : { next }), without: [], text: shown() }
+  if (exact) return { exact, shown: count, ...(next === undefined ? {} : { next }), without: [], text: shown() }
 
   const { found, places, without, close } = ranked(pieces, words)
   try {

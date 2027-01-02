@@ -99,24 +99,31 @@ describe("a command's whole output", { tags: ["work.output"] }, () => {
     const at = Number(/piece (\d+)/.exec(inside(one))![1])
     assert.ok((await h.read({ what, piece: at })).includes("build step 0731 completed\n"))
 
-    // Many places: how many there are, and how to go on until the last one.
-    const seen = new Set<string>()
-    let said = await h.read({ what, words: "completed" }), rounds = 1
-    assert.match(top(said), /the first \d+ of 1499 places/)
-    for (let next = /To go on, give the same words with piece (\d+)|then give the same words with piece (\d+)/.exec(top(said)); next; next = /To go on, give the same words with piece (\d+)|then give the same words with piece (\d+)/.exec(top(said)), rounds++) {
-      assert.ok(Buffer.byteLength(said) < 4000)
-      for (const x of inside(said).matchAll(/^(\d+): /gm)) seen.add(x[1]!)
-      assert.ok(rounds < 50, "it goes on")
-      said = await h.read({ what, words: "completed", piece: Number(next[1] ?? next[2]) })
+    // Many places: how many there are, and how to go on until the last one, each of them once.
+    const all = async (what: string, words: string) => {
+      const seen: string[] = []
+      for (let from: number | undefined = 1, rounds = 0; from !== undefined; rounds++) {
+        const said = await h.read({ what, words, ...(from > 1 ? { from } : {}) }), next = /To go on, give the same words and from: (\d+)\./.exec(top(said))
+        assert.ok(Buffer.byteLength(said) < 4000 && rounds < 50)
+        for (const x of inside(said).matchAll(/^(\d+): /gm)) seen.push(x[1]!)
+        from = next ? Number(next[1]) : undefined
+      }
+      return seen
     }
-    assert.ok(seen.has("1") && rounds > 1)
+    const many = ["kettle on", "x".repeat(700), ""].join("\n").repeat(60) // some of the places are in two pieces
+    assert.deepEqual(await all(await put(many), "kettle on"), Array.from({ length: 60 }, (_, i) => `${2 * i + 1}`))
+    assert.match(top(await h.read({ what, words: "completed" })), /places 1 to \d+ of 1499 with exactly/)
+    assert.match(await h.read({ what, words: "completed", from: 2000 }), /^Only 1499 places/)
+    // One that begins at the end of a piece and ends in the next is there when the search goes on, too.
+    const over = `${"kettle on ".repeat(759)}kettle on${"y".repeat(9000)}`, last = await h.read({ what: await put(over), words: "kettle on", from: 760 })
+    assert.match(top(last), /places 760 to 760 of 760/)
+    assert.match(inside(last), /^\[pieces 1 to 2 of [^]*kettle ony/)
 
     // Not as they stand: the closest lines, and what is nowhere.
     const close = await h.read({ what, words: "simulated fixture walnut" })
     assert.match(top(close), /no line has exactly these words\. These are the closest, and nothing in it has: walnut\./)
     assert.match(inside(close), /^\[piece \d+ of \d+\]\n832- .*\n833- .*\n834: ERROR: fixture QA-833 simulated only\n835- /)
     assert.match(await h.read({ what, words: "walnut" }), /The whole output was searched/)
-    assert.match(await h.read({ what, words: "step 0001", piece: 3 }), /^No line from piece 3 on has exactly these words/)
 
     // Over the end of a piece, and next to each other.
     const long = await put(`${"x".repeat(7595)}kettle on${"y".repeat(9000)}`)
