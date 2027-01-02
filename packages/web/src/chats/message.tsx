@@ -84,10 +84,10 @@ const ends: Partial<Record<Answer["state"], { sign: Doing; title: (empty: boolea
   "too-long": { sign: "idle", title: () => say("The answer reached the longest this model can write."), more: () => "" },
 }
 
-/** What a model does while it uses no tool. */
+/** What a bot does while it uses no tool. */
 const now = {
-  doing: { doing: "thinking", says: (model: string) => say("{model} is thinking", { model }) }, writes: { doing: "writing", says: (model: string) => say("{model} is writing", { model }) },
-  asks: { doing: "attention", says: (model: string) => say("{model} is waiting for your answer", { model }) }, lost: { doing: "disconnected", says: () => say("No connection. The answer goes on, and you’ll see it when it’s back.") },
+  doing: { doing: "thinking", says: (bot: string) => say("{bot} is thinking", { bot }) }, writes: { doing: "writing", says: (bot: string) => say("{bot} is writing", { bot }) },
+  asks: { doing: "attention", says: (bot: string) => say("{bot} is waiting for your answer", { bot }) }, lost: { doing: "disconnected", says: () => say("No connection. The answer goes on, and you’ll see it when it’s back.") },
 } as const
 const states = { doing: { doing: "thinking", words: "" }, writes: { doing: "writing", words: "" }, asks: { doing: "attention", words: "" }, lost: { doing: "disconnected", words: "" } } as const // the same ones each time
 /** While its model can't be asked. */
@@ -123,6 +123,12 @@ export function Told({ of: m }: { of: Extract<Message, { from: "fenir" }> }) {
     <p className="reply-name"><b>{card.title}</b><time className="small muted" dateTime={new Date(m.created).toISOString()}>{timeOf(m.created)}</time></p>
     <p className="small muted">{card.kind === "question" ? say("It asks this task:") : card.kind === "answer" ? say("It answers this task:") : card.task === m.chat ? say("It says that its finished work is wrong:") : say("It found something:")}</p>
     <Markdown text={m.text} live="" />
+  </article>
+  if (card?.kind === "event") return <article className="reply">
+    <p className="reply-name"><b>{card.what}</b><time className="small muted" dateTime={new Date(m.created).toISOString()}>{timeOf(m.created)}</time></p>
+    <p className="small muted">{card.how === "came" ? say("This has happened.") : card.how === "late" ? say("This didn’t happen in time.") : card.how === "gone" ? say("Nothing comes from there any more.") : say("You didn’t want to wait for this.")}</p>
+    {m.text && <Markdown text={m.text} live="" />}
+    {card.whole && <p><a className="button small" href={`/v1/chats/${m.chat}/commands/${card.whole.id}/output`} download="output.txt" aria-label={say("Download all of it: {what}", { what: card.what })}>{say("Download all of it")}</a></p>}
   </article>
   if (card?.kind === "back") return <p className="remembered small muted"><Icon name="globe" size={16} /><span>{say("You gave the browser back")}</span></p>
   if (card?.kind === "long") return <article className="reply"><p className="reply-name"><b>{say("A check takes long")}</b><time className="small muted" dateTime={new Date(m.created).toISOString()}>{timeOf(m.created)}</time></p><p>{m.text}</p><a className="text-button" {...linkTo({ id: "soon", schedule: card.schedule })}>{say("Look at it")}</a></article>
@@ -196,7 +202,7 @@ export const Reply = memo(function Reply({ of: m, bot, models, last, task, open,
       <div><p><b>{end.title(!m.text)}</b>{((task === false && end.more(!m.text)) || m.problem) && <span className="muted">{[m.state === "stopped" ? "" : m.problem, m.until && m.until > Date.now() ? sameDay(m.until, Date.now()) ? say("It can work again at {time}.", { time: timeOf(m.until) }) : say("It can work again on {date} at {time}.", { date: dateOf(m.until), time: timeOf(m.until) }) : "", task === false ? end.more(!m.text) : ""].filter(Boolean).join(" ")}</span>}</p>
         {last && task !== undefined && m.state !== "too-long" && (task ? <p className="muted">{say("Write to it to go on.")}</p> : <Again of={m} />)}</div>
     </div>}
-    {writing && <Walker chat={m.chat} of={m.id} bot={bot} does={waits ? "attention" : does === "doing" && (m.work?.now?.tool || m.did?.some((d) => d.kind === "browsed" && d.queued)) ? "working" : states[does].doing} wrote={says} tool={(!waits && does === "doing" && m.work?.now?.tool) || null} came={came.current && fresh.current}>{waits ? <Waits problem={m.problem!} until={m.until} /> : <Does of={m} state={states[does]} words={now[does].says(model)} beads={!up} open={steps} onOpen={() => setSteps(!steps)} list={list} />}</Walker>}
+    {writing && <Walker chat={m.chat} of={m.id} bot={bot} does={waits ? "attention" : does === "doing" && (m.work?.now?.tool || m.did?.some((d) => d.kind === "browsed" && d.queued)) ? "working" : states[does].doing} wrote={says} tool={(!waits && does === "doing" && m.work?.now?.tool) || null} came={came.current && fresh.current}>{waits ? <Waits problem={m.problem!} until={m.until} /> : <Does of={m} state={states[does]} words={now[does].says(bot?.name ?? "Fenir")} beads={!up} open={steps} onOpen={() => setSteps(!steps)} list={list} />}</Walker>}
     {!writing && <div className="by"><p className={`small muted ${m.text ? "on-hover" : "" /* there is nothing to tab to */}`}><time dateTime={new Date(m.created).toISOString()}>{timeOf(m.created)}</time>{" "}<span>{[model, count].filter(Boolean).join(", ")}</span></p>{m.text && menu}</div>}
     {below}
   </article>

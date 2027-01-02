@@ -678,6 +678,12 @@
       "kind": "changed",
       "what": "handing"
      }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "events"
+     }
     }
    ]
   },

@@ -321,8 +321,8 @@ A group is one line, such as "Mum's 60th, 2 of 3 done". In it: each task, what i
 
 | Id | Part | Promise |
 | --- | --- | --- |
-| `task.together` | 1 | Changes to: When a bot starts several tasks for one thing, it answers once when all of them have ended, with what each came to and what is missing. |
-| `task.order` | 1 | A task can wait for others and begins with what came of them. If one of them isn't done, it goes on with what there is, if that was said before. Otherwise it is blocked and says by what, its bot hears once that it can begin, and it never begins by itself. Tasks never wait for each other in a circle. |
+| `task.together` | 1 | Changes to: When a bot starts tasks, it answers once when all of them have ended, and says what came of them and what is missing. One that needs the person keeps the others' answer waiting until they answer or go on without it. |
+| `task.order` | 1 | A task can wait for others and begins with what came of them. If one of them isn't done, it goes on with what there is, if that was said before. Otherwise it is blocked: it says by what, and whether it can begin by now, its bot hears once that it can, and it begins when the bot or the person wants that, with the newest of what it needed. Tasks never wait for each other in a circle. |
 | `task.tell` | 2 | Tasks for one thing tell each other what they find, and the bot hears of what was found about work that was finished by then. That never counts as the person's words, a permission or an order. |
 | `task.ask` | 2 | A task can ask another one and waits for the answer. One whose own work doesn't go on, since it is finished or waits, answers without changing anything. |
 | `task.helpers` | 2 | A task can start helpers for parts of its work, and goes on with what came of them. They end when it does. |

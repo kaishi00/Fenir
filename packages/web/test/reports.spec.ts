@@ -30,6 +30,12 @@ test("a task is its name with how it is beside it, above what the bot says, and 
   await expect(page.getByRole("link", { name: "Ask the landlord" })).toHaveAttribute("href", "/chat/task-b")
 })
 
+test("one whose answer isn't in the chat says too that it can begin", { tag: "@task.order" }, async ({ page, open }) => {
+  const server = await open("bots", chat)
+  server.tell(came("z", 300, {}, { state: "failed", why: "before", can: true }, "It needed “Compare the meters”."))
+  await expect(page.locator(".came-of .of-task")).toHaveText(["Part z·Ready to start"])
+})
+
 test("the words that one reads stay where they are when a task ends or asks something", { tag: "@task.run" }, async ({ page, open }) => {
   const server = await open("bots", chat), words = page.getByText("Both are done, and it can go ahead.")
   server.tell(answer(whole, { a: "running", b: "running" }))
