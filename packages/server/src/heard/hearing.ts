@@ -54,7 +54,7 @@ const fullDb = 13
 /** What can't be because of the recording. It is tried again until it works. */
 class Passes extends Error {}
 /** It took too long, which a busy computer can do too. */
-export class Hangs extends Error {}
+class Hangs extends Error {}
 /** The same, and a bot that asked for it hears it. */
 class NotHere extends Refused {}
 const passes = (e: unknown): boolean => e instanceof Passes || e instanceof NotHere || (e as { errcode?: number }).errcode === fullDb || ["ENOSPC", "EDQUOT", "ENOMEM", "EMFILE", "ENFILE", "EAGAIN", "EBUSY"].includes((e as NodeJS.ErrnoException).code ?? "")
@@ -187,7 +187,7 @@ export function openHearing(server: Server, o: Options = {}, changed: () => void
   /** Makes the sound for models that hear, beside everything else. They have the words without it, so nothing fails with it. `as`: the recording as others name it. What can pass is tried again, later each time. */
   function makes(copy: Copy, person: string, as: string, all: AbortSignal): void {
     const before = copies.get(as), first = Promise.withResolvers<void>(), its = making.getOrInsertComputed(person, () => new Set())
-    let now = first, seconds: number | undefined, bad = 0, broke = false
+    let now = first, seconds: number | undefined
     const attempt = async (): Promise<void> => {
       if (seconds === undefined) {
         await get(opener.needs, all)
@@ -203,18 +203,17 @@ export function openHearing(server: Server, o: Options = {}, changed: () => void
         }
         const made = opener.copy(fs.realpathSync(dir), from, to, all, 0, alongMost + 1), ends = made.catch(() => {}).then(() => { its.delete(ends) })
         its.add(ends) // in the same moment as the look, so that no other one begins for the same room
-        seconds = await made.catch((e) => { broke = (e as NodeJS.ErrnoException).code === undefined; throw e }) // the program itself, and not the computer around it
+        seconds = await made
       }
       copy.took(seconds)
     }
     const whole = (async () => {
       await before // of the same one, which is heard anew
       for (let tries = 0; !all.aborted; tries++) {
-        broke = false
         try { return await attempt() } catch (e) {
           if (all.aborted || !fs.existsSync(as)) return // the next start goes on, or it was deleted
-          // Only the recording itself ends it: it can't be opened, or its program broke each time.
-          const never = (e instanceof Refused && !passes(e)) || (broke && !passes(e) && !(e instanceof Hangs) && (o.free ?? freeMemory)() >= roomy && ++bad >= broken)
+          // Only the program's own word that it can't be opened ends it. Why one crashed isn't known, so that is tried again too.
+          const never = e instanceof Refused && !passes(e)
           if (!tries || never) console.error(`A recording has no sound for models${never ? "" : " yet"}: ${whatFailed(e)}`)
           if (never) { seconds = 0; continue } // that there is none is saved too
           if (seconds && !fs.existsSync(copy.to)) seconds = undefined

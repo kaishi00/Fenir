@@ -15,7 +15,8 @@ import { clip as media } from "../../../e2e/clips.ts"
 import { until } from "../../runner/test/helpers.ts"
 import { EngineError } from "@fenir/engine"
 import type { Tool } from "../src/answers.ts"
-import { Hangs, type Hears, type Options, type Said } from "../src/heard/hearing.ts"
+import type { Hears, Options, Said } from "../src/heard/hearing.ts"
+import { Refused } from "../src/commands.ts"
 import { freeMemory, freeOnMac } from "../src/heard/memory.ts"
 import { emptied, handOn, tell } from "../src/kept/told.ts"
 import { readable } from "../src/memory/readable.ts"
@@ -692,16 +693,16 @@ describe("a model that hears", { tags: ["file.listened"] }, () => {
     await h.ask("How do they sound?")
     assert.equal(h.heard().length, 1)
   })
-  test("one whose program only took too long is never given up, and one that breaks it each time is", async (t) => {
+  test("only a sound whose recording can't be opened is given up, and no crash of its program is", async (t) => {
     const h = await listening(t, [], { againMs: 1, free: () => 2e9 }), { copy } = h.e.o.opens!, owed = () => h.db().prepare("SELECT seconds FROM sounds").all().map((r) => r.seconds)
     let tries = 0
-    const fails = t.mock.method(h.e.o.opens!, "copy", async (...x: Parameters<typeof copy>) => { if (++tries < 6) throw new Hangs("It hangs"); return copy(...x) })
+    const fails = t.mock.method(h.e.o.opens!, "copy", async (...x: Parameters<typeof copy>) => { if (++tries < 6) throw new Error("open.ts ended with 1"); return copy(...x) })
     await h.say("Call me back.")
     await until("its sound", () => owed()[0] === 10)
-    fails.mock.mockImplementation(async () => { tries++; throw new Error("broken") })
+    fails.mock.mockImplementation(async () => { tries++; throw new Refused("Its sound couldn't be opened.") })
     tries = 0
     await h.say("And this.")
-    await until("that there is none", () => tries === 3 && owed().length === 1)
+    await until("that there is none", () => tries === 1 && owed().length === 1)
     // What is wrong around it says nothing about the recording.
     fails.mock.mockImplementation(async (...x: Parameters<typeof copy>) => { if (++tries < 6) throw Object.assign(new Error("not allowed"), { code: "EACCES" }); return copy(...x) })
     tries = 0
