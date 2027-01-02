@@ -249,8 +249,13 @@ describe("a task's command on a second computer", { skip }, () => {
     await h.a.ok(h.ana, "POST", `/v1/chats/${task}/commands/${(await card())!.id}/stop`, {})
     h.late.times = 0
     await h.ended(task)
-    assert.match(h.results(task)[0]!, /^This was stopped while what it changed in files was on its way back\. What of it is not in your copy is still on that computer\./)
+    assert.match(h.results(task)[0]!, /^This was stopped while what it changed in files was on its way back\. What of it is not in your copy is still on that computer, and comes with the next command there\./)
     assert.ok(!fs.existsSync(path.join(h.work(task), "out.txt")) && fs.existsSync(path.join(c.work(task), "out.txt")))
+    // Nobody waits for it, and it isn't lost either.
+    fs.writeFileSync(path.join(h.work(task), "tea.txt"), "here\n")
+    await h.more(task, run("cat out.txt tea.txt", "Studio"))
+    await until("the next one", () => h.results(task).some((x) => /exit 0\n<outside>\nbuilt\nhere/.test(x)))
+    assert.equal(fs.readFileSync(path.join(h.work(task), "out.txt"), "utf8"), "built\n")
   })
 
   test("doesn't write over what was changed in the same places here meanwhile", { tags: ["computers.files"], timeout: 60_000 }, async (t) => {

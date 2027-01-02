@@ -30,7 +30,7 @@ export async function home(t: TestContext, o: { level?: Bot["commands"]; role?: 
   const late = { times: 0 }
   let stop = async () => {}
   function runs(): void {
-    const closing = new AbortController(), code = openCode({ dir: at, shared: role !== "owner" && !o.folders }), records = openRecords(path.join(at, "records")), asks = openAsks({ address: a.base, secret, can: { code: async (space, what, how) => ((what as { do: string }).do === "take" && late.times > 0 ? (late.times--, { late: true }) : code.doing(space, what, how)), jobs: openJobs({ dir: at, records, clear: code.clear }).doing } })
+    const closing = new AbortController(), code = openCode({ dir: at, shared: role !== "owner" && !o.folders }), records = openRecords(path.join(at, "records")), asks = openAsks({ address: a.base, secret, can: { code: async (space, what, how) => ((what as { do: string }).do === "take" && late.times > 0 ? (late.times--, { late: true, files: [], more: 0 }) : code.doing(space, what, how)), jobs: openJobs({ dir: at, records, clear: code.clear }).doing } })
     const loop = runLoop({ address: a.base, secret, records, closing: closing.signal, log: () => {} })
     stop = async () => { closing.abort(); await asks.close(); await code.close(); await loop }
   }

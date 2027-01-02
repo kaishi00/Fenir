@@ -39,9 +39,13 @@ test("what is written just when files come in is never lost: it stays, and they 
       await new Promise((f) => setTimeout(f, 1 + (round % 7)))
       if (Date.now() - before < round * 2) continue
       const line = `${round}-${written.length}`
-      try { fs.appendFileSync(path.join(work, "log"), `${line}\n`); written.push(line) } catch (e) { assert.match((e as NodeJS.ErrnoException).code!, /EPERM|EBUSY|EACCES/) }
+      try {
+        // Every other time as many editors save: a new file in the place of the old one.
+        if (round % 2) { const was = read("log"); fs.writeFileSync(path.join(work, "log.new"), `${was}${line}\n`); if (read("log") !== was) continue; fs.renameSync(path.join(work, "log.new"), path.join(work, "log")) } else fs.appendFileSync(path.join(work, "log"), `${line}\n`)
+        written.push(line)
+      } catch (e) { assert.match((e as NodeJS.ErrnoException).code!, /EPERM|EBUSY|EACCES|ENOENT/) }
     }
-    const { none } = await came, text = read("log")
+    const { none } = await came, text = fs.readdirSync(work).filter((x) => /^log(\.\d|$)/.test(x)).map(read).join("")
     if (none !== undefined) { waited++; assert.match(none, /just now/) }
     assert.deepEqual(written.filter((l) => !text.includes(`${l}\n`)), [], `${none ?? "they came"}\n${text}`)
   }

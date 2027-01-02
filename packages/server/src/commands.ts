@@ -54,7 +54,6 @@ export function decide(state: State, record: Seen, report?: Report["state"]): De
 
 type Row = { id: string; runner: string; person: string; command: string; state: State; stop: number; outcome: string | null; output: string | null; chat: string | null; forgot: number | null; held: number; whole: Whole | null; away: Away | null }
 
-const stoppedOnWay = "This was stopped while what it changed in files was on its way back. What of it is not in your copy is still on that computer."
 /** `save`: keeps a long text for the tool `read`. `far`: why a command may not begin on another machine any more. `key`: what opens Fenir's administration to a command of the owner's, if anything does. `changed`: something is different about a command that a chat shows. */
 export function openCommands(server: Server, o: { goneAfterMs?: number; now?: () => number; save?: Long["save"]; home?: () => string[]; key?: (a: Access, c: Command, chat: string | null) => string | undefined; far?: (a: Access, c: Command, chat: string) => string | undefined; changed?: (space: string) => void } = {}) {
   const { goneAfterMs = 60_000, now = Date.now } = o
@@ -175,7 +174,8 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
       if (!row || (chat !== undefined && row.chat !== chat)) throw new NotFound()
       if (row.state === "settled") {
         // It is over, and nobody waits any more for what it changed on a computer that may be away.
-        if (s.prepare(`UPDATE trips SET state = 'done', note = trim(note || char(10) || '${stoppedOnWay}', char(10)) WHERE command = ? AND state = 'back'`).run(id).changes) changed(a.space, [id])
+        // Who brings it ends that, once it is known what came already.
+        if (s.prepare("UPDATE trips SET stop = 1 WHERE command = ? AND state = 'back'").run(id).changes) changed(a.space, [id])
         return
       }
       if (row.state === "queued") { transaction(s, () => { settle(s, id, { kind: "stopped", by: "person" }); s.prepare("UPDATE trips SET state = 'done' WHERE command = ?").run(id) }); return changed(a.space, [id]) }

@@ -634,7 +634,7 @@ export function openCode(o: { dir: string; shared?: boolean; idleMs?: number; pa
     for (const name of fs.readdirSync(job)) if (/^listed-/.test(name)) fs.rmSync(path.join(job, name), { force: true })
     return { fresh: !before }
   }
-  /** Here again: what a command changed there since `start` comes into the task's copy, beside what was done in it meanwhile. What was changed in the same places here stays as it is, and the other version is there as a commit. `late`: it changes all the time just now. */
+  /** Here again: what a command changed there since `start` comes into the task's copy, beside what was done in it meanwhile. What was changed in the same places here stays as it is, and the other version is there as a commit. `late`: it changes all the time just now, and `files` are those that came all the same. */
   async function bringBack(space: string, r: Repository, chat: string, w: Fields, how: Signal): Promise<object> {
     const at = await arrived(space, r, w, chat, how), start = commitOf(w.start), now = commitOf(w.commit)
     if (!there(space, chat)) throw new CantDo("The task's copy was cleared meanwhile")
@@ -670,7 +670,10 @@ export function openCode(o: { dir: string; shared?: boolean; idleMs?: number; pa
       if (!apart.length && await same(mine, to)) return said
       try { await desks.ask(space, chat, { do: "take", was: mine, now: to, ...await handIn(at, space, chat, to, [mine], how) }, how.signal); return said } catch (e) {
         if (!(e instanceof CantDo) || !/just now/.test(e.message)) throw e
-        if (tries >= 4) return { late: true } // whoever asked tries again later
+        if (tries < 4) continue
+        // Whoever asked tries again later, and hears what is here by now.
+        const mine = (await save(space, r, chat, how))!.now, open = new Set(await differ(mine, to)), here = (await differ(first, mine)).filter((f) => theirs.has(f) && !open.has(f))
+        return { late: true, files: here.slice(0, 20), more: Math.max(0, here.length - 20) }
       }
     }
   }
