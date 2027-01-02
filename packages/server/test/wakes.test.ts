@@ -24,7 +24,7 @@ const minute = 60_000, monday = Date.parse("2027-01-04T10:00:00Z"), mid = { acco
 type Fenir = Extract<Message, { from: "fenir" }>
 type Item = Record<string, unknown>
 const pack = (r: AskRequest) => r.messages.map((m) => ("text" in m ? m.text : "")).join("\n")
-const finish = (r: AskRequest, message?: string, more: Item = {}) => ({ name: "finish", input: { ...(message ? { message } : {}), items: dueIn(r).map((code) => ({ code, now: "open", ...(message ? { told: message } : {}), ...more })) } })
+const finish = (r: AskRequest, message?: string, more: Item = {}) => ({ name: "finish", input: { ...(message ? { message } : {}), items: dueIn(r).map((code) => ({ code, now: "open", ...(message ? { told: message, news: "new" } : {}), ...more })) } })
 
 /** Monday, 10:00 in UTC. Ana's bot follows up on things. `looks`: what it does when it looks. */
 async function setup(t: TestContext, o: Parameters<typeof app>[1] = {}) {
@@ -106,6 +106,30 @@ describe("something that is due", { tags: ["bot.follow-up"] }, () => {
     const last = h.a.ai.asked.at(-1)!
     assert.match(pack(last), /You looked at something by yourself, without being asked, and told the person this:\n\nThe page is up\./)
     assert.ok(pack(last).includes("Noted."), "the answer before it is still there")
+  })
+
+  test("what they know already isn't told, and a question they left open isn't asked again before its end", async (t) => {
+    const said: string[] = [], h = await setup(t, { looks: (r, n) => {
+      if (n === 3 || n === 5) { said.push(JSON.stringify(r.messages.at(-1))); return finish(r, undefined, { at: n === 3 ? "2027-01-07" : "2027-01-08" }) }
+      return n === 1 ? finish(r, "Have you got the photos?", { news: "needed", at: "2027-01-06" }) : finish(r, "Have you got the photos yet?", { news: h.clock.now < at("2027-01-07T00:00") ? "needed" : "same", at: "2027-01-08" })
+    } })
+    await h.promise(h.home, "say The form is due on Friday evening", { what: "The photos", at: "2027-01-05", until: "2027-01-08T18:00" })
+    h.clock.now = at("2027-01-05T09:00")
+    await h.ended()
+    h.clock.now = at("2027-01-06T09:00")
+    await h.ended(2)
+    assert.match(said[0]!, /You told them of f-\w+ on .*January 5.*haven't answered is no reason to ask again.*once more from .*January 7/)
+    h.clock.now = at("2027-01-07T09:00")
+    await h.ended(3)
+    assert.match(said[1]!, /They know that about f-\w+ already/)
+    assert.deepEqual(await h.told(), ["Have you got the photos?"])
+  })
+
+  test("on its last day they are asked once more, and something new is told at any time", async (t) => {
+    const h = await setup(t, { looks: (r, n) => [finish(r, "Have you got the photos?", { news: "needed", at: "2027-01-06" }), finish(r, "The office closes at noon on Friday.", { news: "new", at: "2027-01-08" }), finish(r, "It is due tonight.", { news: "needed", at: "2027-01-08T12:00" }), finish(r, "Still?", { news: "needed" }), finish(r)][Math.min(n, 5) - 1]! })
+    await h.promise(h.home, "say The form is due on Friday evening", { what: "The photos", at: "2027-01-05", until: "2027-01-08T18:00" })
+    for (const [i, when] of ["2027-01-05T09:00", "2027-01-06T09:00", "2027-01-08T09:00", "2027-01-08T12:00"].entries()) { h.clock.now = at(when); await h.ended(i + 1) }
+    assert.deepEqual(await h.told(), ["Have you got the photos?", "The office closes at noon on Friday.", "It is due tonight."])
   })
 
   test("without anything to tell nothing appears, and it is looked at again when the bot says", async (t) => {

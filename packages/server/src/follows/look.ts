@@ -76,6 +76,7 @@ export function outcomeOf(db: Db, w: Wake, input: Record<string, unknown>, now: 
     if (when !== undefined && momentOf(when, zoneNow(db), morning) <= now) throw new Refused(`"at" has to be later than now: it is ${momentInWords(now, zoneNow(db))}.`)
     if (when !== undefined && some.what === undefined && isAfter(db, i.f, when)) throw new Refused(`After ${clockIn(i.f.latest!, zoneNow(db))} it is no use any more. Close it, or if it was moved, say in "what" what it is now.`)
     if (some.told !== undefined && !message) throw new Refused('"told" is only for what your message says.')
+    if (some.told !== undefined) isNews(i.f, text(o, "news"), zoneNow(db), now)
     items.push({ f: i.f, since: i.since, open: o.now === "open", ...(when === undefined ? {} : { at: when }), ...Object.fromEntries(Object.entries(some).filter(([, v]) => v !== undefined)) })
   }
   const missing = left.filter((i) => !items.some((c) => c.f.id === i.f.id))
@@ -85,6 +86,19 @@ export function outcomeOf(db: Db, w: Wake, input: Record<string, unknown>, now: 
   if (!message && db.prepare("SELECT 1 FROM wake_set w JOIN schedules s ON s.id = w.schedule AND s.version = w.version WHERE w.wake = ? AND (s.wants IS NOT NULL OR s.state = 'proposed')").get(w.chat)) throw new Refused("The person has to agree to what you would like to change or set. They see the card for it with your message, so say there what and why.")
   if (!message && db.prepare("SELECT 1 FROM helps WHERE wake = ?").get(w.chat)) throw new Refused("You started a task, so say in your message what you started and for what, in one line.")
   return { message, items }
+}
+
+/** So long before it is of no use any more, they are asked for it once more. */
+const lastDayMs = 36 * hourMs
+/** Refuses to tell what they know already, and to ask again for what they were told of, except once at its end. An unanswered question is no reason to repeat it. */
+function isNews(f: FollowRow, news: string | undefined, zone: string, now: number): void {
+  const code = codeOf(f.id)
+  if (news === "same") throw new Refused(`They know that about ${code} already, so leave it out of your message, and leave out its "told".`)
+  if (news !== "new" && news !== "needed") throw new Refused(`Say in "news" why you tell them of ${code}: "new", "needed" or "same".`)
+  if (news === "new" || f.told_at === null) return
+  const last = f.latest === null ? null : f.latest - lastDayMs
+  if (last !== null && now >= last && f.told_at < last) return
+  throw new Refused(`You told them of ${code} on ${momentInWords(f.told_at, zone)}. That they haven't answered is no reason to ask again, so leave it out of your message, and leave out its "told".${last !== null && now < last ? ` You can ask once more from ${momentInWords(last, zone)} on.` : ""}`)
 }
 
 /** Whether that is after its last day. */

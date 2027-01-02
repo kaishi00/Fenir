@@ -78,7 +78,7 @@ function oneOf(db: Db, { f, since, more }: Due, zone: string): { text: string; o
   for (let part = 1; part > 0.05; part /= 2) {
     text = [
       `- [${codeOf(f.id)}] ${f.what}`, ...(f.why ? [`  Why: ${f.why}`] : []), `  Next: ${f.look || "Nothing noted."}`, `  Known: ${f.known || "Not looked at yet."}`,
-      ...(f.told_at === null ? [] : [`  You told them on ${momentInWords(f.told_at, zone)}: ${f.told}`]), ...(f.latest === null ? [] : [`  No use after: ${clockIn(f.latest, zone)}`]),
+      ...(f.told_at === null ? [] : [`  You told them on ${momentInWords(f.told_at, zone)}: ${f.told}`]), ...(f.latest === null ? [] : [`  No use after: ${momentInWords(f.latest, zone)}`]),
       `  From ${clockIn(at, zone)}:\n<passage>\n${passageOf(db, f, 1000 * part)}\n</passage>`,
       since.length ? `  They said since, which may touch it:\n<passage>\n${since.map((m) => `${clockIn(m.created, zone)}: ${cut(m.text, 500 * part)}`).join("\n")}\n</passage>` : more ? "  Nothing of what they said since seems to touch it." : "  They said nothing since.",
       ...(more ? [`  ${more === 1 ? "Another message" : `${more} other messages`} of theirs since then ${more === 1 ? "isn't" : "aren't"} here. If one could have settled it, look with search_memory.`] : []),

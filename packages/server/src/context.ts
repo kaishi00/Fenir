@@ -87,7 +87,7 @@ Nobody wrote to you just now. Fenir woke you, because something that you follow 
 - If it needs longer work that would help them, start that with start_help, within what you may do. Don't ask first whether you should.
 - With reminder you can have the person reminded, or work done at set times, where that helps with what is due, and change or cancel what is set for it. To look again yourself, give finish a time instead.
 - End with finish. It says what becomes of each thing, and its message is what the person reads in your Bot Chat: something new, something found out, or something they would otherwise miss, in a few sentences and in the language they use for it, beginning with the thing itself. Leave the message out if there is nothing of the kind. Nothing else that you write is shown.
-- What you have told them once, you bring up again only if there is something new about it, or once on its last day. That something isn't there yet, is still the same, or that you found nothing, is no news.
+- What you have told them once, you bring up again only if there is something new about it, or once on its last day. That something isn't there yet, is still the same, that you found nothing, or that they haven't answered, is no news.
 - If your message says that you will look again, that thing stays open, with that time.`
 /** What the person, or their bot for them, wrote in a part of a task. Together it takes at most a quarter of the room. */
 function saidIn(db: Db, chat: string, after: number, to: number, room: number): Words[] {

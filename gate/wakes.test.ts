@@ -19,7 +19,7 @@ test("a bot that looks by itself has only what is its own person's", async (t) =
     if (last.name === "start_help" && /no "f-/.test(last.text)) { refused.push(own); return { name: "finish", input: { items: [{ code: other, now: "closed" }] } } }
     if (last.name === "finish") { refused.push(own); return { name: "reminder", input: { do: "cancel", code: `r-${set.get(names.find((n) => n !== own)!)!.slice(0, 8)}` } } }
     if (last.name === "reminder" && /no such reminder/.test(last.text)) { refused.push(own); return { name: "start_help", input: { code: codes.get(own)!, title: `Task ${mark(own)}`, goal: `say ${mark(own)}` } } }
-    return { name: "finish", input: { message: `Told ${mark(own)}`, items: [{ code: codes.get(own)!, now: "closed", told: mark(own) }] } }
+    return { name: "finish", input: { message: `Told ${mark(own)}`, items: [{ code: codes.get(own)!, now: "closed", told: mark(own), news: "new" }] } }
   } })
   const people = await Promise.all(names.map(async (name, n) => {
     const d = a.person(name, n ? "member" : "owner"), bot = (await a.bots(d))[0]!.id, home = (await a.ok(d, "GET", "/v1/chats")).chats.find((c: { kind: string }) => c.kind === "bot-chat").id as string

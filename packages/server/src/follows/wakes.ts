@@ -200,7 +200,8 @@ export function openWakes(server: Server, chats: Chats, tasks: Tasks, models: Pi
           message: words("What the person reads. Leave it out if there is nothing to tell"),
           items: { type: "array", description: "Each thing that was due", items: { type: "object", required: ["code", "now"], properties: {
             code: words("Such as f-1a2b3c4d"), now: { type: "string", enum: ["open", "closed"], description: "closed: it is settled, or no use any more" },
-            told: words("If your message is about it: what it tells them, in a few words"), at: words("If open: when to look next, a day or a local time such as 2027-01-08T15:00"),
+            told: words("If your message is about it: what it tells them, in a few words"),
+            news: { type: "string", enum: ["new", "needed", "same"], description: "With told. new: something happened, you found out something that they don't know, or you started work. needed: they have to do, decide or answer something by now. same: they know it already, or it is unchanged" }, at: words("If open: when to look next, a day or a local time such as 2027-01-08T15:00"),
             what: words("Only if it is about something else now, such as another day: what it is, anew"), look: words("If open: what to check then"), announced: words("Only if something is announced for that time: what"), known: words("If open: where it stands, in a few words"),
           } } },
         },

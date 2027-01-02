@@ -21,7 +21,7 @@ test("what it promised on the computer is looked at once and told on the phone, 
   await say("Look at the drivers then")
   await expect(computer.getByText("Follow-up", { exact: true })).toBeVisible()
   const [follow] = (await list()).follows
-  p.means[""] = `use finish {"message":"The new drivers are out.","items":[{"code":"f-${follow!.id.slice(0, 8)}","now":"closed","told":"They are out"}]}`
+  p.means[""] = `use finish {"message":"The new drivers are out.","items":[{"code":"f-${follow!.id.slice(0, 8)}","now":"closed","told":"They are out","news":"new"}]}`
   await due(follow!.id)
   await phone.goto(h.base)
   await expect(phone.getByText("The new drivers are out.")).toBeVisible({ timeout: 30_000 })

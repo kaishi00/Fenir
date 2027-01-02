@@ -45,7 +45,7 @@ async function play(l: Life, left: number) {
     const now = () => set + Date.now() - since, asked: string[] = [], seen: { at: string; told: string }[] = [], ai = v.dry ? standin({
       // It takes the first words of a chat for something to come back to the next morning, and tells of it.
       notices: (r) => { const all = r.messages.map((m) => ("text" in m ? m.text : "")).join("\n"), said = l.talks.flatMap((t) => t.said.map(([x]) => x)).findLast((x) => all.includes(x)); return JSON.stringify({ remember: [], talk: [], follow: said ? [{ what: said.slice(0, 40), why: "To see that it works", quote: said.slice(0, 30), when: new Date(now() + 24 * hour).toISOString().slice(0, 10) }] : [], change: [] }) },
-      looks: (r) => ({ name: "finish", input: { message: "It looked.", items: dueIn(r).map((code) => ({ code, now: "closed", told: "It looked" })) } }),
+      looks: (r) => ({ name: "finish", input: { message: "It looked.", items: dueIn(r).map((code) => ({ code, now: "closed", told: "It looked", news: "new" })) } }),
     }) : undefined
     { const s = openServer(dir); s.addPerson(l.person, "owner"); s.close() }
     let me!: Person
