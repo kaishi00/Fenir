@@ -213,18 +213,15 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, le
     const here = Buffer.from(whole === "shown" ? head + tail : tail)
     let at = here.length - (bytes - after)
     if (at < 0) return undefined
+    at = Math.max(0, at - 2 * (tail.match(/\ufffd/g)?.length ?? 0)) // a byte that is no letter became three. Rather a little twice than some of it never
     while (((here[at] ?? 0) & 0xc0) === 0x80) at++ // not from the middle of a character
     return here.subarray(at).toString("utf8")
   }
 
-  /** What a model gets of a command that ended, or still runs. `after`: it knows so many bytes of its output. */
-  async function told(a: Access, chat: string, id: string, v: View, after: number, signal: AbortSignal, wait: (enough: (v: View) => boolean, ms: number) => Promise<View>, news?: AbortSignal): Promise<{ text: string; failed?: true }> {
+  /** What a model gets of a command that ended, or still runs. `after`: it knows so many bytes of its output. `printed`: what is said of it while it runs. */
+  async function told(a: Access, chat: string, id: string, v: View, after: number, printed: string, wait: (enough: (v: View) => boolean, ms: number) => Promise<View>, news?: AbortSignal): Promise<{ text: string; failed?: true }> {
     const code = codeOf(id), end = v.outcome, c = JSON.parse(chats.open(a).prepare("SELECT command FROM commands WHERE id = ?").get(id)!.command as string) as Command, boxed = c.level === "contained"
-    if (!end) {
-      const printed = v.state === "running" ? soFarSays(await soFar.now(a, id, after, signal), after) : "", later = commands.view(a, id)
-      if (later.outcome) return told(a, chat, id, later, after, signal, wait, news) // it ended just now
-      return { text: `${v.waiting ? `It hasn't ended. ${v.waiting}` : v.state === "running" ? `It still runs${v.began !== undefined && now() - v.began >= minute ? `, for ${span(now() - v.began)} so far` : ""}.` : "It is about to start."} Its code is ${code}. Call this with the code to wait for it, or to stop it. ${news?.reason === "asked" ? "Another task asks you something. Answer that first. The command goes on." : news?.aborted ? "Something new was said to you meanwhile. End your answer now, so that you can read it. The command goes on." : v.waiting ? "Don't run it again meanwhile. This one goes on or begins by itself once that is over, and you can do something else until then." : "Until then you can do something else."}${printed}` }
-    }
+    if (!end) return { text: `${v.waiting ? `It hasn't ended. ${v.waiting}` : v.state === "running" ? `It still runs${v.began !== undefined && now() - v.began >= minute ? `, for ${span(now() - v.began)} so far` : ""}.` : "It is about to start."} Its code is ${code}. Call this with the code to wait for it, or to stop it. ${news?.reason === "asked" ? "Another task asks you something. Answer that first. The command goes on." : news?.aborted ? "Something new was said to you meanwhile. End your answer now, so that you can read it. The command goes on." : v.waiting ? "Don't run it again meanwhile. This one goes on or begins by itself once that is over, and you can do something else until then." : "Until then you can do something else."}${printed}` }
     if (v.trip && v.trip.state !== "done") return { text: `It is over, and what it changed in files is on its way back from ${v.on}${v.connection === "connected" ? "" : ", which is asleep or away"}. ${v.waiting ? `${v.waiting} ` : ""}Call this with the code ${code} to wait for that. To go on without it, stop it with the code.` }
     if (end.kind === "refused") return { text: `It didn't run. ${end.why}`, failed: true }
     const how = (v.trip?.note ? `${v.trip.note}\n` : "") + (boxed && !c.web && c.command && mayUseWeb(chats.open(a), chat) && carriesIn(chats.open(a), chat, c.command) ? `${heldBack(c.hosts)}\n` : "") + (end.kind === "ended" ? `exit ${end.exitCode}` : end.kind === "stopped" ? (end.by === "timeout" ? "Stopped, because its time was over. What it had done stays." : end.by === "disk" ? "Stopped, because there was no room left for its files. What it had done stays." : "Stopped. What it had done stays.")
@@ -344,8 +341,8 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, le
       for (;;) {
         const enough = (v: View) => v.state === "settled" && (!v.trip || v.trip.state === "done"), of = id
         const ends = news ? [signal, news] : [signal], printed = new AbortController(), over = new AbortController()
-        if (soon) void soFar.more(a, of, known, AbortSignal.any([...ends, over.signal])).then(() => printed.abort(), () => {})
-        const v = await commands.wait(a, of, enough, longest, soon ? [...ends, printed.signal] : ends)
+        if (soon) void soFar.more(a, of, known, AbortSignal.any([...ends, over.signal])).then((more) => { if (more) printed.abort() }, () => {})
+        let v = await commands.wait(a, of, enough, longest, soon ? [...ends, printed.signal] : ends)
         over.abort()
         const stopped = () => {
           if (!signal.aborted) return
@@ -353,9 +350,16 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, le
           throw signal.reason
         }
         stopped()
+        let says = ""
+        if (v.state === "running" && !news?.aborted) { // who has something new to read does that first
+          const x = await soFar.now(a, of, known, AbortSignal.any(ends))
+          stopped()
+          if (!news?.aborted) says = soFarSays(x, known)
+          v = commands.view(a, of) // it can have ended just now
+        }
         const { command: was, runner } = db.prepare("SELECT command, runner FROM commands WHERE id = ?").get(of) as { command: string; runner: string }, c = JSON.parse(was) as Omit<Command, "command"> & { command: string | null } // null once it was forgotten
         if (v.outcome?.kind !== "unknown" || c.level === "contained") {
-          const said = await told(a, chat, of, v, known, signal, (e, ms) => commands.wait(a, of, e, ms, ends), news)
+          const said = await told(a, chat, of, v, known, says, (e, ms) => commands.wait(a, of, e, ms, ends), news)
           stopped()
           const all = note ? { ...said, text: `${note}\n\n${said.text}` } : said
           if (!files.length) return all
@@ -367,6 +371,7 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, le
         const before = approvals.said(a, "doubt", of), newer = before === "again" ? db.prepare("SELECT id FROM commands WHERE message = ?1 AND part = ?2 AND rowid > (SELECT rowid FROM commands WHERE id = ?3) ORDER BY rowid LIMIT 1").get({ ...(db.prepare("SELECT message AS '1', part AS '2' FROM commands WHERE id = ?").get(of) as Record<string, string | number | null>), 3: of }) : undefined
         if (newer) { id = newer.id as string; known = 0; continue } // it was run again, and that is what counts
         if (before) return { text: toDoubt(before), failed: true }
+        if (input.code && minutes === 0) return { text: `${(await told(a, chat, of, v, known, says, (e, ms) => commands.wait(a, of, e, ms, ends), news)).text}\nTo ask the person what to do about it, call this with the code and without \`minutes\`.` } // a look asks nobody
         if (c.command === null) return { text: "Nobody knows how it ended, and what it was is forgotten. So it can't be run again.", failed: true }
         const brought = v.trip?.note ? `\n${v.trip.note}` : "", on = v.on === undefined ? undefined : computers.list(a).find((x) => x.id === db.prepare("SELECT runner FROM commands WHERE id = ?").get(of)!.runner)
         const now = levelOf(a, chat), next: Order = { id: randomUUID(), level: now, command: c.command, hosts: c.hosts, ...(c.timeoutMs === undefined ? {} : { minutes: Math.ceil(c.timeoutMs / minute) }), ...(c.machine ? { machine: nowOf(a, c.machine) } : {}), ...(on ? { computer: { id: on.id, name: on.name }, ...(v.trip ? { start: (await work().save(a, chat, signal))! } : {}) } : {}) }

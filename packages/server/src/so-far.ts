@@ -31,15 +31,16 @@ export function openSoFar(server: Server, commands: Pick<Commands, "wait">, asks
   return {
     /** After the first `after` bytes, at once. */
     now: (a: Access, id: string, after: number, signal: AbortSignal): Promise<Printed> => ask(a, id, after, false, AbortSignal.any([signal, AbortSignal.timeout(answerMs)])),
-    /** Resolves once it printed something after that, or `over` says that nobody waits. A lost connection is waited out. */
-    async more(a: Access, id: string, after: number, over: AbortSignal): Promise<void> {
+    /** True once it printed something after that. False if it ended first, or `over` says that nobody waits. A lost connection is waited out. */
+    async more(a: Access, id: string, after: number, over: AbortSignal): Promise<boolean> {
       while (!over.aborted) {
         const v = await commands.wait(a, id, (v) => v.state === "running" || v.state === "settled", 2 ** 31 - 1, [over])
-        if (over.aborted || v.state === "settled") return
+        if (over.aborted || v.state === "settled") return false
         const x = await ask(a, id, after, true, over)
-        if (x === "forgotten" || (x && x.bytes > after)) return
+        if (x === "forgotten" || (x && x.bytes > after)) return true
         await pause(againMs, undefined, { signal: over }).catch(() => {})
       }
+      return false
     },
   }
 }

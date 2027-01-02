@@ -147,6 +147,21 @@ describe("a bot looks at a command that still runs", { tags: ["commands.look"] }
     if (what !== "more than is kept") assert.equal(last, wide - 1)
   })
 
+  test("bytes that are no letters hide nothing of what came with them", async (t) => {
+    const h = await home(t), s = h.speaker()
+    await h.use({ command: s.command, soon: true })
+    s.say("one\n")
+    const text = await h.said()
+    s.say("A", Buffer.from([0xff]), "B\n")
+    s.end()
+    assert.match(await h.run({ code: codeIn(text), after: afterIn(text) }), /^exit 0\n<outside>\n[^]*A\ufffdB\n/)
+  })
+
+  test("the end of one that printed nothing isn't taken for something printed", async (t) => {
+    const a = await app(t), ana = a.person("Ana", "owner"), at = openAtServer(a.server, { wait: async (_, id) => ({ id, state: "settled", connection: "connected" }) }, { ask: async () => null })
+    assert.equal(await at.more(a.server.access(ana.person, ana.space), randomUUID(), 0, new AbortController().signal), false)
+  })
+
   test("a connection that is lost and comes back loses nothing of it", async (t) => {
     const h = await home(t, { atFirstMs: 1000 }), s = h.speaker(), code = codeIn(await h.run({ command: s.command }))
     await h.cut()

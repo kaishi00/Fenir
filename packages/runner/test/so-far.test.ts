@@ -16,7 +16,7 @@ const never = new AbortController().signal, part = async () => {}
 
 describe("what a command has printed so far", { tags: ["commands.look"] }, () => {
   test("a character, a color or a line that is only half there is never torn apart or lost", () => {
-    const text = Buffer.from("Tee \x1b[32mgrün\x1b[0m ☕ und 🫖\n")
+    const text = Buffer.from(`Tee \x1b[32mgrün\x1b[0m ☕ \x1b]8;;https://example.org/${"x".repeat(200)}\x1b\\und\x1b]8;;\x07 🫖\n`)
     for (let cut = 0; cut <= text.length; cut++) {
       const first = soFarOf({ size: cut, from: 0, head: text.subarray(0, cut) }), rest = soFarOf({ size: text.length, from: first.bytes, head: text.subarray(first.bytes) })
       assert.equal(first.head + rest.head, "Tee grün ☕ und 🫖\n", `cut at ${cut}`)
@@ -92,6 +92,6 @@ describe("what a command has printed so far", { tags: ["commands.look"] }, () =>
     s.end()
     await until("its end", () => c.records.stage("c1") === "ended")
     assert.equal(c.records.outcome("c1")!.output!.bytes, 20_015)
-    assert.equal(fs.existsSync(m.folder("c1")), false)
+    await until("its folder there to be gone", () => !fs.existsSync(m.folder("c1"))) // only once the result is saved here
   })
 })

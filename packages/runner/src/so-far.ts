@@ -24,8 +24,8 @@ export type Raw = { size: number; from: number; head: Buffer; tail?: Buffer }
 
 /** A color, a link or a character that is only half there comes the next time. */
 function done(text: Buffer): Buffer {
-  const whole = text.subarray(0, wholeCharacters(text)), at = whole.lastIndexOf(0x1b)
-  return at >= 0 && whole.length - at < half / 2 && /^\x1b(?:\[[0-?]*[ -/]*|\][^\x07\x1b]*)?$/.test(whole.subarray(at).toString("latin1")) ? whole.subarray(0, at) : whole
+  const whole = text.subarray(0, wholeCharacters(text)), end = whole.subarray(-half / 2), at = end.toString("latin1").search(/\x1b(?:\[[0-?]*[ -/]*|\][^\x07\x1b]*\x1b?)?$/)
+  return at < 0 ? whole : whole.subarray(0, whole.length - end.length + at)
 }
 /** Not from the middle of a character. */
 function begun(text: Buffer): Buffer {
