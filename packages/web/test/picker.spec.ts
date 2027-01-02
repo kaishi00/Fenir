@@ -355,7 +355,7 @@ test("a window that is low or narrow, or large text, never cuts the picker off",
   await page.setViewportSize({ width: 960, height: 620 })
   await open("first-chat", { signedIn: true, after: "GET /v1/chats", path: "/chat/chat-1" })
   await page.getByRole("button", { name: /^(About|Profile)/ }).first().click()
-  const picker = page.getByRole("dialog", { name: "Model" }), find = page.getByRole("textbox", { name: "Find a model" }), text = (size: string) => page.evaluate((s) => { document.documentElement.style.fontSize = s }, size)
+  const picker = page.getByRole("dialog", { name: "Model" }), find = page.getByRole("textbox", { name: "Find a model" })
   /** Whether all of the picker, or of what is in it, can be seen where it is. */
   const cut = () => picker.evaluate((p) => { const r = p.getBoundingClientRect(); return [[r.left + 2, r.top + 20], [r.right - 2, r.top + 20], [r.left + 20, r.bottom - 2]].filter(([x, y]) => !p.contains(document.elementFromPoint(x!, y!))) })
   for (const from of [page.locator(".composer"), page.locator(".all-models").first()]) {
@@ -372,7 +372,7 @@ test("a window that is low or narrow, or large text, never cuts the picker off",
   await expect.poll(cut).toEqual([])
   await page.keyboard.press("Escape")
   await page.setViewportSize({ width: 1280, height: 640 })
-  await text("200%")
+  await page.evaluate(() => { const s = new CSSStyleSheet(); s.replaceSync("html { font-size: 200% !important }"); document.adoptedStyleSheets.push(s) }) // the app sets its own again when it hears of the new window
   await page.locator(".composer").getByRole("button", { name: /model$/ }).click()
   const model = picker.getByRole("button", { name: "Model 2", exact: true })
   await expect.poll(async () => (await picker.locator(".models-in").boundingBox())!.height).toBeGreaterThan(200)
