@@ -440,10 +440,10 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
   function ended(b: Browser): void {
     b.context = undefined
     b.live = false
-    for (const c of b.chats.values()) without(c)
+    for (const c of b.chats.values()) { without(c); c.files.clear() }
   }
   /** Its tabs are gone, and are opened again once someone needs them. */
-  function without(c: Chat): void { c.tabs = []; c.at = 0; c.open = c.casting = c.last = c.given = undefined; c.files.clear() }
+  function without(c: Chat): void { c.tabs = []; c.at = 0; c.open = c.casting = c.last = c.given = undefined }
 
   /** Waits for what still goes on in these pages. A page that doesn't answer is closed and opened again, so that nothing of it comes later. */
   async function quiet(b: Browser, c: Chat, going: Promise<unknown>, pages: () => Iterable<Page>, ms = actMs): Promise<void> {
@@ -617,7 +617,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     for (const c of b.chats.values()) if (c.light && chats[c.id]) chats[c.id] = { ...chats[c.id]!, turn: "bot" }
     return chats
   }
-  /** Closes all that sites have open, so that none of them writes anything more. What the tabs were is written down first, and if the browser stays after all, they are opened again from that. */
+  /** Closes all that sites have open, so that none of them writes anything more, or says that it can't. What the tabs were is written down first, and if the browser stays after all, they are opened again from that. */
   async function quit(b: Browser, context: BrowserContext): Promise<void> {
     const chats = await chatsOf(b), [first] = context.pages()
     b.kept.replace(chats)
@@ -627,14 +627,21 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
     // What they write until they are closed is read too.
     for (const at of [...pages.flatMap((p) => p.frames().map((f) => f.url())), ...context.serviceWorkers().map((w) => w.url())]) if (/^https?:/.test(at)) { const { origin } = new URL(at); b.ledger.at(origin); b.fresh.add(origin) }
     for (const c of b.chats.values()) without(c)
-    await Promise.race([Promise.all(pages.map((p) => p.close().catch(() => {}))), pause(actMs)])
+    await Promise.all(pages.map(async (p) => {
+      const over = new Promise<true>((ok) => { p.once("close", () => ok(true)); p.once("crash", () => ok(true)); if (p.isClosed()) ok(true) })
+      void p.close().catch(() => {})
+      if (await Promise.race([over, pause(actMs)])) return
+      // It doesn't answer. Its process is ended, which needs no answer.
+      void context.newCDPSession(p).then((x) => x.send("Page.crash")).catch(() => {})
+      if (!await Promise.race([over, pause(actMs)])) throw new NoBrowser("A page of this browser couldn't be closed, so it stays where it is for now.")
+    }))
     // These go on for a while without a page.
     await hiddenly(b, context, async (page) => {
       const cdp = await context.newCDPSession(page)
       await cdp.send("ServiceWorker.enable")
       await cdp.send("ServiceWorker.stopAllWorkers")
       await cdp.detach()
-    }).catch(() => {})
+    })
   }
   /** All that it holds now. Sites that weren't open since the last time are as they were then. */
   async function copyOf(b: Browser): Promise<Copy> {

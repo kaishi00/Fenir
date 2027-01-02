@@ -383,23 +383,66 @@ describe("a bot's browser moves", { skip: !linux && !inApp, timeout: 240_000, co
     await says(there, /Gave 3 and none/)
   })
 
+  /** Fills a database that takes a while to read, and then writes in another all the time. */
+  const writing: http.RequestListener = (q, r) => r.end(`<p id=is></p><script>
+    const q = indexedDB.open("z-long", 1), b = indexedDB.open("a-first", 1)
+    b.onupgradeneeded = () => b.result.createObjectStore("s", { autoIncrement: true })
+    q.onupgradeneeded = () => q.result.createObjectStore("s", { autoIncrement: true })
+    q.onsuccess = () => { const c = q.result.transaction("s").objectStore("s").count(); c.onsuccess = () => {
+      if (location.hash !== "#fill") return
+      const t = q.result.transaction("s", "readwrite"); for (let n = 0; n < 40; n++) t.objectStore("s").add(new Uint8Array(1 << 20)); t.oncomplete = () => more()
+    } }
+    const more = () => { const t = b.result.transaction("s", "readwrite"), a = t.objectStore("s").add("x"); t.oncomplete = () => { is.textContent = "Wrote"; new Image().src = "/wrote" + a.result; setTimeout(more, 20) } }
+  </script>`)
+  /** Nothing that it said was written is missing. */
+  function whole({ data }: Parcel, seen: string[]): void {
+    const last = Math.max(...seen.filter((u) => u.startsWith("/wrote")).map((u) => Number(u.slice(6))))
+    const has = (unpack(data).sites["http://site.test"]!.dbs as { name: string; stores: { rows: unknown[] }[] }[]).find((d) => d.name === "a-first")!.stores[0]!.rows.length
+    assert.ok(has >= last, `${has} of ${last}`)
+  }
+
   test("all that a site has written by the time the browser leaves is there, however long it takes to read the rest", async (t) => {
     const { here, web } = await two(t)
-    others.set("/long", (q, r) => r.end(`<p id=is></p><script>
-      const q = indexedDB.open("z-long", 1), b = indexedDB.open("a-first", 1)
-      b.onupgradeneeded = () => b.result.createObjectStore("s", { autoIncrement: true })
-      q.onupgradeneeded = () => q.result.createObjectStore("s", { autoIncrement: true })
-      q.onsuccess = () => { const c = q.result.transaction("s").objectStore("s").count(); c.onsuccess = () => {
-        if (location.hash !== "#fill") return
-        const t = q.result.transaction("s", "readwrite"); for (let n = 0; n < 40; n++) t.objectStore("s").add(new Uint8Array(1 << 20)); t.oncomplete = () => more()
-      } }
-      const more = () => { const t = b.result.transaction("s", "readwrite"), a = t.objectStore("s").add("x"); t.oncomplete = () => { is.textContent = "Wrote"; new Image().src = "/wrote" + a.result; setTimeout(more, 20) } }
-    </script>`))
+    others.set("/long", writing)
     await go(here, "nova", "c1", "http://site.test/long#fill")
     await until("the first", () => web.seen.includes("/wrote1"))
-    const parcel = await leave(here, "nova"), last = Math.max(...web.seen.filter((u) => u.startsWith("/wrote")).map((u) => Number(u.slice(6))))
-    const has = (unpack(parcel.data).sites["http://site.test"]!.dbs as { name: string; stores: { rows: unknown[] }[] }[]).find((d) => d.name === "a-first")!.stores[0]!.rows.length
-    assert.ok(has >= last, `${has} of ${last}`)
+    whole(await leave(here, "nova"), web.seen)
+  })
+
+  test("a page that hangs doesn't keep its browser from moving", async (t) => {
+    const { here, there, web } = await two(t)
+    await go(here, "nova", "c1", `${at}in`)
+    others.set("/hangs", (q, r) => r.end("<script>onload = () => setTimeout(() => { const x = new XMLHttpRequest(); x.open('GET', '/hung', false); x.send(); for (;;); }, 300)</script>"))
+    await go(here, "nova", "c1", `${at}hangs`)
+    await until("it to hang", () => web.seen.includes("/hung"))
+    const parcel = await leave(here, "nova")
+    others.delete("/hangs")
+    await arrive(there, "nova", parcel, 1)
+    await go(there, "nova", "c1", at)
+    assert.match((await there.act("nova", "c1", { do: "read" })).page!.text, /Hello Ana/)
+  })
+
+  test("a page that can't be closed is ended before the last copy, and where that fails too, the browser stays", { skip: inApp && "Only here a page can be made to stay open" }, async (t) => {
+    const p = await person(t, shop), dir = folder(t), f = await filter(t, dir, { "site.test": p.web.port }), { openBrowsers } = await import("../src/index.ts")
+    let ends = false
+    const here = openBrowsers({ folder: dir, wayOut: f.at, check: async () => undefined }, { start: async (_bot, own, anew) => {
+      const c = await startChromium({ folder: dir, wayOut: f.at, check: async () => undefined }, own, { anew }), cdp = c.newCDPSession.bind(c)
+      c.on("page", (x) => x.on("framenavigated", () => { if (x.url().includes("/long")) x.close = () => new Promise(() => {}) }))
+      c.newCDPSession = async (x) => {
+        const s = await cdp(x), send = s.send.bind(s) as (...a: unknown[]) => Promise<never>
+        s.send = ((...a: unknown[]) => (a[0] === "Page.crash" && !ends ? new Promise(() => {}) : send(...a))) as never
+        return s
+      }
+      return c
+    } })
+    t.after(() => here.close())
+    others.set("/long", writing)
+    await go(here, "nova", "c1", "http://site.test/long#fill")
+    await until("the first", () => p.web.seen.includes("/wrote1"))
+    await assert.rejects(leave(here, "nova"), /couldn't be closed/)
+    assert.deepEqual(here.running(), ["nova"])
+    ends = true
+    whole(await leave(here, "nova"), p.web.seen)
   })
 
   test("small things and then large ones are read a part at a time", async (t) => {
@@ -468,7 +511,11 @@ describe("a bot's browser moves", { skip: !linux && !inApp, timeout: 240_000, co
 
   test("a browser that can't be read goes on as it is", { skip: inApp && "The file is only there on the server" }, async (t) => {
     const { here, dir } = await two(t)
+    others.set("/bill", (q, r) => r.writeHead(200, { "content-disposition": 'attachment; filename="bill.txt"' }).end("Two cups"))
     await go(here, "nova", "c1", at)
+    await go(here, "nova", "c1", `${at}bill`)
+    let file: string | undefined
+    await until("a file", async () => (file = (await here.act("nova", "c1", { do: "read" })).files?.[0]?.id))
     const own = path.dirname(fs.globSync(path.join(dir, "**/sites.json"))[0]!)
     fs.mkdirSync(path.join(own, "like.json"))
     await assert.rejects(leave(here, "nova"))
@@ -476,6 +523,10 @@ describe("a bot's browser moves", { skip: !linux && !inApp, timeout: 240_000, co
     // Its pages were closed to read it, and are opened again.
     fs.rmdirSync(path.join(own, "like.json"))
     assert.match((await here.act("nova", "c1", { do: "read" })).page!.text, /Nobody/)
+    // What a page offered before is still there.
+    const has: Buffer[] = []
+    await here.take("nova", "c1", file!, async (p) => { has.push(p) })
+    assert.equal(Buffer.concat(has).toString(), "Two cups")
     assert.ok((await leave(here, "nova")).data.length)
   })
 
