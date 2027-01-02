@@ -27,8 +27,8 @@ export function openStanding(o: { signed: Signed; isOwner(a: Access): boolean; a
   /** What it answered last, by person and path. If nothing changed GitHub says only that, which costs a signed-in person nothing of what they may ask for. */
   const known = new Map<string, { tag: string; body: unknown; used: number }>()
 
-  /** Whose last look got no answer in its whole time from the part of Fenir with the sign-in. Their next one reads what is public, and the one after that asks there again. */
-  const silent = new Map<string, { why: unknown }>()
+  /** What the last look at got no answer in its whole time from the part of Fenir with the sign-in, by person and what it is. The next look at that reads what is public, and the one after it asks there again. */
+  const silent = new Map<string, { why: unknown; used: number }>()
 
   async function plain(path: string, same: string | undefined, signal: AbortSignal): Promise<Said> {
     const r = await fetch(`${at}/${path}`, { signal, headers: { accept: "application/vnd.github+json", "x-github-api-version": "2022-11-28", "user-agent": "Fenir", ...(same ? { "if-none-match": same } : {}) } }), text = await r.text()
@@ -36,14 +36,15 @@ export function openStanding(o: { signed: Signed; isOwner(a: Access): boolean; a
   }
 
   /** Everything that one look asks. `spare`: how long to wait until the next one, so that what GitHub allows lasts. `clock`: what time it is there, and `began`: what it was at the first answer. */
-  function open(a: Access, signal: AbortSignal) {
-    let down = silent.get(a.space), asked = 0, spare = 0, clock = now(), began: number | undefined
-    silent.delete(a.space)
+  function open(a: Access, of: string, signal: AbortSignal) {
+    const mark = `${a.space} ${of}`
+    let down: { why: unknown } | undefined = silent.get(mark), asked = 0, spare = 0, clock = now(), began: number | undefined
+    silent.delete(mark)
     async function get(path: string): Promise<Json> {
       const key = `${a.space} ${path}`, had = known.get(key)
       // While the part of Fenir that has the owner's sign-in isn't there, what is public can be read all the same.
       // It only reads, so asking again does no harm.
-      const mine = down ? undefined : await o.signed(a, path, had?.tag, signal).catch((why: unknown) => { if (signal.aborted) { silent.set(a.space, { why }); throw why } down = { why }; return undefined })
+      const mine = down ? undefined : await o.signed(a, path, had?.tag, signal).catch((why: unknown) => { if (signal.aborted) { silent.set(mark, { why, used: now() }); throw why } down = { why }; return undefined })
       const said = mine ?? await plain(path, had?.tag, signal), h = said.headers, left = Number(h["x-ratelimit-remaining"] ?? NaN), again = Number(h["x-ratelimit-reset"] ?? NaN) * 1000
       asked++
       clock = Date.parse(h.date ?? "") || now()
@@ -116,7 +117,8 @@ export function openStanding(o: { signed: Signed; isOwner(a: Access): boolean; a
     can: () => true,
     async now(a, w, signal) {
       for (const [k, v] of known) if (v.used < now() - hour) known.delete(k)
-      const g = open(a, signal), s = w.kind === "checks" ? await checks(g, w.about) : await pull(g, w.kind, w.about, w.newer, w.told, w.till)
+      for (const [k, v] of silent) if (v.used < now() - hour) silent.delete(k)
+      const g = open(a, `${w.kind} ${w.about}`, signal), s = w.kind === "checks" ? await checks(g, w.about) : await pull(g, w.kind, w.about, w.newer, w.told, w.till)
       return { ...s, spare: g.spare() }
     },
   }

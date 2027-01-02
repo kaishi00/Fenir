@@ -143,10 +143,11 @@ describe("asking GitHub", { tags: ["event.look"] }, () => {
   })
   test("reads what is public in the look after one that the part with the sign-in never answered, and asks that again after it", async (t) => {
     const h = await hub(t), by: string[] = [], look = openStanding({ at: h.at, now: () => clock, isOwner: (a) => a.person === "ana", signed: (a, _path, _same, signal) => { by.push(a.person); return a.person === "ana" ? new Promise((_, no) => signal.addEventListener("abort", () => no(new Error("No answer")))) : Promise.resolve(undefined) } })
-    const ask = (a: Access, ms: number) => look.now(a, { kind: "checks", about, newer: 0, told: [], till: 0 }, AbortSignal.timeout(ms))
+    const ask = (a: Access, ms: number, of = about) => look.now(a, { kind: "checks", about: of, newer: 0, told: [], till: 0 }, AbortSignal.timeout(ms))
     h.checks([suite()], [run("build")])
     await assert.rejects(ask(ana, 50))
     assert.equal((await ask(ben, 10_000)).over, true) // nothing of that is another person's
+    await assert.rejects(ask(ana, 50, `kai/hidden@${sha}`)) // nor of what else they wait for
     const before = by.filter((p) => p === "ana").length
     assert.equal((await ask(ana, 10_000)).over, true)
     assert.equal(by.filter((p) => p === "ana").length, before)
