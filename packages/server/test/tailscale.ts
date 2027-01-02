@@ -5,7 +5,7 @@ import type { Options } from "../src/away/tailscale.ts"
 export function computer(o: { there?: boolean } = {}) {
   const signIn = "https://login.tailscale.com/a/1234abcd", yes = "https://login.tailscale.com/f/serve?node=n1"
   const c = {
-    there: o.there ?? false, /** Its daemon doesn't run. */ down: false, /** How long a job takes. */ lateMs: 0, state: "NeedsLogin", link: "", https: false, on: false, port: 443, /** Fenir's own port. Any, until a test says another. */ web: undefined as number | undefined,
+    there: o.there ?? false, /** Its daemon doesn't run. */ down: false, /** How long a job takes. */ lateMs: 0, state: "NeedsLogin", link: "", https: false, on: false, port: 443, name: "fenir.tail1.ts.net", /** Fenir's own port. Any, until a test says another. */ web: undefined as number | undefined,
     did: [] as Job[], fails: new Map<Job, string>(), came: undefined as Came | undefined, signIn, yes,
     signedIn() { c.state = "Running"; c.link = "" }, allowed() { c.https = true },
     options: {} as Options,
@@ -24,8 +24,8 @@ export function computer(o: { there?: boolean } = {}) {
     ask: async (...args) => {
       if (!c.there) return undefined
       if (c.down) throw new Error("failed to connect to local tailscaled")
-      if (args[0] === "status") return JSON.stringify({ BackendState: c.state, AuthURL: c.link, Self: { DNSName: c.state === "Running" ? "fenir.tail1.ts.net." : "" }, CertDomains: c.https ? ["fenir.tail1.ts.net"] : null })
-      return c.on ? JSON.stringify({ TCP: { [c.port]: { HTTPS: true } }, Web: { [`fenir.tail1.ts.net:${c.port}`]: { Handlers: { "/": { Proxy: `http://127.0.0.1:${c.web}` } } } } }) : "{}"
+      if (args[0] === "status") return JSON.stringify({ BackendState: c.state, AuthURL: c.link, Self: { DNSName: c.state === "Running" ? `${c.name}.` : "" }, CertDomains: c.https ? [c.name] : null })
+      return c.on ? JSON.stringify({ TCP: { [c.port]: { HTTPS: true } }, Web: { [`${c.name}:${c.port}`]: { Handlers: { "/": { Proxy: `http://127.0.0.1:${c.web}` } } } } }) : "{}"
     },
   }
   return c

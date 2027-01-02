@@ -190,6 +190,33 @@ test("choosing the address that Fenir already has leaves it as it is, also where
   assert.deepEqual([a.way, a.address, person, leaving], ["address", address, h.ana.person, false])
 })
 
+test("it is left the same way with a name that doesn't end as Tailscale's do today", { tags: ["away.tailscale", "home.https"] }, async (t) => {
+  const h = await home(t, { there: true })
+  h.at.name = "fenir.example.com"
+  h.at.signedIn()
+  h.at.allowed()
+  await h.on()
+  await until("the address", async () => (await h.look()).address === "https://fenir.example.com/")
+  const res = await fetch(`${h.s.base}/v1/away/https`, { method: "PUT", headers: { authorization: `Bearer ${h.ana.secret}`, "content-type": "application/json", "x-forwarded-proto": "https" }, body: JSON.stringify({ only: true }) })
+  assert.equal(res.status, 200)
+  await h.s.ok(h.ana, "PUT", "/v1/away", { way: "home" })
+  const a = await h.away()
+  assert.deepEqual([a.way, a.address, a.onlyHttps], ["home", null, false])
+})
+
+test("turning it on again says nothing of the time before", { tags: ["away.tailscale"] }, async (t) => {
+  const h = await home(t, { there: true })
+  h.at.signedIn()
+  h.at.allowed()
+  await h.on()
+  await until("the address", async () => (await h.look()).address === address)
+  h.at.state = "Stopped"
+  await until("the trouble", async () => (await h.look()).trouble === "stopped")
+  h.at.options.jobs!.waits = () => true
+  await h.on()
+  assert.equal((await h.look()).trouble, null)
+})
+
 test("a crash while it is being left loses nothing: it still counts as on, and leaving again does all of it", { tags: ["away.tailscale"] }, async (t) => {
   const h = await home(t, { there: true })
   let crashes = true, left = 0

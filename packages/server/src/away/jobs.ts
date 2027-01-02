@@ -152,7 +152,7 @@ async function main(data: string, port: number): Promise<void> {
     fs.unlinkSync(asked) // asked once, done once. Not with what is in it, if it is a folder
     let came: Came
     try {
-      if (job === "pass-on") fs.writeFileSync(passes, "") // before it is, so that a crash can't hide it
+      if (job === "pass-on") fs.appendFileSync(passes, "") // what it says stays. Before it is, so that a crash can't hide it
       const it = await does(job, { port, install, tailscale, ours: ours() })
       if (job === "stop") fs.rmSync(passes, { force: true })
       came = { job, at: Date.now(), ...it }
