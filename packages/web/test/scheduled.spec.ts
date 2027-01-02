@@ -119,7 +119,7 @@ test("a result that failed or needs the person says so in Inbox", { tag: "@sched
     await r.fulfill({ json: x })
   })
   await open("scheduled", { ...ran, path: "/inbox" })
-  await expect(item(page, "Kettle prices")).toContainText("It needs an answer from you.")
+  await expect(item(page, "Kettle prices")).toContainText("Needs you")
   await expect(item(page, "Morning weather").locator(".broken")).toHaveText("Failed · ")
 })
 
@@ -241,7 +241,7 @@ test("one can be tried at once, and its page says how each time came out and wha
   await expect(all.nth(0)).toContainText("You tried it · Nothing to tell · About 2,345 tokens")
   await expect(all.nth(1)).toContainText("Failed · As it was set before you changed it · Deleted")
   await expect(all.nth(2)).toContainText("Left out")
-  await expect(all.nth(3)).toContainText("It is working on it.")
+  await expect(all.nth(3)).toContainText("Running")
   await expect(all.nth(3)).not.toContainText("=>")
   await expect(page.getByText("About 12,345 tokens in the last 30 days.")).toBeVisible()
   const now = page.getByRole("button", { name: "Try now: Morning weather" })

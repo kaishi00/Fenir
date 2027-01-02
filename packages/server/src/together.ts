@@ -81,6 +81,14 @@ export const beforeIt = (db: Db, chat: string) => db.prepare("SELECT of AS task,
 const hasBegun = "EXISTS (SELECT 1 FROM task_states WHERE chat = t.chat AND state = 'running')"
 export const begun = (db: Db, chat: string): boolean => db.prepare(`SELECT ${hasBegun} AS begun FROM (SELECT ? AS chat) t`).get(chat)!.begun === 1
 const isMissing = "SELECT 1 FROM waits WHERE chat = t.chat AND kind = 'start' AND anyway = 0 AND came <> 'done'"
+/** What kept one from beginning that is blocked: `came` is how that had ended, and `state` how it is now. Both are null for one that is deleted by now. */
+export const blockedBy = (db: Db, chat: string) => db.prepare("SELECT w.of AS task, CASE WHEN w.of IS NULL THEN NULL ELSE w.came END AS came, t.state, t.why FROM waits w LEFT JOIN tasks t ON t.chat = w.of WHERE w.chat = ? AND w.kind = 'start' AND w.anyway = 0 AND w.came <> 'done' ORDER BY w.nr").all(chat) as { task: string | null; came: Task["state"] | null; state: Task["state"] | null; why: Task["why"] }[]
+/** Whether all that it needed is done by now. */
+export const canBegin = (db: Db, chat: string): boolean => blockedBy(db, chat).every((b) => b.state === "done")
+/** Those that are blocked since this one wasn't done. */
+export const blocks = (db: Db, chat: string): string[] => db.prepare("SELECT DISTINCT w.chat FROM waits w JOIN tasks t ON t.chat = w.chat WHERE w.of = ? AND w.kind = 'start' AND w.anyway = 0 AND w.came <> 'done' AND t.why = 'before'").all(chat).map((w) => w.chat as string)
+/** Its bot hears of it once more, with all that belong together with it. */
+export const tellAgain = (db: Db, chat: string): void => { db.prepare("UPDATE together SET told = NULL WHERE id = (SELECT together FROM tasks WHERE chat = ?)").run(chat) }
 /** Those that wait to begin, once all that they wait for is over. `missing`: something that they need isn't done, so they can't. */
 export const ready = (db: Db) => db.prepare(`SELECT t.chat, EXISTS (${isMissing}) AS missing FROM tasks t WHERE t.state = 'waiting' AND t.why = 'others' AND NOT ${hasBegun} AND NOT EXISTS (SELECT 1 FROM waits WHERE chat = t.chat AND kind = 'start' AND over IS NULL) ORDER BY t.nr`).all() as { chat: string; missing: number }[]
 
@@ -144,8 +152,8 @@ const canTell = `told IS NULL AND NOT EXISTS (SELECT 1 FROM messages WHERE id = 
   AND NOT EXISTS (SELECT 1 FROM messages WHERE chat = m.chat AND created > m.created AND sender = 'model' AND state <> 'writing'))`, open = "SELECT 1 FROM tasks WHERE together = g.id AND state IN ('queued', 'running', 'waiting')"
 /** In SQL, for the group `g`: one task of which its bot only says what came of it, so it counts as one on its own. */
 export const isSingle = "(g.next = '' AND (SELECT count(*) FROM tasks t JOIN chats c ON c.id = t.chat WHERE t.together = g.id AND c.parent = g.chat) = 1)"
-/** Whether the bot has read what came of all of them in the answer that started them, and had nothing else to do with it. Then it has said so there. */
-const hasRead = `(next = '' AND EXISTS (SELECT 1 FROM messages WHERE id = g.id AND state = 'done') AND NOT EXISTS (SELECT 1 FROM tasks t JOIN chats c ON c.id = t.chat WHERE t.together = g.id AND c.parent = g.chat
+/** Whether the bot has read what came of all of them in the answer that started them, and had nothing else to do with it. Then it has said so there. Whoever stopped one knows that. */
+const hasRead = `(next = '' AND EXISTS (SELECT 1 FROM messages WHERE id = g.id AND state = 'done') AND NOT EXISTS (SELECT 1 FROM tasks t JOIN chats c ON c.id = t.chat WHERE t.together = g.id AND c.parent = g.chat AND t.state <> 'stopped'
   AND NOT EXISTS (SELECT 1 FROM parts WHERE message = g.id AND name = 'tasks' AND result LIKE '%t-' || substr(t.chat, 1, 8) || ' ' || t.state || ':%It said last, %')))`
 type Tell = { id: string; chat: string; next: string; early: number; idle: number }
 /**

@@ -13,6 +13,13 @@ test("a task is its name with how it is beside it, above what the bot says, and 
   await expect(lines).toHaveText(["Compare the meters·Waiting for other tasks", "Ask the landlord·Needs you", "Part c·Needs approval"])
   server.tell(answer("", { a: "failed", b: "stopped", c: "partly" }))
   await expect(lines).toHaveText(["Compare the meters·Failed", "Ask the landlord·Stopped", "Part c·Partly completed"])
+  // One that never began says why, until it can.
+  server.tell(came("b", 200, during, { state: "failed", why: "before" }, "It needed “Compare the meters”, which is partly done.")); server.tell(answer("", { a: "partly", b: "failed before" }))
+  await expect(lines).toHaveText(["Compare the meters·Partly completed", "Ask the landlord·Blocked"])
+  await expect(page.getByText("It needed “Compare the meters”, which is partly done.")).toBeVisible()
+  server.tell(answer("", { a: "done", b: "failed before can" }))
+  await expect(lines).toHaveText(["Compare the meters·Completed", "Ask the landlord·Ready to start"])
+  await expect(page.getByText("which is partly done.")).toHaveCount(0)
   server.tell(came("a", 300, during)); server.tell(came("b", 350, during)); server.tell(answer(whole, both)); server.tell(answer(whole, both, "done"))
   await expect(words).toBeVisible()
   await expect(lines).toHaveText([/^Compare the meters·Completed$/, /^Ask the landlord·Completed$/])
@@ -66,6 +73,13 @@ test("one that ended without its bot, or needs the person after more was said, i
   await expect(line("Compare the meters")).toHaveCount(1)
   await button(page, "More for “My own”").click()
   await expect(page.getByRole("menuitem", { name: "Save as workflow" })).toBeVisible()
+})
+
+test("what a scheduled task tells in a chat is there to read, since no bot says it", { tag: "@schedule.run" }, async ({ page, open }) => {
+  const server = await open("bots", chat)
+  server.tell(came("run", 300_000, {}, { title: "Morning report", result: true }, "**Rain until noon**\n\nTake the early train."))
+  await expect(page.locator(".flow .of-task").filter({ hasText: "Morning report" })).toContainText("Completed")
+  for (const words of ["Rain until noon", "Take the early train."]) await expect(page.getByText(words, { exact: true })).toBeVisible()
 })
 
 test("a chat is read only once the answer has ended, also if a task’s question was seen before that", { tag: "@task.run" }, async ({ page, open }) => {

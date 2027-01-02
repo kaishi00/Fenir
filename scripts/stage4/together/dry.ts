@@ -16,6 +16,7 @@ export function player(job: Job, as: Way): Asker {
       const words = r.messages.findLast((m) => m.from === "person"), said = words && "text" in words ? words.text : ""
       if (!r.tools.some((t) => t.name === "end_task")) {
         if (!began) { began = true; return answer("", parts.map((_, i) => call("start_task", { title: `Part ${i + 1}`, goal: `Play ${i + 1}.`, ...(way === "group" ? { then: "Give one answer" } : {}) }))) }
+        if (way === "one" && said.includes("have ended")) return answer(job.dry.answer)
         if (way === "one" || !said.includes("Give one answer") && !(asked && said.includes(job.yes ?? "-"))) return answer("They are at work.")
         if (job.yes && !asked) { asked = true; return answer("Shall I?") }
         const left = job.dry.last.slice(r.messages.slice(r.messages.indexOf(words!)).filter((m) => m.from === "tool").length)

@@ -31,6 +31,19 @@ test("the rest goes on without one that waits, with one press", { tag: "@task.wa
   await expect.poll(() => pressed).toEqual(["/v1/tasks/chat-8/begin", "/v1/tasks/chat-5/without"])
 })
 
+for (const can of [false, true]) test(`one that is blocked says ${can ? "that it can begin now" : "what it needs"}, and begins with one press`, { tag: "@task.order" }, async ({ page, open }) => {
+  await party(page, open, { state: "failed", why: "before", ended: 1767604500000, waits: [], needs: can ? [] : ["chat-7"], ...(can ? { can } : {}) })
+  await page.route(/\/v1\/tasks\/chat-8\/begin$/, (r) => r.fulfill({ status: 409, json: { error: "Not now." } }))
+  await line(page).click()
+  await expect(panel(page).getByRole("link", { name: /Write the invitation/ })).toContainText(can ? "Ready to start" : "Blocked")
+  await expect(panel(page).getByText("Needs “Choose the food”")).toHaveCount(can ? 0 : 1)
+  await button(page, "Begin now: “Write the invitation”").click()
+  await expect(panel(page).getByRole("alert").filter({ hasText: "Not now." })).toBeVisible()
+  await panel(page).getByRole("link", { name: /Write the invitation/ }).click()
+  await expect(page.locator(".task-line")).toContainText(can ? "What it needed is done now, so it can begin." : "It can’t begin yet, because “Choose the food” isn’t done.")
+  await expect(page.locator(".task-line").getByRole("button", { name: "Begin now" })).toBeVisible()
+})
+
 test("one message goes to some of them or all, and asking again after no answer sends it once", { tag: "@task.send-together" }, async ({ page, open }) => {
   await party(page, open)
   const sent: { text: string; to: { task: string; id: string }[] }[] = []
