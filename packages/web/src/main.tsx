@@ -16,7 +16,7 @@ import { App } from "./app.tsx"
 import { ready } from "./chats/session.ts"
 import { keepTop } from "./frame/title-bar.ts"
 import { codeInLink } from "./gate/gate.tsx"
-import { look } from "./me.ts"
+import { codeToStart, look } from "./me.ts"
 import { keepNew } from "./newer.ts"
 import { speak } from "./words.ts"
 
@@ -27,5 +27,5 @@ await Promise.all([ready(), speak()])
 createRoot(document.getElementById("app")!).render(<App />)
 void look()
 keepTop()
-// Another invitation, put in the address of a page that is already open.
-addEventListener("hashchange", () => { if (codeInLink()) location.reload() })
+// Another link with a code, put in the address of a page that is already open.
+addEventListener("hashchange", () => { if (codeInLink() || codeToStart()) location.reload() })

@@ -175,7 +175,7 @@ export type Step = { at: number; state: Task["state"]; why: Task["why"]; by: "pe
  * One in the chat of the task that said it says that its own finished work is wrong. "question": what it asks. `reads`: the other wasn't at work then, so it could only read. "answer": to what this one had asked. `wrong`: what was finished is wrong.
  * `said`, in "then": the findings about work that was finished by then. "event": what a chat waited for outside of Fenir is over, and `what` is how its bot named that. "came": it happened, and the text, which others can have written, says more. "late": it didn't in time. "without": the person didn't want it to wait any more. "gone": they took away where it was to come from. `whole`: the text was too long for one message, and all of it is saved under that ID. `size`: its letters.
  */
-export type Card = { kind: "goal"; with?: string[] } | { kind: "part" | "check" | "how" | "back" | "meanwhile" } | Followed | { kind: "told"; from: string; asked?: string[]; words?: true } | { kind: "then"; tasks: Came[]; group?: string; early?: true; idle?: number; said?: string[]; /** Those whose changes to code don't go together, and in which files. */ apart?: { tasks: [string, string]; files: string[] }[] } | { kind: "limit"; group: string; most?: number; now?: number | null } | ({ kind: "task"; helper?: true; /** Its bot goes on once all of them have ended, and says what came of them. */ then?: true; /** A scheduled task tells this here, so the person reads all of it in the chat. */ result?: true } & Came)
+export type Card = { kind: "goal"; with?: string[] } | { kind: "part" | "check" | "how" | "back" | "meanwhile" } | Followed | { kind: "told"; from: string; asked?: string[]; words?: true } | { kind: "then"; tasks: Came[]; group?: string; early?: true; idle?: number; said?: string[]; /** Those whose changes to code don't go together, and in which files. */ apart?: Apart[] } | { kind: "limit"; group: string; most?: number; now?: number | null } | ({ kind: "task"; helper?: true; /** Its bot goes on once all of them have ended, and says what came of them. */ then?: true; /** A scheduled task tells this here, so the person reads all of it in the chat. */ result?: true } & Came)
   | { kind: "finding"; task: string; title: string } | { kind: "question"; task: string; title: string; reads?: true } | { kind: "answer"; task: string | null; title: string; wrong?: true } | { kind: "event"; what: string; how: (typeof eventHows)[number]; whole?: { id: string; size: number } } | Reminded | Resulted | Found | Long
 /** What a bot found when it came back to something by itself. `wake`: the conversation of its own in which it looked. */
 export type Followed = { kind: "followed"; wake: string }
@@ -187,6 +187,8 @@ export type Found = { kind: "found"; command: string; code: number | null }
 export type Resulted = { kind: "result"; schedule: string | null; for: string; act: string } & Came
 /** A reminder came. `schedule`: null once that is gone. `due`: when it was meant for, on a clock in `zone`. `more` and `done`: see Coming. `again`: it had been put off. */
 export type Reminded = { kind: "reminder"; schedule: string | null; due: number; zone: string; more: number; done: number | null; again: boolean }
+/** Two tasks whose changes don't go together. `by`: the one that has all of both since, as of its commit `at`, and whether that `came` to where it belongs. */
+export type Apart = { tasks: [string, string]; files: string[]; by?: { task: string; at: string; came: boolean } }
 /** How a task came out, or what it waits for, when that was said. `task`: null once it is deleted. `files`: what it made, only in the chat that it belongs to. */
 export type Came = { task: string | null; title: string; state: Task["state"]; why: Task["why"]; /** See Task. Only for a bot that goes on. */ can?: true; /** In "then": the bot was told of it before, and since then it is the "same", or it went on "again". */ known?: "same" | "again"; files?: Extract<Did, { kind: "made" }>[] }
 /** No two in a chat have the same `created`, so it orders them. */
@@ -488,9 +490,13 @@ function parseCame(x: unknown): Came {
   const c = object(x, "task")
   return { task: c.task === null ? null : id(c.task, "task"), title: text(c.title, "title"), state: oneOf(c.state, "state", taskStates), why: reasons.find((r) => r === c.why) ?? null, ...(c.can === true ? { can: true as const } : {}), ...(c.known === "same" || c.known === "again" ? { known: c.known } : {}), ...(c.files === undefined ? {} : { files: list(c.files, "files", parseDid).filter((d) => d?.kind === "made") }) }
 }
-function parseApart(x: unknown): { tasks: [string, string]; files: string[] } {
+function parseApart(x: unknown): Apart {
   const c = object(x, "apart"), [one, other] = list(c.tasks, "tasks", (x) => id(x, "task"))
-  return { tasks: [one ?? id(undefined, "task"), other ?? id(undefined, "task")], files: list(c.files, "files", (x) => text(x, "file")) }
+  return { tasks: [one ?? id(undefined, "task"), other ?? id(undefined, "task")], files: list(c.files, "files", (x) => text(x, "file")), ...(c.by === undefined ? {} : { by: parseBy(c.by) }) }
+}
+function parseBy(x: unknown): NonNullable<Apart["by"]> {
+  const b = object(x, "by")
+  return { task: id(b.task, "task"), at: text(b.at, "at"), came: b.came === true }
 }
 function parseCard(x: unknown): Card | null {
   if (x === null) return null

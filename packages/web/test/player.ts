@@ -137,6 +137,7 @@ export async function play(from: string | Recording, o: { after?: string; signed
     if (where === "/v1/grok") return { allowed: true, signedIn: false, others: true, note: "Each person signs in to their own Grok plan. Its terms: https://x.ai/legal/terms-of-service" }
     if (where === "/v1/hearing") return steps.slice(0, until).filter(isAsked).findLast((s) => s.status === 200 && s.ask.path === where)?.answer ?? { on: true, languages: ["yue", "zh-Hans", "zh-Hant", "en", "es", "fr", "de"], mine: ["en"] }
     if (where === "/v1/meaning") return { on: false, ready: false, size: 173_325_567, got: 0 }
+    if (where === "/v1/awake") return { on: null }
     if (where === "/v1/newer") return { version: null, owner: null }
     if (where === "/v1/claude") return { on: false, signedIn: false, note: "Fenir runs Claude Code, Anthropic's own program. Its Commercial Terms: https://www.anthropic.com/legal/commercial-terms. The rules: https://code.claude.com/docs/en/legal-and-compliance" }
     if (/^\/v1\/bots\/[^/]+\/allowed$/.test(where)) return { allowed: [], browser: false }
@@ -147,6 +148,7 @@ export async function play(from: string | Recording, o: { after?: string; signed
     if (where === "/v1/inbox") return steps.slice(0, until).filter(isAsked).findLast((s) => what(s) === "GET /v1/inbox")?.answer ?? { runs: [], next: null }
     if (where === "/v1/repositories") return { repositories: [] }
     if (where === "/v1/machines") return { machines: [] }
+    if (where === "/v1/runners") return { runners: [] }
     if (where === "/v1/reader") return steps.slice(0, until).filter(isAsked).findLast((s) => s.status === 200 && s.ask.path === where)?.answer ?? { model: null }
     if (where === "/v1/people" && !all.some((s) => what(s) === "GET /v1/people")) { const me = steps.slice(0, until).filter(isAsked).findLast((s) => what(s) === "GET /v1/me" && s.status === 200)?.answer as { person: string; name: string; role: string } | undefined; return { people: me ? [{ id: me.person, name: me.name, role: me.role }] : [] } }
     if (where === "/v1/away") return steps.slice(0, until).filter(isAsked).findLast((s) => s.status === 200 && s.ask.path === where)?.answer ?? { way: null, key: "5e".repeat(32), relay: null, address: null, at: ["192.168.1.20:45203"], up: false, trouble: null, ready: true }

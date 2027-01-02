@@ -17,7 +17,7 @@ words() {
     install) echo "This installs Fenir $2. It downloads $3 MB, puts the program in /opt/fenir and starts it with the computer." ;;
     changed) echo "The download isn't the file that belongs to Fenir $2, so nothing was installed. Try again, and if it happens again, tell us: https://github.com/kaishi00/fenir/issues" ;;
     password) echo "Your password is needed to install it." ;;
-    far) echo "To open it from another computer, run this there, and then open http://127.0.0.1:8420 in its browser: ssh -L 8420:127.0.0.1:8420 $2" ;;
+    far) echo "To open it from another computer, run this there, and then open the same address in its browser: ssh -L 8420:127.0.0.1:8420 $2" ;;
     later) echo "Later: fenir status, fenir update, fenir remove" ;;
   esac
 }

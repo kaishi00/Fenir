@@ -156,8 +156,11 @@ describe("a bot uses a page", real, () => {
     assert.match(d.page!.text, /Page \/t2\n[^]*, 10 http:\/\/site\.test\/t10/)
     d = await b.act("nova", "c2", { do: "open", address: "http://site.test/many" })
     await b.act("nova", "c2", { do: "click", ref: ref(d.page!.text, /Open/), page: d.page!.number })
+    // A busy computer can take seconds to open them all. Once the last one that may stay is there, one too many gets its time to show.
+    const read = async () => (await b.act("nova", "c2", { do: "read" })).page!.text
+    for (const end = Date.now() + 30_000; Date.now() < end && !/, 9 http/.test(await read());) await pause(200)
     await pause(1500)
-    const after = (await b.act("nova", "c2", { do: "read" })).page!.text
+    const after = await read()
     assert.match(after, /, 9 http/)
     assert.doesNotMatch(after, /, 10 http/)
   })

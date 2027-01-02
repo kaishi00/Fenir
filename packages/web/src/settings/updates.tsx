@@ -32,7 +32,15 @@ export function UpdatesPage() {
         : <Newer now={s.version} newest={o.newest} owner={o} />}
     </section>
     {o && <ByItself owner={o} />}
+    <StaysAwake />
   </>
+}
+
+function StaysAwake() {
+  const on = useList("awake")?.on ?? null
+  return on === null ? null : <section className="part">
+    <Allow name={say("Keep this computer awake")} note={say("While it’s plugged in, so that Fenir can answer. The screen still turns off.")} on={on} path="/v1/awake" onLost={() => refresh("awake")} onDone={(now) => { put("awake", () => ({ on: now })); refresh("awake") }} />
+  </section>
 }
 
 function Newer({ now, newest, owner: o }: { now: string; newest: string; owner: Owner }) {
