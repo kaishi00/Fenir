@@ -94,7 +94,7 @@ export async function read(bytes: Uint8Array<ArrayBuffer>, { library, page: firs
     } catch (e) { if (!called || !said(e)) throw e; all = []; wrong = "it is damaged" }
     const line = (o: One) => `- ${o.path} (${sizeOf(o.entry.size)})${o.problem ? `: ${o.problem}` : o.comes ? "" : !o.entry.size ? "" : o.type.startsWith("image/") ? ": a picture" : ": not read yet"}`
     const list = () => [
-      `An archive with ${all.length === 1 ? "one file" : `${all.length} files`}.${all.some((o) => o.comes) ? " Their text comes after this list, each under its path." : ""}${all.length ? " To get one by itself, `read` the code of the archive with a slash and its path, such as f-1a2b3c4d/notes/a.txt. That also shows a picture, and reads what isn't read yet." : ""}`,
+      `An archive with ${all.length === 1 ? "one file" : `${all.length} files`}.${all.some((o) => o.comes) ? " Their text comes after this list, each under its path." : ""}${all.length ? " To get one by itself, `read` the code of the archive with a slash and its path, such as f-1a2b3c4d/notes/a.txt. That also shows a picture, and reads what isn't read yet." : ""}${all.some((o) => !o.comes && !o.problem && o.entry.size && !o.type.startsWith("image/")) ? " Not all of it was read by itself, since it unpacks to so much. What says \"not read yet\" is only in this list until you get it that way." : ""}`,
       ...all.map(line), ...(macs ? [`(Without ${macs === 1 ? "one file" : `${macs} files`} that a Mac adds by itself.)`] : []),
     ].join("\n")
     yield { path: called, text: async () => (wrong ? `[It couldn't be read: ${wrong}.]` : list()) }

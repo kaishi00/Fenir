@@ -255,12 +255,12 @@ test("the owner sets how much room each person has for files", async ({ page, op
   // And how large one sound or video can be.
   await page.goto(new URL("/settings/people", page.url()).href)
   await expect(page.getByText("As large as there is space for", { exact: true })).toBeVisible()
-  const now = { people: [], largest: { file: 100 * 2 ** 20, media: 500 * 2 ** 20 as number | null }, memory: 4 * 2 ** 30 as number | null }, asked: unknown[] = []
+  const now = { people: [], largest: { file: 100 * 2 ** 20, media: 500 * 2 ** 20 as number | null }, memory: 4 * 2 ** 30 as number | null, whole: false }, asked: unknown[] = []
   await page.route("**/v1/space", (r) => {
     if (r.request().method() !== "PUT") return r.fallback()
     const b = r.request().postDataJSON()
     asked.push(b)
-    return r.fulfill({ json: Object.assign(now, { people: [{ person: "person-1", name: "Ana", used: 2000, limit: null }], largest: { ...now.largest, ...b.largest }, ...("memory" in b ? { memory: b.memory } : {}) }) })
+    return r.fulfill({ json: Object.assign(now, { people: [{ person: "person-1", name: "Ana", used: 2000, limit: null }], largest: { ...now.largest, ...b.largest }, ...("memory" in b ? { memory: b.memory } : {}), ...("whole" in b ? { whole: b.whole } : {}) }) })
   })
   await button(page, "Change how large one sound or video can be").click()
   await page.getByLabel("MB for one sound or video").fill("50")
@@ -280,7 +280,12 @@ test("the owner sets how much room each person has for files", async ({ page, op
   await expect(problem(page).filter({ hasText: "It can’t be less than 256 MB." })).toBeVisible()
   await button(page, "No limit").click()
   await expect(page.getByText("As much as it needs")).toBeVisible()
-  expect(asked).toEqual([{ largest: { media: 2000 * 2 ** 20 } }, { largest: { media: null } }, { memory: null }])
+  // And whether archives are read to the end, whatever they unpack to.
+  const all = page.getByRole("switch", { name: "Read every archive to the end" })
+  await expect(all).not.toBeChecked()
+  await all.click()
+  await expect(all).toBeChecked()
+  expect(asked).toEqual([{ largest: { media: 2000 * 2 ** 20 } }, { largest: { media: null } }, { memory: null }, { whole: true }])
 })
 
 const photo = (name = "bean.png", wide = 2400, high = 1200) => ({ name, mimeType: "", buffer: painted(wide, high) })

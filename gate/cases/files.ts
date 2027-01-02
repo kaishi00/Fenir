@@ -112,6 +112,7 @@ export const cases: Cases = {
     for (const p of [ben, gia]) assert.equal((await h.call(p.key, "PUT", "/v1/space", { largest: { file: null } })).status, 409)
     for (const p of [ben, gia]) assert.equal((await h.call(p.key, "PUT", "/v1/space", { largest: { media: null } })).status, 409)
     for (const p of [ben, gia]) assert.equal((await h.call(p.key, "PUT", "/v1/space", { memory: null })).status, 409)
+    for (const p of [ben, gia]) assert.equal((await h.call(p.key, "PUT", "/v1/space", { whole: true })).status, 409)
     for (const key of [undefined, ana.secret]) assert.equal((await h.call(key, "PUT", "/v1/space", body)).status, 401)
     assert.ok((await h.ok(ana.key, "GET", "/v1/space")).people.every((p: any) => p.limit === null))
   },

@@ -146,6 +146,8 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
   }
   /** How many bytes of memory reading one file may take. Null: as many as it needs. */
   const memory = (): number | null => { const n = server.setting("memory-for-reading", () => "usual"); return n === "none" ? null : n === "usual" ? firstMemory() : Number(n) }
+  /** Whether archives are read to the end, whatever they unpack to. */
+  const whole = (): boolean => server.setting("whole-archives", () => "false") === "true"
   const room = (): number => free() - leastFree
   const roomFor = (bytes: number): void => { if (room() < bytes) throw new NoSpace(noSpace) }
 
@@ -273,8 +275,8 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
     db.prepare("UPDATE files SET state = 'ready', problem = ? WHERE id = ?").run(noCopy, id)
     changed(a, id)
   }
-  /** How many bytes of an archive are read by themselves, unpacked: no more than one file may have. Real files rarely get smaller than a hundredth, and what does is most likely made to have no end. Any other file in it can be asked for. */
-  const mostIn = (size: number): number => Math.min(largest().file ?? Infinity, Math.max(25 * 2 ** 20, 100 * size))
+  /** How many bytes of an archive are read by themselves, unpacked: no more than one file may have. Real files rarely get smaller than a hundredth, and what does is most likely made to have no end, unless the owner says to read on. Any other file in it can be asked for. */
+  const mostIn = (size: number): number => Math.min(largest().file ?? Infinity, whole() ? Infinity : Math.max(25 * 2 ** 20, 100 * size))
   /** Puts the text of a file where `linesOf` finds it. `left`: what of it couldn't be read, and why. Its bot hears that, and can still do other things with the file. `none`: there is nothing to read in it. `again`: as in read.ts. */
   async function textOf(a: Access, f: Pick<Row, "disk" | "name">, looks: string, stopped: AbortSignal, { again, why = unreadable(looks) }: { again?: Place; why?: string | undefined } = {}): Promise<{ type: string; left?: string; none?: true }> {
     const to = textAt(a, f.disk), from = at(a, f.disk), has = memory()
@@ -905,7 +907,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
     /** How much everyone's files take, for the owner. Anyone else sees their own. */
     space(a: Access): Spaces {
       const all = roleAtHome(server, a) === "owner" ? everyone() : [a]
-      return { largest: largest(), memory: memory(), people: all.map((b) => ({ person: b.person, name: server.db.prepare("SELECT name FROM people WHERE id = ?").get(b.person)!.name as string, used: usedBy(server.space(b)), limit: limitOf(b.person) })) }
+      return { largest: largest(), memory: memory(), whole: whole(), people: all.map((b) => ({ person: b.person, name: server.db.prepare("SELECT name FROM people WHERE id = ?").get(b.person)!.name as string, used: usedBy(server.space(b)), limit: limitOf(b.person) })) }
     },
     /** Null: none. It holds for files that are added from now on. */
     limit(a: Access, person: string, bytes: number | null): void {
@@ -931,6 +933,12 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
       if (roleAtHome(server, a) !== "owner") throw new Refused("Only the owner can set how much memory reading a file may take.")
       if (bytes !== null && bytes < leastMemory) throw new Refused("With less than 256 MB, hardly any file could be read.")
       server.changeSetting("memory-for-reading", bytes === null ? "none" : String(bytes))
+      for (const p of everyone()) tell(p.person)
+    },
+    /** The same for whether archives are read to the end. */
+    setWhole(a: Access, on: boolean): void {
+      if (roleAtHome(server, a) !== "owner") throw new Refused("Only the owner can set how much of an archive is read.")
+      server.changeSetting("whole-archives", String(on))
       for (const p of everyone()) tell(p.person)
     },
     close(): void { stop.abort(new Error("The server stopped")); clearInterval(sweeping) },

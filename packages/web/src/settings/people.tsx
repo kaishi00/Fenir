@@ -17,6 +17,7 @@ import { put, refresh, useList, type Invite } from "./lists.ts"
 import { number, say } from "../words.ts"
 import { PortionPart, SkillLimitsPart } from "./portion.tsx"
 import { Scan } from "./scan.tsx"
+import { Turn } from "./share.tsx"
 import { Choice, Said } from "./settings.tsx"
 
 const roles: Record<string, string> = { owner: "Looks after this Fenir", member: "Member", guest: "Guest" }
@@ -101,7 +102,7 @@ function Room() {
   useLayoutEffect(() => { if (!open && was.current) list.current?.querySelector<HTMLElement>(`[data-glide="${was.current}"] button`)?.focus(); was.current = open }, [open])
   useGlide(list)
   if (!all?.length) return null
-  const { largest: { file, media }, memory } = now!
+  const { largest: { file, media }, memory, whole } = now!
   return <section className="part"><h2>Room for files</h2>
     <p className="muted">How much of this computer each person’s files take. You don’t see which files they are.</p>
     <ul className="lines limits" ref={list}>{all.map((p) => <li key={p.person} data-glide={p.person}><span className="person" data-letter={[...p.name][0]} /><div><b>{p.name}</b><p className="small muted">{p.used ? sizeOf(p.used) : "No files"}{p.limit === null ? "" : p.used ? ` of at most ${sizeOf(p.limit)}` : `, at most ${sizeOf(p.limit)}`}</p></div>
@@ -120,6 +121,7 @@ function Room() {
         {open !== "memory" && <button type="button" className="text-button" aria-label={say("Change how much memory reading a file may take")} onClick={() => { setOpen("memory"); setSaid("") }}>{say("Change", "how much memory reading a file may take")}</button>}
         {open === "memory" && <LimitFor label={say("MB of memory for reading a file")} unit="MB" now={memory} least={256 * 2 ** 20} onDone={done("memory")} save={async (bytes) => (await setSpace({ memory: bytes })).memory}
           note={say("A file that needs more is read in parts where that works. Otherwise it stays, and says what is missing.")} says={(l) => (l === null ? say("Reading a file may take as much memory as it needs now.") : say("Reading a file may take up to {n} MB of memory now.", { n: mb(l) }))} />}</li></ul>
+    <Turn name={say("Read every archive to the end")} on={whole} onTurn={async (on) => { await setSpace({ whole: on }) }}>{say("Without this, Fenir stops reading by itself where a zip or another archive unpacks to more than 100 times its size, since some are made to fill a disk. Bots still see what else is in it and can open each file. It holds for files that are added from now on.")}</Turn>
     <Said>{said}</Said>
   </section>
 }

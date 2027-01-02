@@ -144,6 +144,17 @@ describe("adding", { tags: ["file.add"] }, () => {
     for (const x of [/long\.txt \([^)]+\): not read yet/, /Milk/, /Eggs/]) assert.match(notes, x)
     assert.ok(notes.length < 5000)
   })
+  test("the owner can have every archive read to the end", { tags: ["file.archive"] }, async (t) => {
+    const h = await home(t), ben = h.a.person("Ben"), bytes = zipped([{ path: "long.txt", data: Buffer.alloc(40e6, "ab ") }]), set = (d: Device, whole: unknown) => h.a.call(d, "PUT", "/v1/space", { whole }), list = (id: string) => fs.readFileSync(path.join(h.a.dir, "spaces", h.ana.space, "files", `${h.a.db(h.ana).prepare("SELECT disk FROM files WHERE id = ?").get(id)!.disk}.text`), "utf8").slice(0, 2000)
+    assert.match((await set(ben, true)).body.error, /Only the owner/)
+    assert.equal((await set(h.ana, "yes")).status, 400)
+    assert.equal(parseSpaces(await h.a.ok(ben, "GET", "/v1/space")).whole, false)
+    assert.match(list(await h.add("one.zip", bytes)), /Not all of it was read by itself[^]*not read yet/)
+    assert.equal(parseSpaces((await set(h.ana, true)).body).whole, true)
+    const whole = list(await h.add("two.zip", bytes))
+    assert.doesNotMatch(whole, /not read yet|Not all of it/)
+    assert.match(whole, /ab ab ab/)
+  })
   test("any kind is kept and sent, and the bot hears what it is and why it can't read it", { tags: ["file.any"] }, async (t) => {
     const h = await home(t)
     for (const bytes of [Buffer.from("\x7fELF\0\0"), Buffer.from("MZ\0\0\0")]) {

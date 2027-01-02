@@ -73,7 +73,7 @@ export function Share({ of: a, onDone }: { of: Account; onDone: (a: Account) => 
   </div>
 }
 /** `onAsk`: what it is turned to while the server hasn't answered, and then what came of it. */
-function Turn({ name, on: is, onAsk, onTurn, children }: { name: string; on: boolean; onAsk?: (on: boolean) => void; onTurn: (on: boolean) => Promise<void>; children: ReactNode }) {
+export function Turn({ name, on: is, onAsk, onTurn, children }: { name: string; on: boolean; onAsk?: (on: boolean) => void; onTurn: (on: boolean) => Promise<void>; children: ReactNode }) {
   const [asked, setAsked] = useState<boolean>(), [problem, setProblem] = useState(""), on = asked ?? is, id = useId()
   useEffect(() => onAsk?.(on), [on])
   async function turn() {
