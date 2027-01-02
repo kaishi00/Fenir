@@ -269,7 +269,7 @@ export function reminderTool(chats: Chats, schedules: Schedules, reaches: (perso
   const forLook = tool.as!
   tool.as = (a, chat) => {
     const { bot } = chats.get(a, chat), can = schedules.canCheck(a, bot), more = others(a, bot)
-    return { ...forLook(a, chat, false), ...(can || more.length ? { input: { ...input, properties: { ...input.properties, task: { ...task, properties: { ...task.properties, ...(can ? { check: checks, repository: words("Only to change code, as for start_task"), also: { type: "array", items: { type: "string" }, description: "If asked: other repositories that what follows from act may change" } } : {}), ...(more.length ? { by: words("If asked: another bot") } : {}) } } } } } : {}) }
+    return { ...forLook(a, chat, false), ...(can || more.length ? { input: { ...input, properties: { ...input.properties, task: { ...task, properties: { ...task.properties, ...(can ? { check: checks, repository: words("Only to change code, as for start_task"), also: { type: "array", items: { type: "string" }, description: "If asked: others that act may change" } } : {}), ...(more.length ? { by: words("If asked: another bot") } : {}) } } } } } : {}) }
   }
   return tool
 }
