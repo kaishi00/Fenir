@@ -175,7 +175,7 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
       if (row.state === "settled") {
         // It is over, and nobody waits any more for what it changed on a computer that may be away.
         // Who brings it ends that, once it is known what came already.
-        if (s.prepare("UPDATE trips SET stop = 1 WHERE command = ? AND state = 'back'").run(id).changes) changed(a.space, [id])
+        if (s.prepare("UPDATE trips SET stop = 1 WHERE command = ? AND state IN ('there', 'back')").run(id).changes) changed(a.space, [id])
         return
       }
       if (row.state === "queued") { transaction(s, () => { settle(s, id, { kind: "stopped", by: "person" }); s.prepare("UPDATE trips SET state = 'done' WHERE command = ?").run(id) }); return changed(a.space, [id]) }

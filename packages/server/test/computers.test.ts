@@ -258,6 +258,23 @@ describe("a task's command on a second computer", { skip }, () => {
     assert.equal(fs.readFileSync(path.join(h.work(task), "out.txt"), "utf8"), "built\n")
   })
 
+  test("a stop in the moment in which the command ended counts, and one after a break says that nobody knows which files came", { tags: ["computers.files", "computers.away"], timeout: 60_000 }, async (t) => {
+    const h = await home(t), c = await other(t, h), trip = () => h.a.db(h.ana).prepare("SELECT state, stop, behind, note FROM trips ORDER BY rowid DESC LIMIT 1").get()!
+    await h.add()
+    await connected(h, c.runner)
+    h.late.times = 1000
+    const task = await h.task(run("echo built > out.txt", "Studio")), stop = async () => h.a.ok(h.ana, "POST", `/v1/chats/${task}/commands/${(await h.cards("command", task)).at(-1)!.id}/stop`, {})
+    await until("the wait", () => h.late.times < 1000)
+    // As if the server had been stopped while files were put in place, before it knew that the command ended.
+    h.a.db(h.ana).prepare("UPDATE trips SET state = 'there', taking = 1").run()
+    await stop()
+    assert.equal(trip().stop, 1)
+    await h.restart()
+    await until("its end", () => trip().state === "done")
+    assert.equal(trip().behind, 1)
+    assert.match(String(trip().note), /nobody knows which of them are there/)
+  })
+
   test("doesn't write over what was changed in the same places here meanwhile", { tags: ["computers.files"], timeout: 60_000 }, async (t) => {
     const h = await home(t, { level: "contained" }), c = await other(t, h), go = path.join(c.at, "jobs")
     await h.add()

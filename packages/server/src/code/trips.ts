@@ -12,8 +12,8 @@ import { whatFailed } from "../log.ts"
 import type { Access, Db, Server } from "../storage.ts"
 import type { Work } from "./work.ts"
 
-/** `start`: the state that goes there. `stop` and `behind`: see the step that makes the table. */
-export type Trip = { command: string; chat: string; runner: string; start: string; state: "going" | "there" | "back" | "done"; note: string; stop: number; behind: number }
+/** `start`: the state that goes there. `stop`, `behind` and `taking`: see the step that makes the table. */
+export type Trip = { command: string; chat: string; runner: string; start: string; state: "going" | "there" | "back" | "done"; note: string; stop: number; behind: number; taking: number }
 /** What keeps its files from going over can pass, so it is tried again, later each time. It ends once they are there, or the person stops it. */
 const lookMs = 1000, longestMs = 60_000, later = (tries: number) => Math.min(longestMs, lookMs * 2 ** Math.min(tries, 10))
 const changing = "Its files wait, because another command keeps changing the same ones.", failing = "Its files didn't get through so far. Fenir goes on trying.", brought = "Changed there, and now in your copy too:"
@@ -98,9 +98,12 @@ export function openTrips(server: Server, chats: Chats, commands: Pick<Commands,
       await runnerAsks.ask(a, t.runner, "code", { do: "pack", repository: { id: r.id, base: r.base, files: [], address: "https://localhost/" }, chat: t.chat, commit: now, known: known(await ask({ do: "known" }, { signal })) }, { signal, part: async (x) => { await ask({ do: "part", trip: t.command, ...object(x, "part") }, { signal }) } })
     } catch (e) { if (off.signal.aborted && !closing.signal.aborted) return { words: "" }; throw e } finally { clearInterval(looks) }
     let words = ""
+    const taking = (now: 0 | 1) => { db.prepare("UPDATE trips SET taking = ? WHERE command = ?").run(now, t.command) }
     for (let tries = 0; goesOn(db, by); tries++) {
       // This isn't cut short: files are put in place, and what came is told.
+      taking(1)
       const x = object(await ask({ do: "take", trip: t.command, start: t.start, commit: now }, { signal: closing.signal }), "answer")
+      taking(0)
       words = came(x) || words
       if (x.late === true) { if (await again(a, db, by, tries, changing)) continue; break }
       const apart = some(x.apart, "apart"), rest = Number(x.restApart)
@@ -127,7 +130,7 @@ export function openTrips(server: Server, chats: Chats, commands: Pick<Commands,
       closing.signal.throwIfAborted()
       const t = find(db, id)
       if (!t || t.state === "done") return
-      if (t.stop && t.state === "back") { end(t, `This was stopped while what it changed in files was on its way back. ${onlyThere}`, true); return }
+      if (t.stop && t.state === "back") { end(t, `This was stopped while what it changed in files was on its way back. ${t.taking ? "The connection broke while its files were put into your copy, so nobody knows which of them are there. Look at them. " : ""}${onlyThere}`, true); return }
       if (t.state === "there") {
         const v = await commands.wait(a, id, (v) => v.state === "settled", 3600_000, [closing.signal])
         closing.signal.throwIfAborted()

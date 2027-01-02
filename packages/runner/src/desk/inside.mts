@@ -3,6 +3,7 @@
 // so nothing here has to keep anyone out. It uses nothing but Node and Git, since only
 // this one file of Fenir's is open in there.
 import { execFile, spawn } from "node:child_process"
+import { randomUUID } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
 import { createInterface } from "node:readline"
@@ -196,7 +197,7 @@ const does: Record<string, (x: Asked) => unknown> = {
   /** What was changed on another computer, if those files are still as they `was`. Others may change meanwhile, as under a command that runs. Only files change, nothing is committed. */
   async take(x) {
     if (x.file) await fetched(x.file)
-    const own = `take-${process.pid}`, just = () => new No("It was changed just now.")
+    const own = `take-${randomUUID()}`, just = () => new No("It was changed just now.")
     const all = (await git(["diff", "--name-status", "--no-renames", "-z", String(x.was), String(x.now)])).split("\0"), files: string[] = [], come = new Set<string>()
     for (let i = 0; i + 1 < all.length; i += 2) { files.push(all[i + 1]!); if (all[i] !== "D") come.add(all[i + 1]!) }
     // What each file is before all of them are looked at, so that one changed after that is noticed when it is taken away.
@@ -216,7 +217,6 @@ const does: Record<string, (x: Asked) => unknown> = {
       else try { fs.linkSync(from, to) } catch (e) { if (/^(EEXIST|ENOENT|ENOTDIR)$/.test((e as NodeJS.ErrnoException).code ?? "")) throw e; fs.copyFileSync(from, to, fs.constants.COPYFILE_EXCL) } // some disks have no links
       fs.rmSync(from, { force: true })
     })
-    fs.rmSync(aside, { recursive: true, force: true })
     fs.mkdirSync(path.join(aside, "new"), { recursive: true })
     try {
       if (come.size) {
@@ -233,7 +233,7 @@ const does: Record<string, (x: Asked) => unknown> = {
         if (there?.same !== before.get(f)) throw just()
         if (there) tried(() => fs.renameSync(at, old))
         /** What was taken away is back, unless something newer is there. If that was changed too, it lies beside it. */
-        const back = () => { if (!is(old)) return; const changed = is(old)!.same !== there?.same; try { put(old, at) } catch (e) { if (changed) put(old, `${at}.${process.pid}-${Date.now()}`) } }
+        const back = () => { if (!is(old)) return; const changed = is(old)!.same !== there?.same; try { put(old, at) } catch { if (changed) try { put(old, `${at}.${own}`) } catch { const kept = `${aside}.kept`; fs.renameSync(old, kept); throw new No(`${f} was changed there just now and its folder went, so that version is kept as ${path.relative(work, kept)}.`) } } }
         try {
           if (is(old)?.same !== there?.same) throw just()
           if (comes) put(path.join(aside, "new", f), at)
