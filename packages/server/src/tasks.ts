@@ -327,7 +327,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
       // It may use more now, or a provider said later that it had used less.
       for (const { chat } of db.prepare("SELECT chat FROM tasks WHERE state = 'waiting' AND why = 'limit'").all()) { const t = rowOf(db, chat as string)!; if (readersIn(db).has(t.chat)) continue; else if (!isFull(db, t)) put(db, t.chat, "queued"); else if (!ownFull(db, t)) hold(db, t) }
       for (const { chat } of db.prepare("SELECT chat FROM tasks WHERE state = 'queued' AND chat IN (SELECT chat FROM wakes)").all()) { put(db, chat as string, "running"); begin.push(chat as string) } // a set time doesn't wait for a place
-      begin.push(...letAnswer(db, places(), (chat) => chats.modelOf(a, chat) !== null)) // somebody waits for those
+      begin.push(...letAnswer(db, places(), (chat) => chats.modelOf(a, chat) !== null && wakes?.mayNot(db, chat) === undefined)) // somebody waits for those
       for (const chat of goOnNow(db)) if (readersIn(db).has(chat)) continue; else if (!isFull(db, rowOf(db, chat)!)) put(db, chat, "queued"); else hold(db, rowOf(db, chat)!)
       // Each group is counted once, however many of its tasks wait for their turn.
       const full = db.prepare("SELECT DISTINCT together AS id FROM tasks WHERE state = 'queued' AND together IS NOT NULL").all().map((g) => groupRow(db, g.id as string)!).filter((g) => g.most && isUsedUp(usedInGroup(db, g), g.most)).map((g) => g.id)

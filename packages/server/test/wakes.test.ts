@@ -306,6 +306,38 @@ describe("off", () => {
     await until("its answer", () => Number(db.prepare("SELECT count(*) AS n FROM messages WHERE chat = ? AND sender = 'model'").get(task)!.n) > 0, 5000)
   })
 
+  for (const [plan, answers] of [[false, 0], [true, 1]] as const) test(`${plan ? "with" : "without"} that yes a task of a look that is done ${plan ? "answers" : "doesn't answer"} another one with a plan`, async (t) => {
+    let h!: Awaited<ReturnType<typeof setup>>
+    h = await setup(t, { looks: (r, n) => (n === 1 ? { name: "start_help", input: { code: dueIn(r)[0], title: "Compare", goal: "say They work" } } : finish(r, "I compare them.")) })
+    await h.promise(h.home, "say Look tomorrow", { what: "The drivers", at: "2027-01-05" })
+    const db = h.a.db(h.ana), other = randomUUID(), came = (task: string) => Number(db.prepare("SELECT count(*) AS n FROM messages WHERE chat = ? AND sender = 'model'").get(task)!.n)
+    h.clock.now = at("2027-01-05T09:00")
+    await h.ended()
+    const task = db.prepare("SELECT task FROM helps").get()!.task as string
+    await until("its end", () => db.prepare("SELECT state FROM tasks WHERE chat = ?").get(task)!.state === "done")
+    db.prepare("UPDATE chats SET account = 'chatgpt' WHERE id = ?").run(task)
+    if (plan) await h.a.ok(h.ana, "PUT", `/v1/bots/${h.bot}/follows`, { plan: true })
+    const before = came(task)
+    db.prepare("INSERT INTO together (id, chat, next, told) VALUES (?, ?, '', 0)").run(task, h.home) // as if both helped with one thing
+    db.exec(`CREATE TRIGGER with_it AFTER INSERT ON tasks BEGIN UPDATE tasks SET together = '${task}' WHERE chat IN (new.chat, '${task}'); END`)
+    h.a.ai.plans.set("Asks", [{ name: "others", input: { to: [`t-${task.slice(0, 8)}`], ask: true, say: "Which one is faster?" } }, "say Asked"])
+    await h.a.ok(h.ana, "POST", "/v1/tasks", { id: other, from: h.home, goal: "follow Asks", title: "Asks" })
+    await until("the other to end", () => db.prepare("SELECT state FROM tasks WHERE chat = ?").get(other)!.state === "done")
+    assert.equal(came(task) - before, answers)
+    assert.equal(db.prepare("SELECT 1 FROM messages WHERE chat = ? AND text LIKE '%It can''t go on now, so it doesn''t answer.%'").get(other) !== undefined, !plan)
+  })
+
+  test("without that yes a task of a look that goes back to its bot's model doesn't use a plan with it either", async (t) => {
+    let h!: Awaited<ReturnType<typeof setup>>
+    h = await setup(t, { looks: (r, n) => (n === 1 ? { name: "start_help", input: { code: dueIn(r)[0], title: "Compare", goal: "say They work" } } : finish(r, "I compare them.")) })
+    await h.promise(h.home, "say Look tomorrow", { what: "The drivers", at: "2027-01-05" })
+    const db = h.a.db(h.ana)
+    db.exec("CREATE TRIGGER on_a_plan AFTER INSERT ON helps BEGIN UPDATE chats SET account = NULL, model = NULL WHERE id = new.task; UPDATE bots SET account = 'chatgpt' WHERE id = new.bot; END")
+    h.clock.now = at("2027-01-05T09:00")
+    await until("it to wait", () => db.prepare("SELECT 1 FROM tasks t JOIN helps h ON h.task = t.chat WHERE t.why = 'model'").get() !== undefined, 5000)
+    assert.equal(db.prepare("SELECT count(*) AS n FROM messages WHERE chat = (SELECT task FROM helps) AND sender = 'model'").get()!.n, 0)
+  })
+
   test("with the yes again it goes on by itself", async (t) => {
     let h!: Awaited<ReturnType<typeof setup>>
     h = await setup(t, { looks: (r, n) => (n === 1 ? { name: "start_help", input: { code: dueIn(r)[0], title: "Compare", goal: "say They work" } } : finish(r, "I compare them.")) })
@@ -725,6 +757,19 @@ describe("a bot that helps", () => {
   })
   test("starts none again that the person stopped", async (t) => {
     assert.deepEqual(await circles(t, Array(3).fill("hang"), true), [0, 3, 3])
+  })
+
+  for (const wrote of [false, true]) test(`the person doesn't want to hear of it any more: the task ${wrote ? "that they wrote to goes on" : "ends and nothing of it is told"}`, async (t) => {
+    const h = await setup(t, { slowMs: 400, looks: (r, n) => (n === 1 ? start(r, { goal: "slow Both drivers work and here is how long that takes to say" }) : finish(r, "I started comparing.")) }), id = await h.promise(h.home, "say Look at the drivers tomorrow", { what: "The drivers", at: "2027-01-05" }), db = h.a.db(h.ana)
+    h.clock.now = at("2027-01-05T09:00")
+    await h.ended()
+    const task = db.prepare("SELECT task FROM helps").get()!.task as string
+    if (wrote) await h.a.send(h.ana, task, "say I want to know it")
+    await h.a.ok(h.ana, "POST", `/v1/follows/${id}/answer`, { what: "dismiss" })
+    await until("the task to end", async () => (await h.a.ok(h.ana, "GET", "/v1/tasks?open=true")).tasks.length === 0)
+    await h.quiet()
+    assert.equal(db.prepare("SELECT state FROM tasks WHERE chat = ?").get(task)!.state, wrote ? "done" : "stopped")
+    assert.equal((await h.a.messages(h.ana, h.home)).some((m) => m.from === "fenir" && m.card?.kind === "task"), wrote)
   })
 
   test("what it was for is forgotten: the task ends and nothing of it is told", async (t) => {

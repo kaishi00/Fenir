@@ -123,8 +123,8 @@ export function openWakes(server: Server, chats: Chats, tasks: Tasks, models: Pi
         tasks.stop(a, w.chat, "bot") // which ends its answer
         transaction(db, () => { if (wakeOf(db, w.chat)?.state === "open") drop(db, w) })
       }
-      for (const { task, bot, wake, there } of db.prepare(`SELECT h.task, h.bot, h.wake, EXISTS (SELECT 1 FROM follows WHERE id = h.follow) AS there FROM helps h JOIN tasks t ON t.chat = h.task WHERE ${opened}`).all() as { task: string; bot: string; wake: string; there: number }[])
-        if (!there || wakeOf(db, wake)?.state === "dropped" || (!followsUp(db, bot) && !said(db, task))) { tasks.stop(a, task, "bot"); some = true }
+      for (const { task, bot, wake, there, unwanted } of db.prepare(`SELECT h.task, h.bot, h.wake, EXISTS (SELECT 1 FROM follows WHERE id = h.follow) AS there, EXISTS (SELECT 1 FROM follows WHERE id = h.follow AND state = 'dismissed') AS unwanted FROM helps h JOIN tasks t ON t.chat = h.task WHERE ${opened}`).all() as { task: string; bot: string; wake: string; there: number; unwanted: number }[])
+        if (!there || wakeOf(db, wake)?.state === "dropped" || ((unwanted || !followsUp(db, bot)) && !said(db, task))) { tasks.stop(a, task, "bot"); some = true }
       for (const { chat } of db.prepare("SELECT chat FROM wakes WHERE state = 'dropped'").all() as { chat: string }[]) {
         db.prepare("DELETE FROM helps WHERE wake = ?").run(chat)
         chats.remove(a, chat)
@@ -172,13 +172,16 @@ export function openWakes(server: Server, chats: Chats, tasks: Tasks, models: Pi
     asks(db, chat, message) { const w = wakeOf(db, chat); if (w?.state === "open") asksThere(db, w, message, now()) },
     mayNot(db, chat) {
       // What the person wrote to has their word for it.
-      const { account, parent, bot } = db.prepare("SELECT account, parent, bot FROM chats WHERE id = ?").get(chat) as { account: string | null; parent: string; bot: string }
+      const { account, parent, bot } = db.prepare("SELECT iif(c.model IS NULL, b.account, c.account) AS account, c.parent, c.bot FROM chats c JOIN bots b ON b.id = c.bot WHERE c.id = ?").get(chat) as { account: string | null; parent: string; bot: string }
       if (mayUse(db, bot, account) || said(db, chat)) return undefined
       const began = db.prepare("SELECT task FROM helps WHERE task IN (?, ?)").get(chat, parent)?.task as string | undefined // itself, or the one that it helps
       if (began === undefined || said(db, began)) return undefined
       return "Its bot may not use your plan by itself any more. Write to it here if it is to go on with that, or choose another model first."
     },
-    lost: (db, task) => db.prepare("SELECT 1 FROM helps WHERE task = ? AND follow NOT IN (SELECT id FROM follows)").get(task) !== undefined,
+    lost: (db, task) => {
+      const h = db.prepare("SELECT f.state FROM helps h LEFT JOIN follows f ON f.id = h.follow WHERE h.task = ?").get(task)
+      return h !== undefined && (h.state === null || (h.state === "dismissed" && !said(db, task)))
+    },
   }
   tasks.wakes(own)
 
