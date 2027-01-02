@@ -163,12 +163,21 @@ function ClaudeForm({ back, onDone }: Form<undefined>) {
 }
 /** xAI's page shows a code and asks whether it is the same here. Once the person agreed there, on any device, Fenir hears of it by itself. */
 function GrokForm({ back, onDone }: Form<undefined>) {
-  const [now, setNow] = useState<{ id: string; url: string; code: string }>(), [ended, setEnded] = useState(""), link = useRef<HTMLAnchorElement>(null), form = useRef<HTMLFormElement>(null)
+  const [now, setNow] = useState<{ id: string; url: string; code: string }>(), [ended, setEnded] = useState(""), link = useRef<HTMLAnchorElement>(null), form = useRef<HTMLFormElement>(null), [later, setLater] = useState(""), here = useRef(new AbortController())
+  useEffect(() => { const c = here.current = new AbortController(); return () => c.abort() }, [])
   const start = useSend(async () => {
-    const s = object(await ask("POST", "/v1/grok/sign-in"), "answer"), to = new URL(text(s.url, "url"))
+    let s = object(await ask("POST", "/v1/grok/sign-in"), "answer")
+    // xAI doesn't answer right now. Nothing has begun, so this asks again until the person leaves.
+    for (let wait = 2000; typeof s.later === "string"; wait = Math.min(wait * 2, 30_000)) {
+      setLater(say("{problem} Fenir keeps trying.", { problem: s.later }))
+      await new Promise((r) => setTimeout(r, wait))
+      here.current.signal.throwIfAborted()
+      s = object(await ask("POST", "/v1/grok/sign-in"), "answer")
+    }
+    const to = new URL(text(s.url, "url"))
     if (to.protocol !== "https:") throw new Error(say("That isn’t xAI’s page."))
     return { id: text(s.id, "id"), url: to.href, code: text(s.code, "code") }
-  }, (s) => { setEnded(""); setNow(s) })
+  }, (s) => { setEnded(""); setLater(""); setNow(s) })
   useEffect(() => {
     if (!now) return
     link.current?.focus()
@@ -188,8 +197,9 @@ function GrokForm({ back, onDone }: Form<undefined>) {
   useEffect(() => { if (ended) form.current?.querySelector<HTMLElement>(".submit button")?.focus() }, [ended])
   if (!now) return <form ref={form} onSubmit={start.send}>
     <p className="muted">{say("xAI’s own page opens for this. Fenir never sees your password.")}</p>
-    <p className="problem" role="alert">{start.problem || ended}</p>
-    <Submit busy={start.busy ? say("Asking xAI") : undefined} beside={start.busy ? null : back}>{say("Sign in at xAI")}</Submit>
+    <p className="problem" role="alert">{start.problem || (start.busy ? "" : ended)}</p>
+    <p className="muted" role="status">{start.busy && later}</p>
+    <Submit busy={start.busy ? say("Asking xAI") : undefined} beside={start.busy && !later ? null : back}>{say("Sign in at xAI")}</Submit>
   </form>
   return <form onSubmit={(e) => e.preventDefault()}>
     <p>{rich("Open xAI’s page and sign in there. It should show this code: <b>{code}</b>", { code: now.code, b: (x: React.ReactNode) => <b>{x}</b> })}</p>

@@ -28,22 +28,26 @@ const over = (x: unknown): number | undefined => (typeof x === "number" && Numbe
 /** What the provider says can hold secrets, so only what is known to be safe goes on. `withinMs`: how long one request may stand still. */
 export async function signInWithCode(d: Device, signal: AbortSignal, open: (url: string, code: string) => void, withinMs = 10_000): Promise<Tokens> {
   const strange = `${d.name} gave an unexpected answer`
-  // Nothing has happened when this fails, so it is safe to ask again. Someone is looking at the page meanwhile, so they hear of it after a few tries and can go on trying themselves.
-  let given = await post(d.codeAt, { client_id: d.client, scope: d.scope }, signal, withinMs)
-  for (const ms of [1000, 3000]) if (!given) { await pause(ms, signal); given = await post(d.codeAt, { client_id: d.client, scope: d.scope }, signal, withinMs) }
-  if (!given) throw new EngineError("sign-in-failed", `${d.name} doesn't answer right now. Try again in a moment.`)
+  const given = await post(d.codeAt, { client_id: d.client, scope: d.scope }, signal, withinMs)
+  // Nothing has happened then, so it is safe to start again, which the app does for as long as the person waits there.
+  if (!given) throw new EngineError("sign-in-failed", `${d.name} doesn't answer right now.`, undefined, { passes: true })
   if (given.status !== 200) throw ended(`${d.name} answered with an error (${given.status})`)
   const device = some(given.body.device_code), code = some(given.body.user_code), url = some(given.body.verification_uri_complete) ?? some(given.body.verification_uri), lasts = over(given.body.expires_in)
   if (!device || !code || !lasts || URL.parse(url ?? "")?.protocol !== "https:") throw ended(strange)
   const end = Date.now() + lasts * 1000
-  let every = Math.max(1, over(given.body.interval) ?? 5) * 1000
+  let lost = false, every = Math.max(1, over(given.body.interval) ?? 5) * 1000
   open(url!, code)
   for (;;) {
     await pause(Math.min(every, Math.max(0, end - Date.now())), signal)
     const left = end - Date.now()
     if (left <= 0) throw new EngineError("sign-in-failed", "The sign-in took too long. Start again.")
     const r = await post(d.tokenAt, { grant_type: "urn:ietf:params:oauth:grant-type:device_code", client_id: d.client, device_code: device }, signal, Math.min(withinMs, left))
-    if (!r) continue // the code is still good
+    if (!r) {
+      // RFC 8628, 3.5: asking again is right after a connection that broke, only less often. The code is still good, unless the answer that got lost was the sign-in.
+      lost = true
+      every = Math.min(every * 2, 30_000)
+      continue
+    }
     if (r.status === 200) {
       const access = some(r.body.access_token), refresh = some(r.body.refresh_token)
       if (!access || !refresh) throw ended(strange)
@@ -53,6 +57,7 @@ export async function signInWithCode(d: Device, signal: AbortSignal, open: (url:
     if (no === "slow_down") every = Math.max(every + 5000, (over(r.body.interval) ?? 0) * 1000)
     else if (no === "expired_token") throw new EngineError("sign-in-failed", "The sign-in took too long. Start again.")
     else if (no === "access_denied" || no === "authorization_denied") throw ended(`it was refused on ${d.name}'s page`)
+    else if (no === "invalid_grant" && lost) throw new EngineError("sign-in-failed", `The connection to ${d.name} broke while it answered, so the sign-in may have worked there without Fenir hearing of it. Nothing is saved here. Start again, which is safe.`)
     else if (no !== "authorization_pending") throw ended(`${d.name} answered with an error (${r.status})`)
   }
 }

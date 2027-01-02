@@ -1,5 +1,5 @@
 // Each person's own ChatGPT or Grok plan.
-import type { PlanId } from "@fenir/engine"
+import { EngineError, type PlanId } from "@fenir/engine"
 import { object, planAccounts, text } from "@fenir/protocol"
 import { BadRequest, route, type Context } from "../http.ts"
 import type { Access } from "../storage.ts"
@@ -39,7 +39,13 @@ for (const id of ["chatgpt", "grok"] as const) {
 route("chatgpt-sign-in", "POST", "/v1/chatgpt/sign-in", async (c) => ({ url: (await start(c, "chatgpt")).url }))
 route("chatgpt-finish", "POST", "/v1/chatgpt/sign-in/finish", (c) => c.plans.chatgpt.finishSignIn(own(c), text(object(c.body, "body").address, "address")))
 // xAI's page shows a code, and Fenir hears from xAI once the person agreed there.
-route("grok-sign-in", "POST", "/v1/grok/sign-in", (c) => start(c, "grok"))
+// `later`: xAI doesn't answer right now. Nothing has begun, so the app asks again for as long as the person waits for it.
+route("grok-sign-in", "POST", "/v1/grok/sign-in", async (c) => {
+  try { return await start(c, "grok") } catch (e) {
+    if (e instanceof EngineError && e.passes) return { later: e.message }
+    throw e
+  }
+})
 route("grok-sign-in-now", "GET", "/v1/grok/sign-in", (c) => {
   const a = own(c)
   return { signedIn: c.plans.grok.allowed(a) && c.plans.grok.signedIn(a), now: c.plans.grok.nowSignIn(a) }

@@ -325,12 +325,15 @@ test("the last model that was picked for that work counts, also if one before it
 })
 
 test("a Grok plan is signed in to with a code on xAI's page, and goes on by itself", { tag: "@grok.sign-in" }, async ({ page, open }) => {
-  let now: object = { id: "s1", worked: false, problem: null }, signedIn = false, n = 0
+  let now: object = { id: "s1", worked: false, problem: null }, signedIn = false, n = 0, down = true
   await page.route("**/v1/grok", (r) => r.fulfill({ json: { allowed: true, signedIn, others: true, note: "Each person signs in to their own." } }))
-  await page.route("**/v1/grok/sign-in", (r) => r.fulfill({ json: r.request().method() === "POST" ? { id: `s${++n}`, url: `https://accounts.x.ai/oauth2/device?user_code=CODE-${n}`, code: `CODE-${n}` } : { signedIn, now } }))
+  await page.route("**/v1/grok/sign-in", (r) => r.fulfill({ json: r.request().method() === "POST" ? down ? { later: "Grok doesn't answer right now." } : { id: `s${++n}`, url: `https://accounts.x.ai/oauth2/device?user_code=CODE-${n}`, code: `CODE-${n}` } : { signedIn, now } }))
   await open("sign-in", { signedIn: true, after: "PUT /v1/me/password", path: "/settings/models" })
   await page.getByRole("button", { name: /^Grok plan/ }).click()
   await button(page, "Sign in at xAI").click()
+  await expect(page.getByText("Grok doesn't answer right now. Fenir keeps trying.")).toBeVisible()
+  await expect(button(page, "Pick another")).toBeVisible()
+  down = false
   const link = page.getByRole("link", { name: "Open xAI’s page" })
   await expect(link).toBeFocused()
   await expect(link).toHaveAttribute("href", "https://accounts.x.ai/oauth2/device?user_code=CODE-1")

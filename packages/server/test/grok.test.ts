@@ -103,21 +103,30 @@ test("a sign-in that ends without working says why, and a new one ends the one b
 test("xAI can't be asked for a code", async (t) => {
   const { grok, ana } = setup(t)
   openai(t, { xai: { code: () => json({ error: "slow" }, 503) } })
-  await assert.rejects(grok.startSignIn(ana), { message: "Grok doesn't answer right now. Try again in a moment." })
+  await assert.rejects(grok.startSignIn(ana), { message: "Grok doesn't answer right now.", passes: true })
 })
 
 test("a connection that breaks or stands still doesn't end a sign-in while its code is good, and never holds it up for longer", { tags: ["grok.sign-in"] }, async (t) => {
   const { grok, ana } = setup(t, { withinMs: 200 }), never = () => new Promise<Response>(() => {}) as any
-  let codes = 0, asked = 0, lasts = 1800, broken: (() => any)[] = [never, () => { throw new TypeError("fetch failed") }, () => json({}, 503)]
+  let codes = 0, asked = 0, lasts = 1800, broken: (() => any)[] = [() => json({}, 503)]
   openai(t, { xai: {
-    code: () => (++codes === 1 ? never() : json({ device_code: "d", user_code: "CODE", verification_uri: "https://accounts.x.ai/oauth2/device", expires_in: lasts, interval: 1 })),
+    code: () => (++codes % 2 ? never() : json({ device_code: "d", user_code: "CODE", verification_uri: "https://accounts.x.ai/oauth2/device", expires_in: lasts, interval: 1 })),
     token: (_, n) => broken[asked++]?.() ?? given(n),
   } })
+  await assert.rejects(grok.startSignIn(ana), { passes: true })
   await (await grok.startSignIn(ana)).done
-  assert.deepEqual([codes, asked, grok.signedIn(ana)], [2, 4, true])
+  assert.deepEqual([codes, asked, grok.signedIn(ana)], [2, 2, true])
+
+  // The answer that got lost was the sign-in, and the code works only once.
+  asked = 0
+  broken = [never, () => json({ error: "invalid_grant" }, 400)]
+  await assert.rejects(grok.startSignIn(ana))
+  await assert.rejects((await grok.startSignIn(ana)).done, /may have worked there without Fenir hearing of it/)
+  asked = 0
 
   lasts = 1.3
   broken = Array(20).fill(never)
+  await assert.rejects(grok.startSignIn(ana))
   const s = await grok.startSignIn(ana)
   await assert.rejects(s.done, /took too long/)
   assert.match(grok.nowSignIn(ana)!.problem!, /took too long/)

@@ -73,7 +73,8 @@ export async function grok(l: Live): Promise<string> {
   let revoked = true, said = ""
   for (const device of ["this computer", "your phone"]) {
     if ((await api("GET", "/v1/grok")).signedIn) revoked = (await api("DELETE", "/v1/grok")).revoked && revoked
-    const { id, url, code } = await api("POST", "/v1/grok/sign-in")
+    const { id, url, code, later } = await api("POST", "/v1/grok/sign-in")
+    needs(url, later)
     l.tell(`Open this on ${device}, look whether it shows ${code}, and agree:\n\n${url}`)
     const now = await until(l, 30, "the sign-in", async () => { const { now } = await api("GET", "/v1/grok/sign-in"); return now?.id !== id ? { worked: false, problem: "Another sign-in took its place." } : (now.worked || now.problem) && now })
     needs(now.worked, `The sign-in ended: ${now.problem}`)
