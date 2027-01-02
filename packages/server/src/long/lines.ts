@@ -12,6 +12,8 @@ export type FoundLines = { exact: number; shown: number; next?: number; without:
 
 /** What one search gives at most, in bytes, and of that: the longest line that is shown whole, what is shown of a longer one on each side, and the lines around it on each side. */
 const most = 3000, wholeLine = 1 / 3, ofLine = 1 / 12, aroundLine = 1 / 10
+/** Kept free for what is said above it: how many places there are, and how to go on. */
+const aboveIt = 300
 const linesAround = 2, closestInPiece = 2
 
 /** The last of these that isn't after `at`. */
@@ -40,29 +42,28 @@ export function findLines(db: Db, { lines: long, words, bytes, from }: AskedLine
   const at = !gap ? -1 : gap.from === undefined ? starts.findIndex((start, i) => text.slice(start, endOf(i)) === mark) : gap.from - 1, hole = at >= 0 && at < starts.length && text.slice(starts[at], endOf(at)) === mark ? at : Infinity
   const nr = (line: number) => (line <= hole ? `${line + 1}` : gap!.from === undefined || gap!.to === undefined ? `after what is missing, ${line - hole}` : `${line + 1 + gap!.to - gap!.from}`)
 
-  const room = Math.min(most, bytes)
+  const room = Math.min(most, Math.max(0, bytes - aboveIt))
   type Part = { from: number; to: number; first: number; last: number; has: Set<number> }
   const parts: Part[] = []
-  let used = 0
   /** What is shown of a place. */
   function partOf(at: number, end: number): Part {
     const line = lastUpTo(starts, at), start = starts[line]!, stop = endOf(line), whole = Buffer.byteLength(text.slice(start, Math.min(stop, start + room))) <= room * wholeLine && stop - start < room
     let a = whole ? start : Math.max(start, at - Math.floor(room * ofLine)), b = whole ? stop : Math.min(stop, end + Math.floor(room * ofLine))
     if (a > start && /[\udc00-\udfff]/.test(text[a]!)) a++
     if (b < stop && /[\ud800-\udbff]/.test(text[b - 1]!)) b--
-    if (a === start) for (let i = 1, left = room * aroundLine; i <= linesAround && i <= line && (left -= a - starts[line - i]!) >= 0; i++) a = starts[line - i]!
-    if (b === stop) for (let i = 1, left = room * aroundLine; i <= linesAround && line + i < starts.length && (left -= endOf(line + i) - b) >= 0; i++) b = endOf(line + i)
+    if (a === start) for (let i = 1, left = room * aroundLine; i <= linesAround && i <= line && (left -= Buffer.byteLength(text.slice(starts[line - i], a))) >= 0; i++) a = starts[line - i]!
+    if (b === stop) for (let i = 1, left = room * aroundLine; i <= linesAround && line + i < starts.length && (left -= Buffer.byteLength(text.slice(b, endOf(line + i)))) >= 0; i++) b = endOf(line + i)
     return { from: a, to: b, first: at, last: end - 1, has: new Set([line]) }
   }
-  /** False if there is no room for it. The first one is always there. */
+  /** False if there is no room for it, in what is really shown. The first one is always there. */
   function add(at: number, end: number): boolean {
-    const p = partOf(at, end), last = parts.at(-1), joins = last !== undefined && p.from >= last.from && p.from <= last.to + 1, more = text.slice(joins ? last.to : p.from, Math.max(p.to, joins ? last.to : 0))
-    const takes = more ? Buffer.byteLength(more) + 8 * more.split("\n").length + (joins ? 0 : 50) : 0
-    if (last && used + takes > room) return false
-    used += takes
-    if (joins) Object.assign(last, { to: Math.max(last.to, p.to), last: p.last, has: last.has.union(p.has) })
-    else parts.push(p)
-    return true
+    const p = partOf(at, end), last = parts.at(-1), joins = last !== undefined && p.from >= last.from && p.from <= last.to + 1, whole = joins ? { from: last.from, to: Math.max(last.to, p.to), first: last.first, last: p.last, has: last.has.union(p.has) } : p
+    if (joins) parts.pop()
+    parts.push(whole)
+    if (!last || (joins && whole.to === last.to) || Buffer.byteLength(shown()) <= room) return true
+    parts.pop()
+    if (joins) parts.push(last)
+    return false
   }
   function shown(): string {
     let under = ""

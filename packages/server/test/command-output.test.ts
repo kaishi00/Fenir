@@ -136,6 +136,13 @@ describe("a command's whole output", { tags: ["work.output"] }, () => {
     const unknown = await put("one\nkettle\n[…]\ntwo\nkettle\n", "?bytes=99")
     assert.equal(inside(await h.read({ what: unknown, words: "kettle" })).split("\n").slice(-4).join("\n"), "2: kettle\n3- […]\nafter what is missing, 1- two\nafter what is missing, 2: kettle")
     assert.match(await h.read({ what: unknown, words: "[…]" }), /None of its 1 pieces has these words/)
+    const tail = Array.from({ length: 400 }, (_, i) => `k ${i}`), after = await put(`one\n[…]\n${tail.join("\n")}\n`, "?bytes=99"), seen: string[] = []
+    for (let from: number | undefined = 1; from !== undefined;) {
+      const said = await h.read({ what: after, words: "k", ...(from > 1 ? { from } : {}) }), next = /give the same words and from: (\d+)\./.exec(top(said))
+      for (const x of inside(said).matchAll(/^after what is missing, \d+: (k \d+)$/gm)) seen.push(x[1]!)
+      from = next ? Number(next[1]) : undefined
+    }
+    assert.deepEqual(seen, tail)
     // What is shown anyway takes no more room, however often it has the words.
     assert.match(top(await h.read({ what: await put("x".repeat(500)), words: "x" })), /all 500 places/)
     // It stays outside text, whatever is in it.
