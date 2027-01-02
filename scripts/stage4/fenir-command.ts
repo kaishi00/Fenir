@@ -2,7 +2,7 @@
 // for a computer that is thrown away:
 //   node scripts/stage4/fenir-command.ts <fenir.exe>
 import assert from "node:assert/strict"
-import { execFileSync, spawnSync } from "node:child_process"
+import { spawnSync } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
@@ -34,11 +34,21 @@ for (const name of [`Ben&echo x>${left}`, `Ben" & echo x>"${left}`, `$(Set-Conte
 
 for (const none of ["", " ", "\n", "Be\nn"]) { const r = fenir("password", none); assert.ok(r.code !== 0 && !r.said.includes("#"), `${JSON.stringify(none)}: ${r.said}`) }
 
-// One person's new password is theirs alone, also by the part that an administrator approves.
 const db = new DatabaseSync(path.join(process.env.ProgramData!, "Fenir", "server.db"), { readOnly: true }), id = (name: string) => (db.prepare("SELECT id FROM people WHERE name = ?").get(name) as { id: string }).id
 const script = path.join(path.dirname(program), "..", fs.readdirSync(path.join(path.dirname(program), "..")).filter((f) => /^\d{8}-\d{6}$/.test(f)).sort().at(-1)!, "scripts", "setup", "fenir.ps1")
-const approved = (...words: string[]) => execFileSync("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, "approved", ...words.map((w) => `+${Buffer.from(w).toString("base64")}`)], { encoding: "utf8", input: "\n" })
-for (const [name, other, said] of [["Ben", "Gia", fenir("password", "Ben").said], ["Gia", "Ben", approved("password", id("Gia"))]] as const) {
+const approved = (...words: string[]): { code: number | null; said: string } => { const r = spawnSync("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, "approved", ...words.map((w) => `+${Buffer.from(w).toString("base64")}`)], { encoding: "utf8", input: "\n" }); return { code: r.status, said: `${r.stdout}${r.stderr}` } }
+
+// A name that is nearly someone's is nobody's, and the same one without the mistake is theirs.
+const invited = await post("/v1/invites", { name: "Mary Ann", role: "member" }, (await signIn("Ana", "Ana's own password")).answer.secret)
+assert.equal((await post("/v1/join", { code: invited.answer.code, password: "Mary Ann's own password", device: "check", keep: "secret" })).status, 200)
+for (const by of [fenir, approved]) {
+  for (const near of [["Mary\nAnn"], ["Mary", "\n", "Ann"], ["Mary  Ann"]]) { const r = by("password", ...near); assert.ok(r.code !== 0 && !r.said.includes("#"), `${JSON.stringify(near)}: ${r.said}`) }
+  const r = by("password", "Mary Ann")
+  assert.ok(r.code === 0 && /Mary Ann can choose a new password/.test(r.said) && /\/join#\S+/.test(r.said), r.said)
+}
+
+// One person's new password is theirs alone, also by the part that an administrator approves.
+for (const [name, other, said] of [["Ben", "Gia", fenir("password", "Ben").said], ["Gia", "Ben", approved("password", id("Gia")).said]] as const) {
   const code = /\/join#(\S+)/.exec(said)?.[1]
   assert.ok(code, said)
   const before = name === "Ben" ? "Gia's own password" : "Ben's new password"
