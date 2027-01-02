@@ -128,6 +128,55 @@ describe("a bot with a browser", () => {
     assert.deepEqual((await a.answered(ana, chat)).did, [{ kind: "browsed" }])
   })
 
+  test("what waits for its turn is never done once the browser is turned off, and someone else's still is", { tags: ["browser.turns"] }, async (t) => {
+    const a = await app(t, { memory: true }), ana = a.person("Ana", "owner"), ben = a.person("Ben", "member"), pairing = openPairing(a.server), free = Promise.withResolvers<void>(), did: string[] = []
+    const runners = (["local", "household"] as const).map((kind) => openAsks({ address: a.base, secret: pairing.local(ana.person, "here", "linux", kind).secret!, can: { browser: async (space, what, { part, signal }) => {
+      const w = what as { do: string; act: { do: string } }
+      if (w.do !== "act") return w.do === "kept" ? [] : null
+      await part({ waits: "turn" })
+      await Promise.race([free.promise, new Promise<void>((r) => { signal.addEventListener("abort", () => r(), { once: true }) })])
+      if (signal.aborted) return { done: "no", why: "This was stopped." }
+      did.push(`${space} ${w.act.do}`)
+      return { done: "yes", page }
+    } } }))
+    t.after(async () => { free.resolve(); await Promise.all(runners.map((r) => r.close())) })
+    a.server.db.prepare("UPDATE runners SET seen = ?").run(Date.now())
+    const [hers, his] = await Promise.all([ana, ben].map(async (who) => {
+      const chat = await a.chat(who)
+      await a.send(who, chat, `use browser 1 ${JSON.stringify({ do: "click", ref: "e1", page: 2 })}`)
+      await until("that it waits for its turn", async () => ((await a.messages(who, chat)).at(-1) as { did?: Did[] }).did?.some((d) => d.kind === "browsed" && d.queued))
+      return chat
+    })) as [string, string]
+    await a.ok(ana, "PATCH", `/v1/bots/${(await a.bots(ana))[0]!.id}`, { browser: false })
+    await a.answered(ana, hers) // it holds nothing up, although no place came free
+    assert.match((a.ai.asked.at(-1)!.messages.at(-1) as { text: string }).text, /may not use a browser/)
+    free.resolve()
+    await a.answered(ben, his)
+    assert.deepEqual(did, [`${ben.space} click`])
+  })
+
+  test("one that was asked for a moment ago, and hasn't said yet that it waits, isn't done either", { tags: ["browser.turns"] }, async (t) => {
+    const a = await app(t, { memory: true }), ana = a.person("Ana", "owner"), bot = (await a.bots(ana))[0]!, chat = await a.chat(ana), { secret } = openPairing(a.server).local(ana.person, "here", "linux"), asked = Promise.withResolvers<void>(), free = Promise.withResolvers<void>(), did: string[] = []
+    const runner = openAsks({ address: a.base, secret: secret!, can: { browser: async (_, what, { signal }) => {
+      const w = what as { do: string; act: { do: string } }
+      if (w.do !== "act") return w.do === "kept" ? [] : null
+      asked.resolve()
+      await Promise.race([free.promise, new Promise<void>((r) => { signal.addEventListener("abort", () => r(), { once: true }) })])
+      if (signal.aborted) return { done: "no", why: "This was stopped." }
+      did.push(w.act.do)
+      return { done: "yes", page }
+    } } })
+    t.after(() => { free.resolve(); return runner.close() })
+    a.server.db.prepare("UPDATE runners SET seen = ?").run(Date.now())
+    await a.send(ana, chat, `use browser 1 ${JSON.stringify({ do: "click", ref: "e1", page: 2 })}`)
+    await asked.promise
+    await a.ok(ana, "PATCH", `/v1/bots/${bot.id}`, { browser: false })
+    await a.answered(ana, chat) // only what ended it can have, since no place came free
+    free.resolve()
+    assert.deepEqual(did, [])
+    assert.match((a.ai.asked.at(-1)!.messages.at(-1) as { text: string }).text, /may not use a browser/)
+  })
+
   test("it goes on as long as pages change, and hears it when the same click changes nothing", { tags: ["browser.use", "work.loops"] }, async (t) => {
     const { a, ana, chat, acts, allow } = await setup(t)
     await allow(true)

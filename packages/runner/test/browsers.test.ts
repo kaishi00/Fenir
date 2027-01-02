@@ -40,6 +40,7 @@ describe("the household's browsers", { skip: process.platform !== "linux", concu
   test("a third person waits, hears so, and gets the browser that has rested", async (t) => {
     const { ana, ben, cem } = await household(t, { restMs: 6000 })
     await Promise.all([ana.act(open), ben.act(open)])
+    await Promise.all([ana, ben].map((p) => p.act({ do: "read" }))) // one can have started long before the other, and have rested by now
     const begun = Date.now(), third = cem.act(open)
     await until("word that it waits", () => cem.parts.length)
     // Whoever has theirs goes on meanwhile.
@@ -105,6 +106,7 @@ describe("the household's browsers", { skip: process.platform !== "linux", concu
   test("a computer that is its owner's alone has its own line", async (t) => {
     const { ana, ben, cem } = await household(t, { shared: false, restMs: 5000 })
     await Promise.all([ana, ben].map((p) => p.act(open)))
+    await Promise.all([ana, ben].map((p) => p.act({ do: "read" }))) // one can have started long before the other, and have rested by now
     await cem.act(open)
     assert.deepEqual(cem.parts, [{ waits: "turn" }, { waits: null }])
   })

@@ -1,10 +1,12 @@
 // The colors and corners of the app. Each person picks their own.
-import { useEffect, useId, useRef, useState } from "react"
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react"
+import { Titled } from "../chats/why.tsx"
 import { change, isLight, look } from "../look/look.ts"
 import { alike, asText, fromText, ownScheme, paint, schemes, type Colors, type Look } from "../look/schemes.ts"
+import { allSizes, resizeTo, size, textSizes, zoomNow } from "../look/size.ts"
 import { useGlide } from "../motion.ts"
 import { useStore } from "../store.ts"
-import { choose, languages, say, speaking } from "../words.ts"
+import { choose, languages, number, say, speaking } from "../words.ts"
 import { arrows, Choice, Said } from "./settings.tsx"
 
 const meanings = (): [keyof Colors, string][] => [["back", say("Tint of the background")], ["turn", say("Your turn")], ["work", say("Fenir is working")]]
@@ -41,6 +43,7 @@ export function LookPage() {
       <div className="option"><h2>{say("Brightness", "whether the app is light or dark")}</h2><Choice label={say("Brightness", "whether the app is light or dark")} all={[["auto", say("Like my device")], ["dark", say("Dark", "how bright the app is")], ["light", say("Light", "how bright the app is")]]} chosen={now.brightness} onChoose={(brightness) => set({ brightness })} /></div>
       <div className="option"><h2>{say("Corners", "of what is drawn in the app")}</h2><Choice label={say("Corners", "of what is drawn in the app")} all={[["cut", say("Cut", "the shape of corners")], ["round", say("Round", "the shape of corners")], ["square", say("Square", "the shape of corners")]]} chosen={now.corners} onChoose={(corners) => set({ corners })} /></div>
     </section>
+    <SizePart />
     <LanguageChoice />
     <section className="part" data-glide="share">
       <details>
@@ -51,6 +54,23 @@ export function LookPage() {
       </details>
     </section>
   </div>
+}
+
+/** How large things are on this device. A list to choose from, since a button would move away from under the pointer with each press. */
+function SizePart() {
+  const now = useStore(size), real = useSyncExternalStore((f) => { addEventListener("resize", f); return () => removeEventListener("resize", f) }, zoomNow)
+  const percent = (n: number) => number(n / 100, { style: "percent", maximumFractionDigits: 0 })
+  const all = say("Everything", "what is made larger or smaller"), text = say("Text", "what is made larger or smaller"), chats = say("Width of chats")
+  const one = (name: string, part: "all" | "text", steps: readonly number[], why: string) => <div className="option sized"><Titled name={name}>{why}</Titled>
+    <select className="input" aria-label={say("Size: {what}", { what: name })} value={now[part]} onChange={(e) => resizeTo({ [part]: Number(e.target.value) })}>{steps.map((n) => <option key={n} value={n}>{percent(n)}</option>)}</select></div>
+  return <section className="part" data-glide="size">
+    <h2>{say("Size, on this device")}</h2>
+    {one(all, "all", allSizes, say("Words, pictures, buttons and the space between them. Your browser’s own zoom still works, on top of this."))}
+    {real * 100 < now.all - 0.5 && <p className="small muted" role="status">{say("This window has room for {size}. A wider one gets all of it.", { size: percent(real * 100) })}</p>}
+    {one(text, "text", textSizes, say("Only the words, everywhere in Fenir. Everything around them stays as large as it is."))}
+    <div className="option sized"><Titled name={chats}>{say("With “Like the window”, a chat gets wider with its window until lines would be hard to read. “Full” uses all the room there is.")}</Titled>
+      <Choice label={chats} all={[["narrow", say("Narrow", "how wide a chat is")], ["room", say("Like the window", "how wide a chat is")], ["full", say("Full", "how wide a chat is")]]} chosen={now.chat} onChoose={(chat) => resizeTo({ chat })} /></div>
+  </section>
 }
 
 /** In another language the whole page is a new one, and whoever chose it goes on where they were. */

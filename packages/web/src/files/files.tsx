@@ -13,6 +13,7 @@ import { writingOut } from "./heard.tsx"
 import { useNear, usePicture, type Seen } from "./pictures.ts"
 import { Plays } from "./plays.tsx"
 import { takeOut, wayOf } from "./uploads.ts"
+import { rectOf } from "../look/size.ts"
 
 /** 340 KB, 2.4 MB. */
 export function sizeOf(bytes: number): string {
@@ -89,7 +90,7 @@ function Picture({ of: f, size, seen, here }: { of: Attached; size: { wide: numb
 export function Large({ name, seen, from, save, onClose }: { name: string; seen: Seen; from: HTMLElement; save: string | undefined; onClose: () => void }) {
   const box = useRef<HTMLDialogElement>(null), picture = useRef<HTMLImageElement>(null), leaving = useRef(false)
   /** Between its place in the message and here. */
-  const small = () => { const a = from.getBoundingClientRect(), b = picture.current!.getBoundingClientRect(); return { transform: `translate(${a.x + a.width / 2 - b.x - b.width / 2}px, ${a.y + a.height / 2 - b.y - b.height / 2}px) scale(${a.width / (b.width || 1)})` } }
+  const small = () => { const a = rectOf(from), b = rectOf(picture.current!); return { transform: `translate(${a.x + a.width / 2 - b.x - b.width / 2}px, ${a.y + a.height / 2 - b.y - b.height / 2}px) scale(${a.width / (b.width || 1)})` } }
   useLayoutEffect(() => {
     box.current!.showModal()
     move(box.current, [{ backgroundColor: "transparent" }, {}], 260)

@@ -6,12 +6,13 @@ import { forTab, go, linkTo, place } from "../places.ts"
 import { noStep, watchSide } from "../steps.ts"
 import { kept, store } from "../store.ts"
 import { find, saveAlso, work } from "./tabs.ts"
+import { room } from "../look/size.ts"
 
 /** `list`, `about`, `browser`, `changes` and `beside`: 0 for the normal width. `open`: what stands beside a chat: what is known about it, its bot's tasks, its bot's browser, or what a task changed. Or one task, which stands beside any page, as do its changes where they took its place: then `task` says which. */
 export type Panels = { list: number; /** The person opened it where it had folded for a panel or for several pages. That holds until there is another panel, or more or fewer pages. */ held?: boolean; collapsed: boolean; about: number; browser: number; changes: number; beside: number; open: "" | "profile" | "tasks" | "browser" | "changes" | "task"; task?: string | undefined }
 export const narrowest = 208, strip = 88
-export const widest = () => Math.max(narrowest, innerWidth - 560)
-const normal = () => (innerWidth <= 1080 ? 220 : 252)
+export const widest = () => Math.max(narrowest, room().width - 560)
+const normal = () => (room().width <= 1080 ? 220 : 252)
 
 function read(): Panels {
   try {
@@ -32,14 +33,14 @@ export function beside(p: Panels): boolean {
   return !!p.open && !!chat && (p.open !== "browser" || !!a.data.bots[chat.bot]?.browser)
 }
 const wide = (p: Panels) => Math.max(narrowest, Math.min(p.list || normal(), widest()))
-export const widthOf = (p: Panels) => (p.collapsed || (!p.held && ((beside(p) && innerWidth - wide(p) - aboutLeast < least()) || (work.get().panes.length > 1 && innerWidth - wide(p) < least()))) ? strip : wide(p))
+export const widthOf = (p: Panels) => (p.collapsed || (!p.held && ((beside(p) && room().width - wide(p) - aboutLeast < least()) || (work.get().panes.length > 1 && room().width - wide(p) < least()))) ? strip : wide(p))
 /** With several pages there can be no room left for the panel. Then it lies over them. */
-export const lies = () => !onPhone() && work.get().panes.length > 1 && innerWidth - strip - aboutLeast < least()
+export const lies = () => !onPhone() && work.get().panes.length > 1 && room().width - strip - aboutLeast < least()
 /** Which width counts for what is open. */
 export const sized = (p: Panels) => (p.open === "browser" || p.open === "changes" ? p.open : p.open === "task" ? "beside" : "about")
 /** As wide as the page beside it leaves room for. */
-export const aboutMost = () => Math.max(aboutLeast, lies() ? innerWidth - strip - 60 : innerWidth - widthOf(panels.get()) - least())
-export const aboutWidth = (p: Panels, half = Math.round((innerWidth - widthOf(p)) * 0.58)) => Math.max(aboutLeast, Math.min(p[sized(p)] || { browser: half, changes: half, beside: 440, about: 340 }[sized(p)], aboutMost()))
+export const aboutMost = () => Math.max(aboutLeast, lies() ? room().width - strip - 60 : room().width - widthOf(panels.get()) - least())
+export const aboutWidth = (p: Panels, half = Math.round((room().width - widthOf(p)) * 0.58)) => Math.max(aboutLeast, Math.min(p[sized(p)] || { browser: half, changes: half, beside: 440, about: 340 }[sized(p)], aboutMost()))
 const watch = <T,>(of: (p: Panels) => T) => useSyncExternalStore((f) => { addEventListener("resize", f); const off = [panels.on(f), work.on(f)]; return () => { removeEventListener("resize", f); for (const x of off) x() } }, () => of(panels.get()))
 export const useAboutWidth = () => watch((p) => aboutWidth(p))
 /** The width now, which also depends on how wide the window is. */
