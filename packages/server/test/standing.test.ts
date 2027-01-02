@@ -1,6 +1,6 @@
 // How something stands at GitHub, as Fenir reads it there, and with whose rights.
 import assert from "node:assert/strict"
-import { randomUUID } from "node:crypto"
+import { createHmac, randomUUID } from "node:crypto"
 import { once } from "node:events"
 import { createServer } from "node:http"
 import type { AddressInfo } from "node:net"
@@ -37,7 +37,7 @@ async function hub(t: TestContext) {
 const ana = { person: "ana", space: "ana" } as Access, ben = { person: "ben", space: "ben" } as Access
 async function setup(t: TestContext) {
   const h = await hub(t), look = openStanding({ at: h.at, now: () => clock, isOwner: (a) => a.person === "ana", signed: async () => undefined })
-  const ask = (kind: string, of = about, newer = 0, a = ben) => look.now(a, { kind, about: of, newer }, AbortSignal.timeout(10_000))
+  const ask = (kind: string, of = about, newer = 0, a = ben, told: string[] = []) => look.now(a, { kind, about: of, newer, told }, AbortSignal.timeout(10_000))
   return { ...h, look, ask }
 }
 
@@ -128,7 +128,7 @@ describe("asking GitHub", { tags: ["event.look"] }, () => {
     const h = await hub(t), by: string[] = []
     const look = openStanding({ at: h.at, now: () => clock, isOwner: (a) => a.person === "ana", signed: async (a, path, same) => { by.push(a.person); return a.person === "ana" ? h.answer(`/${path}`, same) : undefined } })
     h.checks([suite()], [run("secret plan", "failure")])
-    const ask = (a: Access) => look.now(a, { kind: "checks", about, newer: 0 }, AbortSignal.timeout(10_000))
+    const ask = (a: Access) => look.now(a, { kind: "checks", about, newer: 0, told: [] }, AbortSignal.timeout(10_000))
     assert.match((await ask(ana)).text, /secret plan/)
     assert.equal(h.asked.length, 0)
     assert.match((await ask(ana)).text, /secret plan/) // nothing changed, and it still knows
@@ -141,16 +141,26 @@ describe("asking GitHub", { tags: ["event.look"] }, () => {
 describe("a source that Fenir asks", { tags: ["event.look"] }, () => {
   const review: Call = { name: "wait_for", input: { from: "GitHub", what: "a review of PR 12", kind: "review", about: "kai/shop#12" } }, end: Call = { name: "end_task", input: { how: "done" } }
   const shed: Tool = { name: "shed", description: "Opens the shed.", input: { type: "object", properties: {} }, work: true, async run() { return { text: "open" } } } // tasks are only there for work
-  async function home(t: TestContext, asks: boolean) {
-    const h = await hub(t), start = Date.now(), time = { now: start }, g = await group(t, { now: () => time.now, github: h.at, tools: (_l, _a, own) => [shed, ...own.filter((x) => x.name === "wait_for")] })
-    h.has.set(`${pull}/reviews`, [])
+  async function home(t: TestContext, asks: boolean, o: { hidden?: true; sent?: true; plan?: (Call | Call[] | string)[] } = {}) {
+    const h = await hub(t), start = Date.now(), time = { now: start }, g = await group(t, { now: () => time.now, github: h.at, ...(o.hidden ? { look: openStanding({ at: h.at, now: () => time.now, isOwner: () => false, signed: async () => undefined }) } : {}), tools: (_l, _a, own) => [shed, ...own.filter((x) => x.name === "wait_for")] })
+    if (!o.hidden) h.has.set(`${pull}/reviews`, [])
     h.now.date = start
     const { source } = await g.a.ok(g.ana, "POST", "/v1/events/sources", { id: randomUUID(), name: "GitHub", kind: "github", asks })
-    g.a.ai.plans.set("Ship", [review, [end], "say Done"])
+    /** As GitHub sends it. */
+    const send = async (event: string, x: Json) => {
+      const body = JSON.stringify({ repository: { full_name: "Kai/Shop" }, sender: { login: "mia" }, ...x })
+      const r = await fetch(`${g.a.base}/v1/events/in/${source.address}`, { method: "POST", body, headers: { connection: "close", "x-github-event": event, "x-github-delivery": randomUUID(), "x-hub-signature-256": `sha256=${createHmac("sha256", source.secret).update(body).digest("hex")}` } })
+      assert.equal(r.status, 200)
+    }
+    if (o.sent) await send("ping", {})
+    g.a.ai.plans.set("Ship", o.plan ?? [review, [end], "say Done"])
     const Ship = (await g.starts({ title: "Ship", goal: "follow Ship", then: "Tell them" })).get("Ship")!
     const is = (task: string, why: string) => until(why, async () => (await g.get(task)).task.why === why)
     const later = () => { h.has.set(`${pull}/reviews`, good(start + 30_000)); time.now = h.now.date = start + 61_000 }
-    return { ...g, h, later, source, Ship, is }
+    /** The minute is over, here and there. */
+    const look = (here: number, there = here) => { time.now = start + here; h.now.date = start + there; return g.a.ok(g.ana, "PATCH", `/v1/events/sources/${source.id}`, { asks: true }) }
+    const heard = async () => (await g.a.messages(g.ana, Ship)).flatMap((m: any) => (m.from === "fenir" && m.card?.kind === "event" ? [m.text as string] : []))
+    return { ...g, h, later, source, Ship, is, send, look, heard, start, time }
   }
   const good = (at: number) => [{ state: "APPROVED", body: "Good", submitted_at: new Date(at).toISOString(), user: { login: "mia" } }]
   test("wakes a task that nothing from outside reaches, without a model until then", async (t) => {
@@ -170,5 +180,51 @@ describe("a source that Fenir asks", { tags: ["event.look"] }, () => {
     s.later()
     assert.equal((await s.a.ok(s.ana, "PATCH", `/v1/events/sources/${s.source.id}`, { asks: true })).source.asks, true)
     await until("its end", async () => (await s.get(s.Ship)).task.state === "done")
+  })
+  const review1 = (at: number, id: number, body: string) => ({ id, state: "APPROVED", body, submitted_at: new Date(at).toISOString(), user: { login: "mia" } })
+  const sends = (r: object) => ({ action: "submitted", review: r, pull_request: { number: 12 } })
+  test("counts what is sent here too, also of a repository that can't be seen from here", async (t) => {
+    const s = await home(t, true, { hidden: true, sent: true })
+    await s.is(s.Ship, "event")
+    assert.ok(s.h.asked.length > 0, "it looked, and found nothing there")
+    await s.send("pull_request_review", sends(review1(s.start, 1, "Sent")))
+    await until("its end", async () => (await s.get(s.Ship)).task.state === "done")
+    assert.deepEqual((await s.heard()).map((x) => /Sent/.test(x)), [true])
+  })
+  test("says at once that there is no such thing where nothing was ever sent", async (t) => {
+    const s = await home(t, true, { hidden: true })
+    await until("its end", async () => (await s.get(s.Ship)).task.state === "done")
+    assert.deepEqual(await s.heard(), [])
+  })
+  test("tells next of what came between its look and the end of the wait, though the clock here is ahead", async (t) => {
+    const s = await home(t, true, { plan: [review, review, [end], "say Done"] }), first = review1(s.start + 30_000, 1, "First")
+    await s.is(s.Ship, "event")
+    s.h.has.set(`${pull}/reviews`, [first])
+    await s.look(120_000, 61_000)
+    await until("the first", async () => (await s.heard()).length === 1)
+    await s.is(s.Ship, "event")
+    s.h.has.set(`${pull}/reviews`, [first, review1(s.start + 62_000, 2, "Second")])
+    await s.look(181_000, 122_000)
+    await until("its end", async () => (await s.get(s.Ship)).task.state === "done")
+    const heard = await s.heard()
+    assert.equal(heard.length, 2)
+    assert.ok(/Second/.test(heard[1]!) && !/First/.test(heard[1]!))
+  })
+  test("tells of each once, whichever way it comes first and in any order", async (t) => {
+    const s = await home(t, true, { plan: [review, review, review, [end], "say Done"] }), one = review1(s.start + 10_000, 1, "One"), two = review1(s.start + 20_000, 2, "Two"), three = review1(s.start + 90_000, 3, "Three")
+    await s.is(s.Ship, "event")
+    await s.send("pull_request_review", sends(two)) // the later one is here first
+    await until("the second", async () => (await s.heard()).length === 1)
+    await s.is(s.Ship, "event")
+    s.h.has.set(`${pull}/reviews`, [one, two])
+    await s.look(61_000)
+    await until("the first", async () => (await s.heard()).length === 2)
+    await s.is(s.Ship, "event")
+    await s.send("pull_request_review", sends(one)) // it was read before, and wakes nobody again
+    await s.send("pull_request_review", sends(two))
+    assert.equal((await s.heard()).length, 2)
+    await s.send("pull_request_review", sends(three))
+    await until("its end", async () => (await s.get(s.Ship)).task.state === "done")
+    assert.deepEqual((await s.heard()).map((x) => ["One", "Two", "Three"].filter((n) => x.includes(n)).join()), ["Two", "One", "Three"])
   })
 })

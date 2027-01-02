@@ -11,7 +11,7 @@ import { fingerprint, newSecret, NotFound, transaction, type Access, type Db, ty
 import type { Tasks } from "../tasks.ts"
 import { isSigned, readGitHub, type Happened } from "./github.ts"
 import { Later, NotThere } from "./standing.ts"
-import { addWait, dropTexts, endWait, firstSince, openWaits, waitsIn, waitWith, type Wait, type Wanted } from "./waits.ts"
+import { addWait, dropTexts, endWait, firstSince, isNew, openWaits, waitsIn, waitWith, type Wait, type Wanted } from "./waits.ts"
 
 /** One delivery. `body`: the very bytes that were sent, which its signature is about. */
 export type Delivery = { address: string; header(name: string): string | undefined; body: Buffer }
@@ -23,7 +23,7 @@ export type Standing = { over: boolean; text: string; next?: number; spare?: num
  * Finds out how something stands, for what an event alone doesn't tell, and for everything from a source that Fenir asks itself.
  * It is asked when a wait begins, after an event, after a start and at the end of the time, so a lost event does no harm.
  */
-export type Look = { can(kind: string): boolean; now(a: Access, w: { kind: string; about: string; newer: number }, signal: AbortSignal): Promise<Standing> }
+export type Look = { can(kind: string): boolean; now(a: Access, w: { kind: string; about: string; newer: number; told: string[] }, signal: AbortSignal): Promise<Standing> }
 
 const keptFor = 30 * 24 * 3600_000, minute = 60_000, longestSaid = 100_000, longestName = 60
 type Source = { id: string; person: string; name: string; kind: EventSource["kind"]; signed: number; asks: number; sealed: string; address: string; created: number }
@@ -38,8 +38,10 @@ export function openEvents(server: Server, chats: Chats, tasks: Pick<Tasks, "nex
   const sourcesOf = (a: Access) => house.prepare("SELECT * FROM event_sources WHERE person = ? ORDER BY created, id").all(a.person) as Source[]
   const shown = (s: Source, last: number | null = null): EventSource => ({ id: s.id, name: s.name, kind: s.kind, address: server.secrets.unseal(s.address, about(s, "address")), secret: server.secrets.unseal(s.sealed, about(s, "secret")), signed: s.signed === 1, asks: s.asks === 1, last, created: s.created })
   const asksAt = (a: Access, source: string): boolean => house.prepare("SELECT asks FROM event_sources WHERE person = ? AND id = ?").get(a.person, source)?.asks === 1
-  /** Whether what came says nothing by itself, or may never come, so that only a look tells. */
+  /** Whether Fenir looks itself: what came of checks says nothing by itself, and the rest may never come where nothing from outside gets here. */
   const looksAt = (a: Access, w: Pick<Wait, "kind" | "about" | "source">): boolean => w.about !== null && (look?.can(w.kind) ?? false) && (w.kind === "checks" || asksAt(a, w.source))
+  /** Whether only a look tells. Everything else is there as soon as it is sent, also where Fenir looks too. */
+  const onlyLooks = (a: Access, w: Pick<Wait, "kind" | "about" | "source">): boolean => w.kind === "checks" && looksAt(a, w)
   /** When to look again at what isn't over. What a source is asked for, every minute. After an event once more, since GitHub can send it before it says so itself. */
   const nextLook = (a: Access, w: Pick<Wait, "source" | "looks">, s: Standing): number | null => { const ms = s.next ?? (asksAt(a, w.source) ? Math.max(minute, s.spare ?? 0) : w.looks ? minute : undefined); return ms === undefined ? null : now() + ms }
   /** Something is saved that a chat has to hear of. */
@@ -63,7 +65,7 @@ export function openEvents(server: Server, chats: Chats, tasks: Pick<Tasks, "nex
   async function over(a: Access, w: Wait, how: "came" | "late", s: Standing | undefined): Promise<boolean> {
     const text = s?.text, db = chats.open(a), whole = text === undefined ? undefined : await keep(a, w, text)
     if (stop.signal.aborted) return false
-    const did = transaction(db, () => endWait(db, w.id, how, { now: now(), ...(text === undefined ? {} : { text: cut(text), whole }) }))
+    const did = transaction(db, () => endWait(db, w.id, how, { now: now(), ...(text === undefined ? {} : { text: cut(text), whole }), newest: how === "came" ? s?.newest : undefined }))
     if (did) tell(a)
     else unkept(db, whole)
     return did
@@ -191,17 +193,17 @@ export function openEvents(server: Server, chats: Chats, tasks: Pick<Tasks, "nex
       if (known) try { happened = readGitHub(d.header("x-github-event") ?? "", JSON.parse(text)) } catch { /* not for us */ }
       // Without an ID nobody can tell whether the same bytes were sent again or say that it happened again. To take them as new wakes a bot once too often at worst.
       const at = now(), given = d.header("x-github-delivery") ?? d.header("webhook-id"), id = given ? `id ${given.slice(0, 200)}` : `none ${randomUUID()}`, toLook: string[] = []
-      const said = happened?.text ?? text, kept = new Map<string, Whole | undefined>(), heard = () => (happened || !known ? openWaits(db).filter((w) => matches(w, s.id, happened, text)) : [])
+      const said = happened?.text ?? text, kept = new Map<string, Whole | undefined>(), heard = () => (happened || !known ? openWaits(db).filter((w) => matches(w, s.id, happened, text) && isNew(w, happened ?? {})) : [])
       dropOld(db, at) // an ID that came long ago counts as new
       // Nothing comes between the last look here and the step that ends the waits.
-      if (said.length > longestEvent && !db.prepare("SELECT 1 FROM events WHERE source = ? AND event = ?").get(s.id, id)) for (let w; (w = heard().find((w) => !looksAt(a, w) && !kept.has(w.id)));) kept.set(w.id, await keep(a, w, said))
+      if (said.length > longestEvent && !db.prepare("SELECT 1 FROM events WHERE source = ? AND event = ?").get(s.id, id)) for (let w; (w = heard().find((w) => !onlyLooks(a, w) && !kept.has(w.id)));) kept.set(w.id, await keep(a, w, said))
       const fresh = transaction(db, () => {
-        if (!db.prepare("INSERT INTO events (source, event, kind, about, at) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING").run(s.id, id, happened?.kind ?? (known ? null : "message"), happened?.about ?? null, at).changes) return false
+        if (!db.prepare("INSERT INTO events (source, event, kind, about, at, same, made) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING").run(s.id, id, happened?.kind ?? (known ? null : "message"), happened?.about ?? null, at, happened?.same ?? null, happened?.made || null).changes) return false
         const event = Number(db.prepare("SELECT nr FROM events WHERE source = ? AND event = ?").get(s.id, id)!.nr)
         let woke = 0
         for (const w of heard()) {
-          if (looksAt(a, w)) { db.prepare("UPDATE event_waits SET looks = looks + 1 WHERE id = ?").run(w.id); toLook.push(w.id) }
-          else if (endWait(db, w.id, "came", { now: at, event, text: cut(said), whole: kept.get(w.id) })) { woke++; kept.delete(w.id) }
+          if (onlyLooks(a, w)) { db.prepare("UPDATE event_waits SET looks = looks + 1 WHERE id = ?").run(w.id); toLook.push(w.id) }
+          else if (endWait(db, w.id, "came", { now: at, event, same: happened?.same, text: cut(said), whole: kept.get(w.id) })) { woke++; kept.delete(w.id) }
         }
         // Whoever is at work now can begin to wait for it in a moment.
         db.prepare("UPDATE events SET woke = ?, text = ? WHERE nr = ?").run(woke, happened || !known ? said : null, event)
@@ -210,6 +212,7 @@ export function openEvents(server: Server, chats: Chats, tasks: Pick<Tasks, "nex
       })
       for (const whole of kept.values()) unkept(db, whole) // the same came at the same time, or the wait was over
       if (!fresh) return "had"
+      house.prepare("UPDATE event_sources SET sent = 1 WHERE id = ? AND sent = 0").run(s.id)
       for (const w of toLook) void lookAt(a, w)
       tell(a)
       wind(a)
@@ -226,13 +229,13 @@ export function openEvents(server: Server, chats: Chats, tasks: Pick<Tasks, "nex
     async wait(a: Access, chat: string, message: string, w: Wanted, since: number, signal: AbortSignal): Promise<{ came: true; at?: number } | { came: false; so?: string }> {
       const db = chats.open(a), looks = looksAt(a, w)
       const sameIn = () => waitsIn(db, chat).find((x) => x.source === w.source && x.kind === w.kind && x.about === w.about && x.words.join("\n") === w.words.join("\n"))
-      const last = db.prepare("SELECT seen, over, newer FROM event_waits WHERE chat = ? AND source = ? AND kind = ? AND about IS ? AND words = ? ORDER BY nr DESC LIMIT 1").get(chat, w.source, w.kind, w.about, JSON.stringify(w.words)) as { seen: number; over: number | null; newer: number } | undefined
+      const last = db.prepare("SELECT seen, over, till, told FROM event_waits WHERE chat = ? AND source = ? AND kind = ? AND about IS ? AND words = ? ORDER BY nr DESC LIMIT 1").get(chat, w.source, w.kind, w.about, JSON.stringify(w.words)) as { seen: number; over: number | null; till: number; told: string } | undefined, had = { till: last?.till ?? 0, told: last ? JSON.parse(last.told) as string[] : [] }
       const from = last?.over && firstSince(db, chat, last.over, message) ? Math.min(since, last.over) : since
       /** The first one that came before and that the chat hasn't heard of. */
       const before = () => {
-        if (looks || sameIn()) return undefined
-        for (const e of db.prepare("SELECT nr, at, text FROM events WHERE source = ? AND kind = ? AND about IS ? AND text IS NOT NULL AND nr > ? AND at >= ? ORDER BY nr").iterate(w.source, w.kind, w.about, last?.seen ?? 0, from) as Iterable<{ nr: number; at: number; text: string }>) {
-          if (matches(w, w.source, w.kind === "message" ? undefined : { kind: w.kind as Happened["kind"], about: w.about! }, e.text)) return e
+        if (onlyLooks(a, w) || sameIn()) return undefined
+        for (const e of db.prepare("SELECT nr, at, text, same, made FROM events WHERE source = ? AND kind = ? AND about IS ? AND text IS NOT NULL AND nr > ? AND at >= ? ORDER BY nr").iterate(w.source, w.kind, w.about, last?.seen ?? 0, from) as Iterable<{ nr: number; at: number; text: string; same: string | null; made: number | null }>) {
+          if (matches(w, w.source, w.kind === "message" ? undefined : { kind: w.kind as Happened["kind"], about: w.about! }, e.text) && isNew(had, e)) return e
         }
         return undefined
       }
@@ -242,8 +245,8 @@ export function openEvents(server: Server, chats: Chats, tasks: Pick<Tasks, "nex
         const same = sameIn()
         if (same) { db.prepare("UPDATE event_waits SET message = ?, until = ? WHERE id = ?").run(message, w.until, same.id); return same.id }
         const id = randomUUID()
-        addWait(db, id, chat, message, w, now(), Math.max(Math.floor(from / 1000) * 1000 - 1, last?.newer ?? 0)) // the times of others are often whole seconds
-        if (e && endWait(db, id, "came", { now: now(), event: e.nr, text: cut(e.text), whole })) db.prepare("UPDATE events SET woke = woke + 1 WHERE nr = ?").run(e.nr)
+        addWait(db, id, chat, message, w, now(), Math.max(Math.floor(from / 1000) * 1000 - 1, had.till), had) // the times of others are often whole seconds
+        if (e && endWait(db, id, "came", { now: now(), event: e.nr, same: e.same, text: cut(e.text), whole })) db.prepare("UPDATE events SET woke = woke + 1 WHERE nr = ?").run(e.nr)
         return id
       })
       chats.saved(a.space)
@@ -262,9 +265,12 @@ export function openEvents(server: Server, chats: Chats, tasks: Pick<Tasks, "nex
         return { came: false, so: is.text }
       } catch (e) {
         if (stop.signal.aborted) throw e
-        if (e instanceof NotThere) { endWait(db, id, "without", { now: now(), silent: true }); chats.saved(a.space); o.changed?.(a.person); wind(a); throw e }
+        // What can't be seen from here, such as a private repository, can still be sent.
+        const sent = e instanceof NotThere && !onlyLooks(a, w) && house.prepare("SELECT sent FROM event_sources WHERE person = ? AND id = ?").get(a.person, w.source)?.sent === 1
+        if (e instanceof NotThere && !sent) { endWait(db, id, "without", { now: now(), silent: true }); chats.saved(a.space); o.changed?.(a.person); wind(a); throw e }
         db.prepare("UPDATE event_waits SET tries = 1, again = ? WHERE id = ? AND over IS NULL").run(e instanceof Later ? e.at : now() + lookTriesMs[0]!, id)
         wind(a)
+        if (sent) return { came: false, so: `${(e as Error).message} It waits all the same, since GitHub has sent something here before.` }
       }
       return { came: false }
     },

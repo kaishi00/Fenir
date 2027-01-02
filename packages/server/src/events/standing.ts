@@ -32,9 +32,9 @@ export function openStanding(o: { signed: Signed; isOwner(a: Access): boolean; a
     return { status: r.status, headers: Object.fromEntries(r.headers), body: text && r.headers.get("content-type")?.includes("json") ? JSON.parse(text) : null }
   }
 
-  /** Everything that one look asks. `spare`: how long to wait until the next one, so that what GitHub allows lasts. `clock`: what time it is there. */
+  /** Everything that one look asks. `spare`: how long to wait until the next one, so that what GitHub allows lasts. `clock`: what time it is there, and `began`: what it was at the first answer. */
   function open(a: Access, signal: AbortSignal) {
-    let down: { why: unknown } | undefined, asked = 0, spare = 0, clock = now()
+    let down: { why: unknown } | undefined, asked = 0, spare = 0, clock = now(), began: number | undefined
     async function get(path: string): Promise<Json> {
       const key = `${a.space} ${path}`, had = known.get(key)
       // While the part of Fenir that has the owner's sign-in isn't there, what is public can be read all the same.
@@ -42,6 +42,7 @@ export function openStanding(o: { signed: Signed; isOwner(a: Access): boolean; a
       const said = mine ?? await plain(path, had?.tag, signal), h = said.headers, left = Number(h["x-ratelimit-remaining"] ?? NaN), again = Number(h["x-ratelimit-reset"] ?? NaN) * 1000
       asked++
       clock = Date.parse(h.date ?? "") || now()
+      began ??= clock
       if (left >= 0 && again > clock) spare = (again - clock) / Math.max(1, left / asked)
       if ((said.status === 403 || said.status === 429) && (left === 0 || h["retry-after"])) throw new Later(now() + Math.max(60_000, h["retry-after"] ? Number(h["retry-after"]) * 1000 || 0 : again - clock))
       if (said.status === 304 && had) { had.used = now(); return had.body as Json }
@@ -61,11 +62,11 @@ export function openStanding(o: { signed: Signed; isOwner(a: Access): boolean; a
         if (part.length < atOnce) return found
       }
     }
-    return { get, all, spare: () => spare, clock: () => clock }
+    return { get, all, spare: () => spare, clock: () => clock, began: () => began ?? clock }
   }
   type Asking = ReturnType<typeof open>
   /** When something changed just now, more can still come that belongs to it. */
-  const calm = (g: Asking, last: number, ms: number): { next: number } | undefined => { const left = last + ms - g.clock(); return left > 0 ? { next: Math.min(left, ms) } : undefined }
+  const calm = (clock: number, last: number, ms: number): { next: number } | undefined => { const left = last + ms - clock; return left > 0 ? { next: Math.min(left, ms) } : undefined }
   const time = (x: unknown): number => Date.parse(String(x ?? "")) || 0
 
   async function checks(g: Asking, about: string): Promise<Standing> {
@@ -79,27 +80,27 @@ export function openStanding(o: { signed: Signed; isOwner(a: Access): boolean; a
     const ended = one.filter((c) => c.over), bad = ended.filter((c) => !passed.includes(c.how ?? "")), skipped = ended.filter((c) => c.how === "skipped").length
     if (!one.length && !atWork.length) return { over: false, text: "GitHub has no checks for this commit so far." }
     if (atWork.length || ended.length < one.length) return { over: false, text: `${ended.length} of ${one.length} checks have finished so far${bad.length ? `, and ${bad.length} of them didn't pass` : ""}. More can still begin.` }
-    const wait = calm(g, Math.max(...one.map((c) => c.at), ...suites.filter((s) => s.status === "completed").map((s) => time(s.updated_at))), settled)
+    const wait = calm(g.clock(), Math.max(...one.map((c) => c.at), ...suites.filter((s) => s.status === "completed").map((s) => time(s.updated_at))), settled)
     if (wait) return { over: false, text: `All ${one.length} checks that there are have finished just now. More can still begin.`, ...wait }
     const good = ended.length - bad.length - skipped
     return { over: true, text: [`All checks of ${about} have finished: ${good} passed, ${bad.length} didn't${skipped ? `, ${skipped} ${skipped === 1 ? "was" : "were"} skipped` : ""}.`, ...bad.map((c) => `- ${c.name}: ${[c.how, c.says].filter(Boolean).join(", ")}${c.where ? ` ${c.where}` : ""}`)].join("\n") }
   }
 
-  /** `newer`: what is as old as that, or older, was told before or came before anybody waited. */
-  async function pull(g: Asking, kind: string, about: string, newer: number): Promise<Standing> {
+  /** `newer`: what is as old as that, or older, was told before or came before anybody waited. `told`: what was told although it is newer, since GitHub sent it. */
+  async function pull(g: Asking, kind: string, about: string, newer: number, told: string[]): Promise<Standing> {
     const [repo, n] = about.split("#") as [string, string], base = `repos/${repo}`
     if (kind === "closed") {
       const p = await g.get(`${base}/pulls/${n}`)
       return p.state === "closed" ? { over: true, text: p.merged ? `${p.merged_by?.login ?? "Someone"} merged it.` : "It was closed without merging.", newest: time(p.closed_at) } : { over: false, text: "It is still open." }
     }
     const since = new Date(newer).toISOString().replace(/\.\d+/, "")
-    const found = kind === "review" ? (await g.all(`${base}/pulls/${n}/reviews`)).filter((r) => r.state !== "PENDING").map((r) => ({ at: time(r.submitted_at), text: `${r.user?.login ?? "Someone"} reviewed it: ${String(r.state).toLowerCase()}\n\n${r.body ?? ""}`.trim() }))
-      : [...(await g.all(`${base}/issues/${n}/comments?since=${since}`)).map((c) => ({ at: time(c.created_at), text: `${c.user?.login ?? "Someone"} wrote:\n\n${c.body ?? ""}` })),
-        ...(await g.all(`${base}/pulls/${n}/comments?since=${since}`)).map((c) => ({ at: time(c.created_at), text: `${c.user?.login ?? "Someone"} wrote about ${c.path}${typeof c.line === "number" ? `, line ${c.line}` : ""}:\n\n${c.body ?? ""}` }))]
-    const fresh = found.filter((x) => x.at > newer).sort((x, y) => x.at - y.at), newest = fresh.at(-1)?.at
-    if (newest === undefined) return { over: false, text: "Nothing new so far." }
-    // GitHub's times are whole seconds, so until this one is over another could come that looks as old.
-    const wait = calm(g, newest, 2000)
+    const found = kind === "review" ? (await g.all(`${base}/pulls/${n}/reviews`)).filter((r) => r.state !== "PENDING").map((r) => ({ same: `review ${r.id}`, at: time(r.submitted_at), text: `${r.user?.login ?? "Someone"} reviewed it: ${String(r.state).toLowerCase()}\n\n${r.body ?? ""}`.trim() }))
+      : [...(await g.all(`${base}/issues/${n}/comments?since=${since}`)).map((c) => ({ same: `comment ${c.id}`, at: time(c.created_at), text: `${c.user?.login ?? "Someone"} wrote:\n\n${c.body ?? ""}` })),
+        ...(await g.all(`${base}/pulls/${n}/comments?since=${since}`)).map((c) => ({ same: `line ${c.id}`, at: time(c.created_at), text: `${c.user?.login ?? "Someone"} wrote about ${c.path}${typeof c.line === "number" ? `, line ${c.line}` : ""}:\n\n${c.body ?? ""}` }))]
+    const fresh = found.filter((x) => x.at > newer && !told.includes(x.same)).sort((x, y) => x.at - y.at), newest = Math.max(...found.map((x) => x.at))
+    if (!fresh.length) return { over: false, text: "Nothing new so far." }
+    // GitHub's times are whole seconds, so until this one is over another could come that looks as old. And what came after the first answer can be missing in it.
+    const wait = calm(g.began(), newest, 2000)
     return wait ? { over: false, text: "Something is just coming.", ...wait } : { over: true, text: fresh.map((x) => x.text).join("\n\n---\n\n"), newest }
   }
 
@@ -107,7 +108,7 @@ export function openStanding(o: { signed: Signed; isOwner(a: Access): boolean; a
     can: () => true,
     async now(a, w, signal) {
       for (const [k, v] of known) if (v.used < now() - hour) known.delete(k)
-      const g = open(a, signal), s = w.kind === "checks" ? await checks(g, w.about) : await pull(g, w.kind, w.about, w.newer)
+      const g = open(a, signal), s = w.kind === "checks" ? await checks(g, w.about) : await pull(g, w.kind, w.about, w.newer, w.told)
       return { ...s, spare: g.spare() }
     },
   }
