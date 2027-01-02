@@ -156,11 +156,14 @@ export function openHearing(server: Server, o: Options = {}, changed: () => void
   const mine = (person: string): string[] => { const r = server.db.prepare("SELECT languages FROM speaks WHERE person = ?").get(person); return r ? (JSON.parse(r.languages as string) as string[]).filter((l) => by.languages.includes(l)) : [] }
   /** Saving how far it is can fail too, when the disk is full. Nothing else depends on it. */
   const shown = (f: () => void): void => { try { f() } catch (e) { console.error(`How far a recording is couldn't be saved: ${whatFailed(e)}`) } }
-  const begun = new Set<{ at: number }>(), showsMs = o.showsMs ?? 5000
-  /** What those that run take and the free memory doesn't show yet. */
-  const unseen = (): number => [...begun].filter((b) => Date.now() - b.at < showsMs).length * takes
+  const begun = new Set<{ at: number; free: number }>(), showsMs = o.showsMs ?? 5000
+  /** How much memory there is once those that just began have taken theirs. What of it was gone since they began shows already, and isn't counted again. */
+  const room = (): number => {
+    const all = [...begun].filter((b) => Date.now() - b.at < showsMs), free = (o.free ?? freeMemory)()
+    return all.length ? free - Math.max(0, all.length * takes - Math.max(0, all[0]!.free - free)) : free
+  }
   /** Runs a program. What it takes counts from its start to its end, and not what comes before or after it. */
-  const launched = async <T>(f: () => Promise<T>): Promise<T> => { const b = { at: Date.now() }; begun.add(b); try { return await f() } finally { begun.delete(b) } }
+  const launched = async <T>(f: () => Promise<T>): Promise<T> => { const b = { at: Date.now(), free: (o.free ?? freeMemory)() }; begun.add(b); try { return await f() } finally { begun.delete(b) } }
   const opener: Opening = { needs: real.needs, open: (...x) => launched(() => real.open(...x)), look: (...x) => launched(() => real.look(...x)), copy: (...x) => launched(() => real.copy(...x)) }
   /** What of these isn't here yet. One after the other, since two can want the same. */
   const get = async (all: File[], signal: AbortSignal): Promise<void> => {
@@ -203,7 +206,7 @@ export function openHearing(server: Server, o: Options = {}, changed: () => void
           all.throwIfAborted()
           const least = keeps()
           if (!its.size || least === null) break
-          if (!jobs.some((j) => j.after <= Date.now()) && (o.free ?? freeMemory)() >= least * 1e6 + unseen()) break
+          if (!jobs.some((j) => j.after <= Date.now()) && room() >= least * 1e6) break
           const over = new AbortController()
           await Promise.race([...its, sleep(o.looksMs ?? 5000, AbortSignal.any([all, over.signal]))]).finally(() => over.abort())
         }
