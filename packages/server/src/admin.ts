@@ -69,7 +69,7 @@ const wishes = (way: NonNullable<HowReached["way"]>, at: string): string => ({
   straight: "wants Fenir’s app to reach it from anywhere, without a relay.",
   address: `wants Fenir to be reached at ${at}`,
 })[way]
-const byTailscale = "wants Fenir to be reached over Tailscale, a private network that only your own devices are in. Fenir installs it on its computer if it isn’t there, and you sign in on Tailscale’s page."
+const byTailscale = "wants Fenir to be reached over Tailscale, a private network for your devices. Fenir installs it on its computer if it isn’t there, and you sign in on Tailscale’s page. If the computer is in such a network already, that one is used, and everyone in it can open Fenir’s sign-in page."
 /** What is still to do, for a bot to say in its own words. */
 const toDo = { install: "Fenir is installing Tailscale on its computer.", "sign-in": "The person signs in at the link, which adds Fenir's computer to their Tailscale.", approve: "Their Tailscale wants them to approve Fenir's computer, at the link.", https: "They turn on HTTPS for their Tailscale at the link, once." }
 const onlyBots = '"bot" is only for model, task_model and what begins with bot_.'

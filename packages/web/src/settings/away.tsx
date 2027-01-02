@@ -19,7 +19,7 @@ const ways = (itself = false): Record<Pick, { name: string; what: string }> => (
   fenir: { name: say("Automatic", "how phones reach Fenir"), what: say("Phones find your Fenir from anywhere, encrypted from end to end. Where they can’t reach it straight, Fenir’s own relay passes on what it can’t read.") },
   relay: { name: say("A relay of your own"), what: say("The same, with a relay that you run on a small server on the internet.") },
   straight: { name: say("Without a relay"), what: say("Nothing in between. Your router has to let phones in, and in some networks that never works.") },
-  tailscale: { name: say("Tailscale", "a private network’s name"), what: say("A private network that only your own devices are in, for browsers too. Fenir installs it on its computer, and you sign in. Your phone needs its app.") },
+  tailscale: { name: say("Tailscale", "a private network’s name"), what: say("A private network for your devices, for browsers too. Fenir installs it on its computer, and you sign in. Your phone needs its app. If Fenir’s computer is in such a network already, that one is used, and everyone in it can open Fenir’s sign-in page.") },
   address: itself ? { name: say("An address of your own"), what: say("You take care of the way here, such as with a domain.") } : { name: say("Tailscale or an address of your own"), what: say("You take care of the way here. With Tailscale, a private network, every device needs its app.") },
   home: { name: say("Only at home"), what: say("Phones reach Fenir only in your own network.") },
 })
