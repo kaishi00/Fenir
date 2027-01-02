@@ -190,6 +190,7 @@ export function browserTool(chats: Chats, browser: Pick<BrowserOf, "act" | "take
       }
       try {
         const done: Done & { skipped?: true } = act ? (act.do === "attach" && await bring(a, chat, message, act, signal, waits, news)) || await browser.act(a, chat, act, signal, waits, news) : await askThem(a, chat, message, input.text, signal, remembers, waits, news)
+        if (done.done === "no" && !done.waits && !mayBrowse(db, chat)) throw new Refused(off) // also what waited for its turn until then
         remembers(done.waits === true && !done.skipped)
         waits(null)
         const files = await keep(a, chat, done.files ?? [], signal)
