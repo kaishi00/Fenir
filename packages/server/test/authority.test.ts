@@ -445,6 +445,15 @@ describe("information is not authority", { tags: ["authority.person"] }, () => {
       webs.push(all()[n])
       await h.a.ok(h.ana, "POST", `/v1/chats/${chat}/stop`, { message: (await h.a.messages(h.ana, chat)).at(-1)!.id })
       await h.a.answered(h.ana, chat)
+      if (there) continue
+      // One that runs already and reaches every site could send a file that comes now.
+      h.db.prepare("UPDATE commands SET state = 'sent' WHERE chat = ?").run(chat)
+      const file = randomUUID()
+      await h.a.ok(h.ana, "POST", "/v1/files", { id: file, name: "plan.txt", size: 0 })
+      await until("the file", async () => (await h.a.ok(h.ana, "GET", `/v1/files/${file}`)).file.state === "ready")
+      h.a.ai.next.push({ name: "run", input: { command: "ls", take: ["plan.txt"] } })
+      await h.a.ok(h.ana, "POST", `/v1/chats/${chat}/messages`, { id: randomUUID(), text: "And this", files: [file] })
+      assert.match((await h.a.answered(h.ana, chat)).text, /could send these files along/)
     }
     assert.deepEqual(webs, [true, undefined])
   })

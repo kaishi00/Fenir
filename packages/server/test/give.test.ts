@@ -190,6 +190,7 @@ describe("a file of the person in the bot's folder", { tags: ["file.take"] }, ()
     await h.run({ command: list, take: [codeOf(odd)] })
     fs.writeFileSync(path.join(h.work, "empty.dat"), "the bot's own")
     assert.match(await h.run({ command: list, take: ["empty.dat"] }), /is called "empty \(2\)\.dat"/)
+    assert.match(await h.run({ command: `${list} empty.dat; echo ran`, take: ["empty.dat"] }), /Nothing ran\. "empty\.dat" is called "empty \(2\)\.dat"/)
     assert.deepEqual([fs.readdirSync(h.work).sort(), fs.readFileSync(path.join(h.work, "empty.dat"), "utf8")], [["empty (2).dat", "empty.dat", "odd_ 1_2.bin"], "the bot's own"])
     assert.deepEqual(fs.readdirSync(path.join(h.work, "..", "tmp")).filter((n) => /^[0-9a-f-]{36}$/.test(n)), []) // the box has files of its own there
   })

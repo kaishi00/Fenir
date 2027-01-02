@@ -379,7 +379,7 @@ export const behaviors: Record<string, Behavior> = {
     promise: "A person can send any kind of file. What Fenir can't read arrives all the same: its bot hears what it is and says that it can't read it.",
   },
   "file.archive": {
-    promise: "A bot sees what is in a zip, .tar, .gz or .tar.gz, also in one inside another, and reads the files in it as it reads single ones. However much one unpacks to, its list is there and any file in it can be asked for.",
+    promise: "A bot sees what is in a zip, .tar, .gz or .tar.gz, also in one inside another, and reads the files in it as it reads single ones. What isn't read by itself is in the list, and any file in it can be asked for.",
   },
   "file.take": {
     promise: "A bot that may run commands can have files that its person gave it put into the folder of its commands, exactly as they came.",

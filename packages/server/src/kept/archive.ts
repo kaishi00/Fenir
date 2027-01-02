@@ -32,7 +32,7 @@ function filesInTar(tar: Buffer): Entry[] {
     const head = tar.subarray(at, at + 512)
     if (!head[0]) { at += 512; continue } // the end, or room that is left
     const number = head[124]! & 0x80 ? Number(head.readBigUInt64BE(128)) : parseInt(text(head.subarray(124, 136)).trim() || "0", 8), kind = String.fromCharCode(head[156]!), from = at + 512
-    if (!Number.isSafeInteger(number) || from + number > tar.length) throw new BadZip("damaged")
+    if (!Number.isSafeInteger(number) || number < 0 || from + number > tar.length) throw new BadZip("damaged")
     const data = tar.subarray(from, from + number), before = text(head.subarray(345, 500))
     at = from + Math.ceil(number / 512) * 512
     if (kind === "L") { longName = text(data); continue }
@@ -111,15 +111,16 @@ export async function read(bytes: Uint8Array<ArrayBuffer>, { library, page: firs
       let data: Buffer
       try { data = o.entry.read() } catch (e) { const no = said(e); if (!no) throw e; n++; yield { path: o.path, text: async () => `[It couldn't be read: ${no}.]` }; continue }
       const office = o.type === "application/zip" && isOffice(data) ? await textOf(data, o.type, library).catch(() => undefined) : undefined
-      if (office?.text !== undefined) { n++; yield { path: o.path, text: async () => office.text } } else yield* turns(data, o.type, o.path, `${o.path}/`, [...inside, sum])
+      if (office?.text !== undefined || office?.problem !== undefined) { n++; yield { path: o.path, text: async () => office.text ?? `[${office.problem}]` } } else yield* turns(data, o.type, o.path, `${o.path}/`, [...inside, sum])
     }
   }
   /** The one with this path, through the archives that it is in. */
   function find(bytes: Buffer, type: string, name: string, base: string): { entry: Entry; path: string } | undefined {
-    for (const entry of filesIn(bytes, type, name)) {
-      const path = pathOf(`${base}${entry.path}`)
-      if (path === only) return { entry, path }
-      if (only!.startsWith(`${path}/`) && !entry.problem) { const data = entry.read(), type = lookOf(data.subarray(0, toTell), false); if (isArchive(type)) return find(data, type, path, `${path}/`) }
+    const all = filesIn(bytes, type, name).map((entry) => ({ entry, path: pathOf(`${base}${entry.path}`) })), it = all.find((x) => x.path === only)
+    if (it) return it
+    for (const { entry, path } of all) if (only!.startsWith(`${path}/`) && !entry.problem) {
+      const data = entry.read(), type = lookOf(data.subarray(0, toTell), false), inner = isArchive(type) ? find(data, type, path, `${path}/`) : undefined
+      if (inner) return inner
     }
     return undefined
   }

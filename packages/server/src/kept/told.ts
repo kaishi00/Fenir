@@ -55,7 +55,7 @@ type Row = { message: string; nr: number; name: string; file: string | null; typ
 export function tell(db: Db, chat: string, { before, reads, room }: { before: string; reads: boolean; room: number | null }): void {
   const rows = db.prepare(`SELECT x.message, x.nr, x.name, x.file, f.type, f.state, f.problem, f.size, f.heard, EXISTS (SELECT 1 FROM files c WHERE c.small_of = f.id AND c.state = 'ready') AS copied, l.id AS long, coalesce(l.tokens, 0) AS tokens FROM message_files x JOIN messages m ON m.id = x.message JOIN chats c ON c.id = m.chat
     LEFT JOIN files f ON f.id = x.file LEFT JOIN long l ON l.id = (SELECT id FROM long WHERE file = f.id AND bot IN ${botsOf} AND whole = 1 ORDER BY bot <> c.bot LIMIT 1) WHERE m.chat = ? AND x.told IS NULL AND m.created < (SELECT created FROM messages WHERE id = ?) ORDER BY x.message, x.nr`).all(chat, before) as Row[]
-  const save = db.prepare("UPDATE message_files SET told = ?, went = ?, whole = ? WHERE message = ? AND nr = ?"), pieces = db.prepare("SELECT page, text FROM pieces WHERE long = ? ORDER BY at")
+  const save = db.prepare("UPDATE message_files SET told = ?, went = ?, whole = ? WHERE message = ? AND nr = ?"), nothing = db.prepare("SELECT 1 FROM pieces WHERE long = ?1 AND at = 1 AND instr(text, ?2) = 1"), pieces = db.prepare("SELECT page, text FROM pieces WHERE long = ? ORDER BY at")
   const most = Math.floor(partOfRoom * (room ?? roomUnknown)), around = (r: Row) => 80 + Math.ceil(Buffer.byteLength(nameOf(r.name) + (r.problem ?? "")) / 4) // tokens of what is said beside the text
   for (const all of Map.groupBy(rows, (r) => r.message).values()) {
     const got = shares(all.map((r) => (r.long === null ? 0 : Math.min(reads ? mostInResult : Infinity, r.tokens + around(r)))), most)
@@ -81,7 +81,7 @@ export function tell(db: Db, chat: string, { before, reads, room }: { before: st
         put(`${name}: ${r.file === null ? "the person deleted it before you got it." : r.state === "failed" ? `you didn't get it. ${r.problem}` : "it hadn't arrived when they wanted an answer."}`)
         continue
       }
-      if (r.state === "ready" && r.problem !== null) { put(`${name}, ${codeOf(r.long)}, ${r.size} bytes. It came whole, but you can't read what is in it. ${r.problem} If they ask what is in it, say that.`); continue }
+      if (r.state === "ready" && r.problem !== null && nothing.get(r.long, `[${r.problem}]`.slice(0, 200))) { put(`${name}, ${codeOf(r.long)}, ${r.size} bytes. It came whole, but you can't read what is in it. ${r.problem} If they ask what is in it, say that.`); continue }
       const code = codeOf(r.long), bytes = Math.max(0, got[i]! - around(r)) * 4
       let text = "", size = 0, page: unknown = null, all = true
       for (const p of pieces.iterate(r.long)) {
@@ -91,7 +91,7 @@ export function tell(db: Db, chat: string, { before, reads, room }: { before: st
         text += more; size = larger
         if (!all) break
       }
-      if (all) { put(`${name}, ${code}.${known} This is all of it.\n\n${plain(text)}`); continue }
+      if (all) { put(`${name}, ${code}.${known} ${isArchive(r.type) ? "This is all that was read of it" : "This is all of it"}.\n\n${plain(text)}`); continue }
       const some = text.slice(0, fits(text, bytes)), went = Math.floor(Buffer.byteLength(some) / 4), missing = r.problem === null ? "" : ` ${r.problem}` // it stands behind the rest, which this model may never see
       if (reads) put(`${name}, ${code}, about ${r.tokens} tokens.${known}${missing} ${some ? "This is only its beginning. " : ""}Use \`read\` with its code to get the rest or to find something in it.${some && `\n\n${plain(some)}`}`)
       else put(`${name}, ${code}.${known} Only the first ${went} of about ${r.tokens} tokens are here, and you can't get the rest. Say so if the answer could be there.${missing}${some && `\n\n${plain(some)}`}`, went)

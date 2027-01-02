@@ -271,7 +271,13 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, le
         if (never) throw new Refused(never)
         if (!there && work().of(a, chat)) note = await work().ready(a, chat, signal)
         const took: string[] = []
-        for (const f of theirs.map((what) => o.files!.forFolder(a, chat, what as string))) { const as = await o.files!.take(a, chat, f, signal); if (as !== f.name) took.push(`${JSON.stringify(f.name)} is called ${JSON.stringify(as)} in the folder.`) }
+        if (theirs.length && boxed && carriesIn(db, chat, "", true) && db.prepare("SELECT 1 FROM commands WHERE state <> 'settled' AND command ->> 'job' = ? AND command ->> 'web' = 1").get(chat)) throw new Refused("A command of this chat still runs that reaches every site, and it could send these files along. Wait until it ends or stop it, and then ask again.")
+        for (const f of theirs.map((what) => o.files!.forFolder(a, chat, what as string))) {
+          const as = await o.files!.take(a, chat, f, signal)
+          if (as === f.name) continue
+          if (command.includes(f.name) && !command.includes(as)) throw new Refused(`Nothing ran. ${JSON.stringify(f.name)} is called ${JSON.stringify(as)} in the folder, and the command has the other name. Ask again with the right one.`)
+          took.push(`${JSON.stringify(f.name)} is called ${JSON.stringify(as)} in the folder.`)
+        }
         if (theirs.length && work().of(a, chat)) took.push("Git leaves out what was put there. Copy it if it has to be in the repository.")
         note = [note, ...took].filter(Boolean).join("\n")
         const later: Later = { part, what: x, command, ...(boxed ? { boxed } : {}) }, open = wants.filter((h) => !own.includes(h) && !approvals.allowed(a, chat, "site", h))

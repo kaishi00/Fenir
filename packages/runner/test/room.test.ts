@@ -52,6 +52,9 @@ test("a file of the person comes into the folder of its chat and nowhere else, a
     for (const name of ["../b.txt", "..", ".", "", "/b.txt", "x\\b.txt"]) await assert.rejects(take(name, ["x"]), name)
     for (const job of ["../../s-ben/jobs", "..", ""]) await assert.rejects(take("b.txt", ["x"], { job }), job)
     await assert.rejects(take("b.txt", ["x"], { file: "../b" }))
+    fs.writeFileSync(path.join(work, ".fenir-coming-old"), "half") // the last time it ended in between
+    await take("c.txt", ["x"])
+    fs.rmSync(path.join(work, "c.txt"))
     // A repository leaves it out of what it commits.
     fs.mkdirSync(path.join(work, ".git", "info"), { recursive: true })
     await take("b [1].txt", ["x"])

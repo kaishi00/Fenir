@@ -76,6 +76,8 @@ function save(at: string, text: string): void {
 type Asked = Record<string, unknown>
 /** Files that are being handed over, by the number they were opened with. */
 const handing = new Map<number, { fd: number; size: number }>()
+/** What a file is called in the folder until it is whole. */
+const coming = ".fenir-coming-"
 /** Whether two files of the same size hold the same. */
 function sameIn(one: string, other: string): boolean {
   const open: number[] = []
@@ -150,7 +152,7 @@ const does: Record<string, (x: Asked) => unknown> = {
   handed(x) { const f = handing.get(Number(x.id)); handing.delete(Number(x.id)); if (f) fs.closeSync(f.fd); return {} },
   /** One part of a file that its person gave the bot. With the last one it gets its place, never that of another file. Gives how it is called here, and whether it was here already. */
   bring(x) {
-    const from = path.join(temporary, String(x.file)), name = String(x.name)
+    const from = path.join(temporary, String(x.file)), aside = path.join(work, `${coming}${String(x.file)}`), name = String(x.name)
     if (x.end === true) { fs.rmSync(from, { force: true }); return {} }
     fs.writeFileSync(from, Buffer.from(String(x.bytes), "base64"), { flag: x.from === 0 ? "wx" : "a" })
     const size = fs.statSync(from).size
@@ -166,10 +168,17 @@ const does: Record<string, (x: Asked) => unknown> = {
           const list = fs.openSync(path.join(info, "exclude"), fs.constants.O_WRONLY | fs.constants.O_APPEND | fs.constants.O_CREAT | (fs.constants.O_NOFOLLOW ?? 0))
           try { fs.writeSync(list, `\n/${as.replace(/[\\*?[\] ]/g, "\\$&")}\n`) } finally { fs.closeSync(list) }
         }
-        fs.copyFileSync(from, at, fs.constants.COPYFILE_EXCL)
+        // All of it or nothing has that name, also if this ends in between.
+        for (const left of fs.readdirSync(work)) if (left.startsWith(coming)) fs.rmSync(path.join(work, left), { force: true })
+        fs.copyFileSync(from, aside, fs.constants.COPYFILE_EXCL)
+        try { fs.linkSync(aside, at) } catch (e) {
+          if ((e as NodeJS.ErrnoException).code === "EEXIST") throw e
+          if (fs.lstatSync(at, { throwIfNoEntry: false })) throw e
+          fs.renameSync(aside, at) // a disk without links
+        }
         return { name: as, had: false }
       }
-    } finally { fs.rmSync(from, { force: true }) }
+    } finally { for (const f of [from, aside]) fs.rmSync(f, { force: true }) }
   },
   async search(x) {
     const files = typeof x.files === "string" && x.files ? [`:(glob)${x.files.includes("/") ? x.files : `**/${x.files}`}`] : []

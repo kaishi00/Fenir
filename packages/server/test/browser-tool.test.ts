@@ -15,6 +15,7 @@ import { openAsks } from "../../runner/src/asks.ts"
 import { parseBrowserView, parseFile, type BrowserView, type Did } from "@fenir/protocol"
 import { clip as media } from "../../../e2e/clips.ts"
 import { until } from "../../runner/test/helpers.ts"
+import { zipped } from "../src/zip.ts"
 import { app, model } from "./app.ts"
 import { unreadable } from "../src/long/store.ts"
 import type { Model } from "@fenir/engine"
@@ -427,6 +428,15 @@ describe("files between a page and a chat", { tags: ["browser.files"] }, () => {
     assert.equal(parseFile((await a.ok(ana, "GET", `/v1/files/${file}`)).file).chats.length, 1)
     // It is no file that the bot wrote, so it doesn't write over it.
     assert.match((await use("make_file", { name: "x.md", content: "x", replaces: code })).text, /stays as it is/)
+  })
+
+  test("what the person typed on a site isn't read out of an archive from there either", { tags: ["browser.secrets", "file.archive"] }, async (t) => {
+    const bytes = zipped([{ path: "a.txt", data: Buffer.from("Your code is tulip-4711, keep it.") }]), { a, ana, use } = await shop(t, { "all.zip": bytes }, ["tulip-4711"])
+    const code = /f-[0-9a-f]{8}/.exec((await use("browser", { do: "click", ref: "e1", page: 3 })).text)![0], whole = (await use("read", { what: code, piece: 2 })).text
+    assert.match(whole, /Your code is /)
+    a.db(ana).prepare("DELETE FROM pieces WHERE at > 1").run() // so that it has to open the archive again
+    for (const text of [whole, (await use("read", { what: `${code}/a.txt` })).text]) assert.doesNotMatch(text, /tulip/)
+    assert.match((await use("read", { what: `${code}/a.txt` })).text, /typed something that you can't read/)
   })
 
   test("sound and video from a page come too, and one too large for a page is never asked about", { tags: ["browser.attach", "file.play"] }, async (t) => {

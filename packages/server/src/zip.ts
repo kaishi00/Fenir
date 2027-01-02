@@ -85,9 +85,12 @@ export function entriesIn(zip: Buffer, mostFiles: number, loose = false): Entry[
       if (all.length === mostFiles) no(`it holds more than ${mostFiles} files.`)
       if (!loose) safePath(path)
       if (problem) { all.push({ path, size: whole, problem: flags & 1 ? "it has a password" : kind && kind !== 0x8000 ? "it is a link or something else that isn't a file" : "it is packed in a way that Fenir doesn't know", read: () => no(problem), head: () => no(problem) }); continue }
-      if (where + 30 > start || zip.readUInt32LE(where) !== fileMark) no(broken)
-      const from = where + 30 + zip.readUInt16LE(where + 26) + zip.readUInt16LE(where + 28)
-      if (from + packed > start) no(broken)
+      const begins = where + 30 <= start && zip.readUInt32LE(where) === fileMark, from = begins ? where + 30 + zip.readUInt16LE(where + 26) + zip.readUInt16LE(where + 28) : Infinity
+      if (from + packed > start) {
+        if (!loose) no(broken)
+        all.push({ path, size: whole, problem: "it is damaged", read: () => no(broken), head: () => no(broken) }) // the others can still be whole
+        continue
+      }
       all.push({
         path, size: whole,
         read() {
@@ -98,8 +101,9 @@ export function entriesIn(zip: Buffer, mostFiles: number, loose = false): Entry[
         },
         head(bytes) {
           try { // what little is given to it unpacks to at most a thousand times as much
-            const raw = zip.subarray(from, from + Math.min(packed, bytes))
-            return method === 0 ? raw : inflateRawSync(raw, { finishFlush: constants.Z_SYNC_FLUSH })
+            const some = (most: number) => { const raw = zip.subarray(from, from + Math.min(packed, most)); return method === 0 ? raw : inflateRawSync(raw, { finishFlush: constants.Z_SYNC_FLUSH }) }
+            const few = some(Math.min(bytes, 512)) // one that unpacks to very much needs only these
+            return few.length >= bytes || packed <= 512 ? few : some(bytes)
           } catch (e) { return damaged(e) }
         },
       })

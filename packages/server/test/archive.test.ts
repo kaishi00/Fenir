@@ -84,6 +84,9 @@ describe("an archive", { tags: ["file.archive"] }, () => {
     assert.match(await one(bytes, "more.zip"), /^# more\.zip\n\nAn archive with one file/)
     const picture = await readOne(bytes, { name: "x", type: "application/zip", most: null, only: "photo.jpg" }, never)
     assert.deepEqual([picture.type, Buffer.from(picture.texts[0]!.text, "base64")], ["image/jpeg", files[3]!.data])
+    const alike = zip(f("b.zip", inner), f("b.zip/notes.txt", "Beside it"))
+    assert.match(await one(alike, "b.zip/notes.txt"), /Beside it/)
+    assert.match(await one(alike, "b.zip/deep/b.txt"), /blue tile/)
     assert.match(await why(one(bytes, "../a.txt")), /no file with this path/)
     assert.match(await why(one(bytes, "tool.exe")), /can't be read: Fenir can't read this kind/)
     assert.match(await why(one(bytes, "empty.txt")), /no text/)
@@ -103,7 +106,14 @@ describe("an archive", { tags: ["file.archive"] }, () => {
     wrong.writeUInt32LE(7, wrong.indexOf(Buffer.from([0x50, 0x4b, 1, 2])) + 16)
     const rest = await read(t, wrong)
     assert.deepEqual([rest.of("bad.txt"), rest.of("good.txt")], ["[It couldn't be read: it is damaged.]", "Good"])
-    for (const bytes of [zip(f("a.txt", "a")).subarray(0, 40), tarred([f("a.txt", "a".repeat(2000))]).subarray(0, 1024), gzipSync("a".repeat(9999)).subarray(0, 30)]) assert.match(await why(read(t, bytes)), /damaged/)
+    const lost = zip(f("good.txt", "Good"), f("bad.txt", "x".repeat(100)))
+    lost[lost.indexOf(Buffer.from([0x50, 0x4b, 3, 4]), 4)] = 0
+    const left = await read(t, lost)
+    assert.match(left.list, /- bad\.txt \(100 bytes\): it is damaged/)
+    assert.equal(left.of("good.txt"), "Good")
+    const back = tarred([f("a.txt", "a")])
+    back.write("-0000001000\0", 124)
+    for (const bytes of [back, zip(f("a.txt", "a")).subarray(0, 40), tarred([f("a.txt", "a".repeat(2000))]).subarray(0, 1024), gzipSync("a".repeat(9999)).subarray(0, 30)]) assert.match(await why(read(t, bytes)), /damaged/)
   })
   test("a large zip, whose numbers are written behind its list", () => {
     const small = zip(f("a.txt", "A")), end = small.length - 22, far = Buffer.alloc(56 + 20)
@@ -138,6 +148,10 @@ test("a bot reads on in one, asks for what wasn't read, and no other bot can", {
   assert.ok(Number(after) > Number(before))
   assert.match(await ask({ what: `${code}/huge.txt` }), /The start\nfiller/)
   assert.equal(pieces(), after) // it is there now
+  // What is looked for in one file, or a piece of it, is never from another.
+  assert.match(await ask({ what: `${code}/a.txt`, words: "key tile" }), /Nothing in this file has these words/)
+  assert.match(await ask({ what: `${code}/in/book.md`, words: "key tile" }), /blue tile/)
+  assert.match(await ask({ what: `${code}/in/book.md`, piece: 1 }), /of another file in it/)
   assert.match(await ask({ what: `${code}/none.txt` }), /no file with this path/)
   await a.ok(ana, "PATCH", `/v1/chats/${chat}`, { model: { account: a.chat.length ? (await a.ok(ana, "GET", `/v1/chats/${chat}`)).chat.model.account : "", model: "seeing" } })
   assert.match(await ask({ what: `${code}/photo.jpg` }), /This is a picture[^]*"photo\.jpg" in it/)

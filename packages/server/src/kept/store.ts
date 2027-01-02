@@ -66,7 +66,7 @@ const ofItself = `EXISTS (SELECT 1 FROM files v WHERE (v.id = f.id OR v.first = 
 /** Where paper has another size than in the rest of the world, by the time zone. */
 const letters = /^(?:US\/|Canada\/|Pacific\/Honolulu$|America\/(?!Argentina|Araguaina|Asuncion|Bahia|Belem|Boa_Vista|Buenos_Aires|Campo_Grande|Cuiaba|Eirunepe|Fortaleza|Guayaquil|La_Paz|Lima|Maceio|Manaus|Montevideo|Noronha|Porto_|Recife|Rio_Branco|Santarem|Sao_Paulo))/
 
-type Row = { id: string; disk: string; name: string; type: string | null; size: number; has: number; last: number; small_of: string | null; sent: number; created: number; state: "arriving" | "reading" | "ready" | "failed"; problem: string | null; source: Writing | null; wide: number | null; first: string | null; maker: string | null; voice: number; heard: "waits" | "done" | "said" | "none" | "failed" | null; through: number | null; language: string | null; words: string | null; unheard: string | null; was: string | null; wants: string | null }
+type Row = { id: string; disk: string; name: string; type: string | null; size: number; has: number; last: number; small_of: string | null; sent: number; created: number; state: "arriving" | "reading" | "ready" | "failed"; problem: string | null; source: Writing | null; hides: number; wide: number | null; first: string | null; maker: string | null; voice: number; heard: "waits" | "done" | "said" | "none" | "failed" | null; through: number | null; language: string | null; words: string | null; unheard: string | null; was: string | null; wants: string | null }
 
 /** A piece that doesn't go on from what is here. `has`: from where the file does. */
 export class Gap extends Refused {
@@ -154,7 +154,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
   /** What was read from it, beside it. */
   const textAt = (a: Access, disk: string) => `${at(a, disk)}.text`
   function wipe(a: Access, disks: string[]): void {
-    for (const d of disks) for (const file of [at(a, d), textAt(a, d), `${at(a, d)}.sound`, `${at(a, d)}.stills`, `${at(a, d)}.glance`, `${at(a, d)}.inside`]) {
+    for (const d of disks) for (const file of [at(a, d), textAt(a, d), `${at(a, d)}.sound`, `${at(a, d)}.stills`, `${at(a, d)}.glance`, `${at(a, d)}.inside`, `${textAt(a, d)}.next`]) {
       try { fs.rmSync(file, { force: true, maxRetries: 3, retryDelay: 50 }) } catch (e) { console.error(`A file couldn't be deleted yet: ${(e as NodeJS.ErrnoException).code ?? ""}`) } // the next start does
     }
   }
@@ -261,6 +261,10 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
   }
   /** Those of a file that isn't a picture, or won't come to anything. */
   const dropCopies = (db: Db, id: string): string[] => db.prepare("DELETE FROM files WHERE small_of = ? RETURNING disk").all(id).map((r) => r.disk as string)
+  /** How much of one file in an archive comes through the server's own memory, which everybody shares. Longer ones are read into a file with the archive. */
+  const mostHere = 256 * 2 ** 20
+  /** What came from a page after the person typed something secret there can have that in it. */
+  const hides = (name: string) => `${JSON.stringify(name.slice(0, 200))} came from a site where the person typed something that you can't read, and may have it in it. If they add the file to a message themselves, you can use it.`
   const noCopy = "This picture couldn't be opened, so your bot can't see it."
   /** A picture that nobody could make a copy of is there without one. */
   function goWithout(a: Access, id: string): void {
@@ -311,6 +315,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
     try {
       f = any(db, id)
       if (f?.state === "reading") {
+        if (!f.size) { await fs.promises.mkdir(folder(a), { recursive: true, mode: 0o700 }); await fs.promises.writeFile(at(a, f.disk), "", { flag: "a", mode: 0o600 }) } // nothing of it comes
         const from = at(a, f.disk), media = f.small_of === null ? mediaOf(await headOf(from)) : undefined
         let broken: string | undefined
         const type = media && await played(from, media).catch((e) => { if (e instanceof Refused && !f!.voice) return void (broken = e.message); throw e }) // one that isn't whole is there as any other file
@@ -500,7 +505,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
     return true
   }
   /** Adds one to the answer that is being written in this chat, once `write` put its bytes there. */
-  async function add(a: Access, chat: string, f: { id: string; disk: string; name: string; type: string; size: number; source: Writing | null; problem?: string | undefined; folder?: boolean; looks?: { wide: number; high: number } | undefined; before: { id: string; first: string } | undefined }, stopped: AbortSignal, write: () => Promise<void>): Promise<void> {
+  async function add(a: Access, chat: string, f: { id: string; disk: string; name: string; type: string; size: number; source: Writing | null; problem?: string | undefined; folder?: boolean; hides?: boolean; looks?: { wide: number; high: number } | undefined; before: { id: string; first: string } | undefined }, stopped: AbortSignal, write: () => Promise<void>): Promise<void> {
     const db = chats.open(a), { bot } = chats.get(a, chat)
     try {
       roomFor(f.size)
@@ -512,7 +517,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
         const message = db.prepare("SELECT id FROM messages WHERE chat = ? AND state = 'writing'").get(chat)?.id as string | undefined, limit = limitOf(a.person)
         if (message === undefined || (f.before && !find(db, f.before.id))) throw new NotFound()
         if (limit !== null && usedBy(db) + f.size > limit) throw noRoom()
-        db.prepare("INSERT INTO files (id, disk, name, type, size, has, last, created, sent, state, made, problem, source, wide, high, first, maker) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 'ready', ?, ?, ?, ?, ?, ?, ?)").run(f.id, f.disk, f.name, f.type, f.size, f.size, now(), now(), message, f.problem ?? null, f.source, f.looks?.wide ?? null, f.looks?.high ?? null, ...(f.source === null ? [null, null] : [f.before?.first ?? f.id, bot]))
+        db.prepare("INSERT INTO files (id, disk, name, type, size, has, last, created, sent, state, made, problem, source, wide, high, first, maker, hides) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 'ready', ?, ?, ?, ?, ?, ?, ?, ?)").run(f.id, f.disk, f.name, f.type, f.size, f.size, now(), now(), message, f.problem ?? null, f.source, f.looks?.wide ?? null, f.looks?.high ?? null, ...(f.source === null ? [null, null] : [f.before?.first ?? f.id, bot]), Number(f.hides ?? false))
         db.prepare("INSERT INTO file_bots (file, bot) VALUES (?, ?)").run(f.id, bot)
         // Whoever the person gave it to gets the new version too.
         if (f.before) db.prepare(`INSERT INTO file_bots (file, bot) SELECT ?1, b.bot FROM file_bots b JOIN files f ON f.id = b.file WHERE b.file = ?2 AND b.given = 1 AND b.bot <> ?3 AND NOT ${ofItself}`).run({ 1: f.id, 2: f.before.id, 3: bot })
@@ -571,7 +576,8 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
     /** Goes on with what the last stop left. */
     start: () => everyoneBut("Files couldn't be looked through", (a) => {
       const db = chats.open(a), known = new Set(db.prepare("SELECT disk FROM files WHERE state <> 'failed'").all().map((r) => r.disk as string)), there = fs.existsSync(folder(a)) ? fs.readdirSync(folder(a)) : []
-      wipe(a, [...new Set(there.map((n) => n.replace(/\.(?:text|sound|stills|glance|inside)$/, "")))].filter((n) => !known.has(n)))
+      wipe(a, [...new Set(there.map((n) => n.replace(/\.(?:text|sound|stills|glance|inside|text\.next)$/, "")))].filter((n) => !known.has(n)))
+      for (const n of there) if (/\.(?:inside|glance|next)$/.test(n)) fs.rmSync(path.join(folder(a), n), { force: true }) // nothing goes on with these
       sweep(a)
       db.exec("UPDATE files SET through = NULL, unheard = NULL WHERE heard = 'waits' AND (through IS NOT NULL OR unheard IS NOT NULL)") // it begins anew
       for (const f of db.prepare("SELECT id FROM files WHERE heard = 'waits'").all()) void listen(a, f.id as string)
@@ -606,7 +612,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
       wipe(a, old)
       if (made && !size) { // nothing of it comes any more
         if (of) goWithout(a, of.id)
-        else { fs.mkdirSync(folder(a), { recursive: true, mode: 0o700 }); fs.writeFileSync(at(a, disk), "", { mode: 0o600 }); read(a, id) }
+        else read(a, id)
       }
       if (made && !of) tell(a.person)
       return shown(db)(any(db, id)!)
@@ -743,7 +749,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
     async got(a: Access, chat: string, { name, from, bring, secrets = [] }: { name: string; from: "page" | "folder"; bring(put: (piece: Buffer) => Promise<void>, size: (n: number) => void): Promise<void>; secrets?: string[] }, stopped: AbortSignal): Promise<string> {
       const as = named(name), id = randomUUID(), disk = randomUUID(), { bot } = chats.get(a, chat), end = AbortSignal.any([stopped, signal])
       let type = "application/octet-stream", reads = false, size = 0, looks: { wide: number; high: number } | undefined, problem: string | undefined
-      const f = { id, disk, name: as, get type() { return type }, get size() { return size }, get looks() { return looks }, get problem() { return problem }, source: null, folder: from === "folder", before: undefined }
+      const f = { id, disk, name: as, get type() { return type }, get size() { return size }, get looks() { return looks }, get problem() { return problem }, source: null, folder: from === "folder", hides: secrets.length > 0, before: undefined }
       await inTurn(`${a.space}/making`, () => add(a, chat, f, stopped, async () => {
         const file = at(a, disk), to = await fs.promises.open(file, "wx", 0o600), { file: most, media: mostMedia } = largest()
         let media: string | undefined, sure = 0
@@ -801,6 +807,7 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
       const db = chats.open(a), all = filesOf(db, chats.get(a, chat).bot, what, chat), f = all.find((x) => x.name === what) ?? all[0]
       if (!f) throw new Refused(`You have no file with the code or name ${JSON.stringify(what.slice(0, 200))}.`)
       if (f.state === "failed" || f.state === "arriving") throw new Refused(`${JSON.stringify(f.name)} isn't here.`)
+      if (f.hides) throw new Refused(hides(f.name))
       return { id: f.id, name: f.name, size: f.size, async read(from, size) {
         const file = await fs.promises.open(at(a, f.disk))
         try { const b = Buffer.alloc(size); return b.subarray(0, (await file.read(b, 0, size, from)).bytesRead) } finally { await file.close() }
@@ -848,7 +855,8 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
     async inside(a: Access, bot: string, chat: string, code: string, only: string, stopped: AbortSignal): Promise<{ texts: { text: string; page?: number }[] } | { picture: { jpeg: string; width: number; height: number }; code: string }> {
       const db = chats.open(a), f = filesOf(db, bot, code, chat)[0], end = AbortSignal.any([stopped, signal])
       if (f?.state !== "ready" || !isArchive(f.type)) throw new Refused("This file isn't here.")
-      const { type, texts } = await readOne({ file: at(a, f.disk) }, { name: f.name, type: f.type!, most: mostIn(f.size), only }, end, reading ?? { ...limitsFor(f.size, memory(), 0) })
+      if (f.hides) throw new Refused(hides(f.name))
+      const { type, texts } = await readOne({ file: at(a, f.disk) }, { name: f.name, type: f.type!, most: mostIn(f.size), only }, end, reading ?? { ...limitsFor(f.size, memory(), 0), output: mostHere })
       if (!isPicture(type ?? "")) return { texts }
       const bytes = Buffer.from(texts[0]!.text, "base64"), small = type === "image/jpeg" ? bare(bytes) : undefined
       if (small && Math.max(small.wide, small.high) <= longestSide && small.bytes.length <= largestCopy) return { picture: { jpeg: small.bytes.toString("base64"), width: small.wide, height: small.high }, code: codeOf(f.id) }

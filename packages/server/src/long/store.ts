@@ -151,7 +151,7 @@ export function openLong(server: Server, chats: Chats, leftIn: (a: Access, chat:
     // Two bots can each have a text of one file, and it is the same.
     if (rows.length === 1 || (rows.length && (start === undefined || (rows[0]!.file !== null && rows[0]!.file === rows[1]!.file)))) return rows[0]!
     // A file is known by its name too, since the message that it came with can be in another chat.
-    const files = db.prepare(`SELECT id, kind, (SELECT type FROM files WHERE id = l.file) AS type, name, address, tokens, gap, (SELECT count(*) FROM pieces WHERE long = l.id) AS pieces FROM long l WHERE (bot = ?1 OR ${handedIn("?2")}) AND kind = 'file' AND whole = 1 AND ${given} ORDER BY created DESC, rowid DESC`).all({ 1: bot, 2: chat }) as Row[], low = (x: string) => short(x, 1000).toLowerCase()
+    const files = db.prepare(`SELECT id, kind, file, (SELECT type FROM files WHERE id = l.file) AS type, name, address, tokens, gap, (SELECT count(*) FROM pieces WHERE long = l.id) AS pieces FROM long l WHERE (bot = ?1 OR ${handedIn("?2")}) AND kind = 'file' AND whole = 1 AND ${given} ORDER BY created DESC, rowid DESC`).all({ 1: bot, 2: chat }) as Row[], low = (x: string) => short(x, 1000).toLowerCase()
     const same = files.find((f) => low(f.name) === low(what)), like = same ? [same] : files.filter((f) => low(what) && low(f.name).includes(low(what)))
     if (like.length === 1) return like[0]!
     const some = (like.length ? like : files).slice(0, mostNamed)
@@ -192,7 +192,10 @@ export function openLong(server: Server, chats: Chats, leftIn: (a: Access, chat:
   }
 
   /** Where a file in an archive begins, if its text is here. */
-  const beginsAt = (db: Db, long: string, path: string) => db.prepare("SELECT at FROM pieces p WHERE long = ?1 AND page IS NOT NULL AND instr(text, ?2) = 1 AND NOT EXISTS (SELECT 1 FROM pieces WHERE long = ?1 AND at = p.at - 1 AND page = p.page) ORDER BY at LIMIT 1").get({ 1: long, 2: headOf(path) })?.at as number | undefined
+  /** Where the text of a file in an archive begins, unless reading it failed, which can go better another time. */
+  const beginsAt = (db: Db, long: string, path: string) => db.prepare("SELECT at FROM pieces p WHERE long = ?1 AND page IS NOT NULL AND instr(text, ?2) = 1 AND instr(text, ?2 || ?3) <> 1 AND NOT EXISTS (SELECT 1 FROM pieces WHERE long = ?1 AND at = p.at - 1 AND page = p.page) ORDER BY at LIMIT 1").get({ 1: long, 2: headOf(path), 3: "[It couldn't be read: " })?.at as number | undefined
+  /** The pages of a file in an archive, and of those in it if it is one itself. */
+  const pagesOf = (db: Db, long: string, path: string) => db.prepare("SELECT page FROM pieces p WHERE long = ?1 AND page IS NOT NULL AND (instr(text, ?2) = 1 OR instr(text, ?3) = 1) AND NOT EXISTS (SELECT 1 FROM pieces WHERE long = ?1 AND at = p.at - 1 AND page = p.page)").all({ 1: long, 2: headOf(path), 3: `# ${path}/` }).map((r) => r.page as number)
   const adding = new Map<string, Promise<unknown>>()
   /** Puts what is read of an archive later behind the rest of it. Gives where that begins. */
   async function append(a: Access, long: string, path: string, texts: { text: string; page?: number }[]): Promise<number> {
@@ -235,7 +238,7 @@ export function openLong(server: Server, chats: Chats, leftIn: (a: Access, chat:
       if (typeof what !== "string" || (words !== undefined && typeof words !== "string") || (piece !== undefined && !Number.isSafeInteger(piece))) throw new Refused("`what` and `words` are texts, and `piece` is a number.")
       const db = chats.open(a), { bot } = chats.get(a, chat), within = /^\[?(f-[A-Za-z0-9][A-Za-z0-9-]{7})\]?\/(.+)$/s.exec(what.trim()), given = open && known(db, chat, what), address = given ?? (open && tidy(what)), held = given === undefined && address !== undefined && whyHeld(db, chat, address)
       if (held) throw new Refused(held)
-      let only: number | undefined // a file in an archive, and all that is shown
+      let only: number | undefined, pages: number[] | undefined // a file in an archive, and all that is shown
       if (within) {
         await files?.().ready(a, bot, signal)
         what = within[1]!
@@ -244,15 +247,15 @@ export function openLong(server: Server, chats: Chats, leftIn: (a: Access, chat:
         room(a, chat)
         only = beginsAt(db, r.id, path)
         if (only === undefined) {
-          const got = await files!().inside(a, bot, chat, codeOf(r.id), path, signal)
+          const got = await files!().inside(a, bot, chat, codeOf(r.file ?? r.id), path, signal)
           if ("picture" in got) {
             if (sees === false) throw new Refused("This is a picture, and you can't see pictures.")
             return { text: `<outside>${pictureTop}${got.code}, "${short(r.name)}", "${short(path, 400)}" in it. You have it only for this answer, so note what matters.\n</outside>`, picture: got.picture }
           }
           only = await append(a, r.id, path, got.texts)
         }
+        pages = pagesOf(db, r.id, path)
         if (piece === undefined && !(words as string | undefined)?.trim()) piece = only
-        else only = undefined
       } else if (address === undefined) {
         await files?.().ready(a, bot, signal)
         const picture = await files?.().pictureFor(a, bot, what, chat)
@@ -269,15 +272,16 @@ export function openLong(server: Server, chats: Chats, leftIn: (a: Access, chat:
       if (piece !== undefined) {
         const p = one(piece as number)
         if (!p) throw new Refused(`It has ${r.pieces} pieces.`)
+        if (pages && !pages.includes(p.page!)) throw new Refused(`This piece is of another file in it. The one that you named begins at piece ${only}.`)
         // Those of a file with pages can be short, and each call takes a round.
         const some = [p], as = (p: Found) => `[${place(p)}]\n${p.text}`
-        for (let next = one(p.at + 1), size = Buffer.byteLength(as(p)); next && (only === undefined || next.page === p.page) && (size += Buffer.byteLength(as(next)) + 2) <= tokens * 4 - 500; next = one(next.at + 1)) some.push(next)
+        for (let next = one(p.at + 1), size = Buffer.byteLength(as(p)); next && (!pages || next.page === p.page) && (size += Buffer.byteLength(as(next)) + 2) <= tokens * 4 - 500; next = one(next.at + 1)) some.push(next)
         return { text: some.length === 1 ? shown(r, place(p), p.text, tokens) : shown(r, `pieces ${p.at} to ${some.at(-1)!.at} of ${r.pieces}`, some.map(as).join("\n\n"), tokens), ...did }
       }
       if (words?.trim()) {
-        const forgot = forgotIn(db, chat), found = await threads.ask(server.fileOf(a), { long: r.id, words, bytes: tokens * 4 - 500 }) as Found[]
+        const forgot = forgotIn(db, chat), found = await threads.ask(server.fileOf(a), { long: r.id, words, bytes: tokens * 4 - 500, ...(pages ? { pages } : {}) }) as Found[]
         if (forgotIn(chats.open(a), chat) !== forgot) throw new Refused("Something was forgotten in the meantime. Try it again.") // that text may be gone
-        if (!found.length) return { text: `None of its ${r.pieces} pieces has these words.${r.gap !== null ? ` ${missing(r)}So this doesn't show that they never appeared.` : r.kind === "output" ? " The whole output was searched." : ""}`, ...did }
+        if (!found.length) return { text: `${pages ? "Nothing in this file" : `None of its ${r.pieces} pieces`} has these words.${r.gap !== null ? ` ${missing(r)}So this doesn't show that they never appeared.` : r.kind === "output" ? " The whole output was searched." : ""}`, ...did }
         return { text: shown(r, `the best of ${r.pieces} pieces for these words${r.gap === null ? "" : ". There may be more in what is missing"}`, found.map((p) => `[${place(p)}]\n${p.text}`).join("\n\n"), tokens), ...did }
       }
       const first = one(1)
