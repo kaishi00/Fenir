@@ -25,9 +25,9 @@ export function addWait(db: Db, id: string, chat: string, message: string | null
 export const beganToWait = (db: Db, message: string): boolean => db.prepare("SELECT 1 FROM event_waits WHERE message = ? AND over IS NULL LIMIT 1").get(message) !== undefined
 
 const atRest = "SELECT 1 FROM tasks WHERE chat = ? AND state = 'waiting' AND why = 'event'"
-/** A wait is over. False if it was before. `silent`: whoever asks gets to know it otherwise. */
-export function endWait(db: Db, id: string, how: How, o: { now: number; text?: string; whole?: { id: string; size: number } | undefined; silent?: true }): boolean {
-  const w = db.prepare("UPDATE event_waits SET over = ?, how = ? WHERE id = ? AND over IS NULL RETURNING chat, what").get(o.now, how, id) as { chat: string; what: string } | undefined
+/** A wait is over. False if it was before. `event`: the number of the one that ended it, if one did. `silent`: whoever asks gets to know it otherwise. */
+export function endWait(db: Db, id: string, how: How, o: { now: number; event?: number; text?: string; whole?: { id: string; size: number } | undefined; silent?: true }): boolean {
+  const w = db.prepare("UPDATE event_waits SET over = ?, how = ?, seen = coalesce(?, (SELECT max(nr) FROM events), 0) WHERE id = ? AND over IS NULL RETURNING chat, what").get(o.now, how, o.event ?? null, id) as { chat: string; what: string } | undefined
   if (!w) return false
   touch(db, w.chat)
   if (o.silent) return true
@@ -35,6 +35,16 @@ export function endWait(db: Db, id: string, how: How, o: { now: number; text?: s
   if (db.prepare(atRest).get(w.chat)) db.prepare("UPDATE event_waits SET heard = 0 WHERE id = ?").run(id)
   fenirSays(db, w.chat, { kind: "event", what: w.what, how, ...(o.whole ? { whole: o.whole } : {}) } satisfies Card, { now: o.now, text: o.text ?? "", wakes: true, outside: o.text !== undefined })
   return true
+}
+/** Lets go of what was in the events that nobody can begin to wait for any more, since all that is at work began later, and says whether any is left. A chat that was just asked to go on is at work too. */
+export function dropTexts(db: Db): boolean {
+  const from = db.prepare(`SELECT min(at) AS at FROM (
+    SELECT min(began) AS at FROM tasks WHERE state IN ('queued', 'running', 'waiting')
+    UNION ALL SELECT min(created) FROM messages WHERE state = 'writing'
+    UNION ALL SELECT min(w.over) FROM event_waits w JOIN chats c ON c.id = w.chat WHERE c.kind <> 'task' AND w.how IN ('came', 'late')
+      AND NOT EXISTS (SELECT 1 FROM messages WHERE chat = w.chat AND sender = 'model' AND created > w.over AND state <> 'writing'))`).get()!.at as number | null
+  db.prepare("UPDATE events SET text = NULL WHERE text IS NOT NULL AND (?1 IS NULL OR at < ?1)").run({ 1: from })
+  return db.prepare("SELECT 1 FROM events WHERE text IS NOT NULL LIMIT 1").get() !== undefined
 }
 /** The chat waits for nothing any more, and hears nothing of that. */
 export const dropWaits = (db: Db, chat: string, now: number): void => { db.prepare("UPDATE event_waits SET over = ?, how = 'dropped' WHERE chat = ? AND over IS NULL").run(now, chat); db.prepare("UPDATE event_waits SET heard = 1 WHERE chat = ? AND heard = 0").run(chat) }

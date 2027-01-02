@@ -10,7 +10,7 @@ import type { Long } from "../long/store.ts"
 import { fingerprint, newSecret, NotFound, transaction, type Access, type Db, type Server } from "../storage.ts"
 import type { Tasks } from "../tasks.ts"
 import { isSigned, readGitHub, type Happened } from "./github.ts"
-import { addWait, endWait, openWaits, waitsIn, waitWith, type Wait, type Wanted } from "./waits.ts"
+import { addWait, dropTexts, endWait, openWaits, waitsIn, waitWith, type Wait, type Wanted } from "./waits.ts"
 
 /** One delivery. `body`: the very bytes that were sent, which its signature is about. */
 export type Delivery = { address: string; header(name: string): string | undefined; body: Buffer }
@@ -41,7 +41,7 @@ export function openEvents(server: Server, chats: Chats, tasks: Pick<Tasks, "nex
   function tell(a: Access): void { chats.saved(a.space); tasks.next(a) }
 
   /** Saves all of a text of which a model gets only a part, before the wait for it is over. So whoever hears of it can open it. Undefined if it is short, or its chat is gone. */
-  async function keep(a: Access, w: Wait, text: string): Promise<Whole | undefined> {
+  async function keep(a: Access, w: Pick<Wait, "chat" | "what">, text: string): Promise<Whole | undefined> {
     if (text.length <= longestEvent) return undefined
     for (;;) {
       try {
@@ -64,7 +64,7 @@ export function openEvents(server: Server, chats: Chats, tasks: Pick<Tasks, "nex
     return did
   }
 
-  function matches(w: Wait, source: string, e: Happened | undefined, text: string): boolean {
+  function matches(w: Wanted, source: string, e: Pick<Happened, "kind" | "about"> | undefined, text: string): boolean {
     if (w.source !== source) return false
     if (e) return w.kind === e.kind && w.about === e.about
     const all = text.toLowerCase()
@@ -109,7 +109,7 @@ export function openEvents(server: Server, chats: Chats, tasks: Pick<Tasks, "nex
     const late = past.filter((d) => !looksAt(d.w))
     if (late.length) { transaction(db, () => { for (const { w } of late) endWait(db, w.id, "late", { now: now() }) }); tell(a) }
     for (const { w } of past) if (looksAt(w)) void lookAt(a, w.id)
-    const at = Math.min(...due.filter((d) => d.at > now()).map((d) => d.at))
+    const at = Math.min(dropTexts(db) ? now() + 60 * minute : Infinity, ...due.filter((d) => d.at > now()).map((d) => d.at))
     if (at < Infinity) later(a, at - now())
   }
   function later(a: Access, ms: number): void {
@@ -139,6 +139,7 @@ export function openEvents(server: Server, chats: Chats, tasks: Pick<Tasks, "nex
     /** From here on nothing comes from there. Whoever waits for that hears so. */
     removeSource(a: Access, id: string): void {
       if (!house.prepare("DELETE FROM event_sources WHERE person = ? AND id = ?").run(a.person, id).changes) throw new NotFound()
+      chats.open(a).prepare("UPDATE events SET text = NULL WHERE source = ?").run(id)
       this.withoutSource(a)
       o.changed?.(a.person)
     },
@@ -170,50 +171,66 @@ export function openEvents(server: Server, chats: Chats, tasks: Pick<Tasks, "nex
         db.prepare("DELETE FROM events WHERE at < ?").run(at - keptFor)
         if (!given) db.prepare("DELETE FROM events WHERE source = ? AND event = ? AND at < ?").run(s.id, id, at - sameFor)
         if (!db.prepare("INSERT INTO events (source, event, kind, about, at) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING").run(s.id, id, happened?.kind ?? (known ? null : "message"), happened?.about ?? null, at).changes) return false
+        const event = Number(db.prepare("SELECT nr FROM events WHERE source = ? AND event = ?").get(s.id, id)!.nr)
         let woke = 0
         for (const w of heard()) {
           if (looksAt(w)) { db.prepare("UPDATE event_waits SET looks = looks + 1 WHERE id = ?").run(w.id); toLook.push(w.id) }
-          else if (endWait(db, w.id, "came", { now: at, text: cut(said), whole: kept.get(w.id) })) { woke++; kept.delete(w.id) }
+          else if (endWait(db, w.id, "came", { now: at, event, text: cut(said), whole: kept.get(w.id) })) { woke++; kept.delete(w.id) }
         }
-        if (woke) db.prepare("UPDATE events SET woke = ? WHERE source = ? AND event = ?").run(woke, s.id, id)
+        // Whoever is at work now can begin to wait for it in a moment.
+        db.prepare("UPDATE events SET woke = ?, text = ? WHERE nr = ?").run(woke, happened || !known ? said : null, event)
+        dropTexts(db)
         return true
       })
       for (const whole of kept.values()) unkept(db, whole) // the same came at the same time, or the wait was over
       if (!fresh) return "had"
       for (const w of toLook) void lookAt(a, w)
       tell(a)
+      wind(a)
       return "new"
     },
 
     /**
-     * A chat waits from here on. `message`: the answer that ends with that. `over`: it has happened already, and the chat hears of it as of any other.
-     * `came`: how often something like it came before it began to wait, since this work began or since it last waited for the same. Nobody read that, so
-     * the answer goes on, to look whether it was that. Asked for the same once more, it waits.
+     * A chat waits from here on. `message`: the answer that ends with that. `since`: when its work began. True if it has happened already: either something
+     * like it came since then, or after the chat last stopped waiting for the same, and it hasn't heard of that, or a look says so. The chat hears of it as of any other.
      */
-    async wait(a: Access, chat: string, message: string, w: Wanted, since: number, signal: AbortSignal): Promise<{ over: boolean; came: number }> {
+    async wait(a: Access, chat: string, message: string, w: Wanted, since: number, signal: AbortSignal): Promise<boolean> {
       const db = chats.open(a), looks = looksAt(w)
-      const { id, came } = transaction(db, () => {
-        const same = waitsIn(db, chat).find((x) => x.source === w.source && x.kind === w.kind && x.about === w.about && x.words.join("\n") === w.words.join("\n"))
-        const from = Math.max(since, Number(db.prepare("SELECT max(since) AS at FROM event_waits WHERE chat = ? AND source = ? AND kind = ? AND about IS ? AND words = ?").get(chat, w.source, w.kind, w.about, JSON.stringify(w.words))!.at ?? 0))
-        const came = same || looks ? 0 : Number(db.prepare("SELECT count(*) AS n FROM events WHERE source = ? AND kind = ? AND about IS ? AND woke = 0 AND at >= ?").get(w.source, w.kind, w.about, from)!.n)
-        if (!same) { const id = randomUUID(); addWait(db, id, chat, came ? null : message, w, now()); return { id, came } }
-        db.prepare("UPDATE event_waits SET message = ?, until = ? WHERE id = ?").run(message, w.until, same.id)
-        return { id: same.id, came }
+      const sameIn = () => waitsIn(db, chat).find((x) => x.source === w.source && x.kind === w.kind && x.about === w.about && x.words.join("\n") === w.words.join("\n"))
+      /** The first one that came before and that the chat hasn't heard of. */
+      const before = () => {
+        if (looks || sameIn()) return undefined
+        const last = db.prepare("SELECT seen FROM event_waits WHERE chat = ? AND source = ? AND kind = ? AND about IS ? AND words = ? ORDER BY nr DESC LIMIT 1").get(chat, w.source, w.kind, w.about, JSON.stringify(w.words)) as { seen: number } | undefined
+        for (const e of db.prepare("SELECT nr, text FROM events WHERE source = ? AND kind = ? AND about IS ? AND text IS NOT NULL AND nr > ? AND (? OR at >= ?) ORDER BY nr").iterate(w.source, w.kind, w.about, last?.seen ?? 0, Number(last !== undefined), since) as Iterable<{ nr: number; text: string }>) {
+          if (matches(w, w.source, w.kind === "message" ? undefined : { kind: w.kind as Happened["kind"], about: w.about! }, e.text)) return e
+        }
+        return undefined
+      }
+      const e = before(), whole = e && await keep(a, { chat, what: w.what }, e.text)
+      if (stop.signal.aborted || signal.aborted) { unkept(db, whole); throw new Error("It was stopped") }
+      const id = transaction(db, () => {
+        const same = sameIn()
+        if (same) { db.prepare("UPDATE event_waits SET message = ?, until = ? WHERE id = ?").run(message, w.until, same.id); return same.id }
+        const id = randomUUID()
+        addWait(db, id, chat, message, w, now())
+        if (e && endWait(db, id, "came", { now: now(), event: e.nr, text: cut(e.text), whole })) db.prepare("UPDATE events SET woke = woke + 1 WHERE nr = ?").run(e.nr)
+        return id
       })
       chats.saved(a.space)
       wind(a)
-      if (!looks) return { over: false, came }
+      if (e) return true
+      if (!looks) return false
       // Saved first, so what happens during this look isn't missed.
       try {
         const is = await look!.now(a, w.kind, w.about!, AbortSignal.any([stop.signal, signal, AbortSignal.timeout(minute)]))
         const mine = waitWith(db, id)
-        if (is.over && mine && await over(a, mine, "came", is.text)) return { over: true, came }
+        if (is.over && mine && await over(a, mine, "came", is.text)) return true
       } catch (e) {
         if (stop.signal.aborted) throw e
         db.prepare("UPDATE event_waits SET tries = 1, again = ? WHERE id = ? AND over IS NULL").run(now() + lookTriesMs[0]!, id)
         wind(a)
       }
-      return { over: false, came }
+      return false
     },
     /** It waits for nothing any more, as its bot wants. Gives for how many things it did. */
     waitsNoMore(a: Access, chat: string): number {

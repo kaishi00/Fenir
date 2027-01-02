@@ -33,7 +33,9 @@ It is another trigger for tasks as they are, not a system beside them.
 - **Rights.** A bot wakes with the tools and permissions that it has then, and with all of
   them. What an event says is marked as from outside and allows nothing.
 - **What is kept.** That something came, from where, of which kind and about what, for 30
-  days. What was in it is only in the chat that waited for it, and goes with that. The log says nothing of it.
+  days. What was in it is in the chat that waited for it, and goes with that. Beside that it is kept
+  only while something is at work that began before it came, since that can begin to wait a moment too late.
+  Then it gets that event at once. The log says nothing of it.
 
 ## Limits, and why
 
