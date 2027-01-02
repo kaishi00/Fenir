@@ -255,7 +255,7 @@ describe("adding", { tags: ["file.add"] }, () => {
     assert.deepEqual([state, problem], ["ready", undefined])
   })
   test("an archive whose text needs more space than there is waits too, and names none of its files as too long", async (t) => {
-    let free = 1e9 + 2e6 // too little for one of them
+    let free = 1e9 + 1e6 // too little for one of them
     const text = (word: string) => `${word}\n`.repeat(250_000), h = await home(t, { free: () => free })
     const all = zipped(["Milk", "Eggs", "Well"].map((w) => ({ path: `${w}.txt`, data: Buffer.from(text(w)) }))), { id } = await h.begin("all.zip", all.length)
     await h.put(id, 0, all)
@@ -267,7 +267,7 @@ describe("adding", { tags: ["file.add"] }, () => {
   })
   for (const [by, says] of [["SIGKILL", /too little memory to read it now/], ["SIGABRT", /Reading it broke off/]] as const) test(`one whose reader ends with ${by} again and again waits, says so, and is read once that is over`, { skip: process.platform === "win32" }, async (t) => {
     const h = await home(t), dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "fenir-killed-"))), killed = path.join(dir, "reader.ts"), usual = readers["text/plain"]!
-    fs.writeFileSync(killed, `export const read = () => process.kill(process.pid, "${by}")`)
+    fs.writeFileSync(killed, `export const read = () => new Promise((r) => setTimeout(r, ${by === "SIGABRT" ? 1500 : 0})).then(() => process.kill(process.pid, "${by}"))`) // it takes a while, in which a day passes here
     const back = () => Object.defineProperty(readers, "text/plain", { configurable: true, enumerable: true, writable: true, value: usual })
     t.after(() => { back(); fs.rmSync(dir, { recursive: true, force: true }) })
     let times = 0
