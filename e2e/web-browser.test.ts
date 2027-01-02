@@ -20,7 +20,7 @@ import { provider } from "./provider.ts"
 const linux = { skip: process.platform !== "linux" && "The box for a browser is Linux only", timeout: 120_000 }
 
 /** Ana's Fenir with a computer that has a browser. Every address in there is `page`, a site of this test. */
-async function start(t: TestContext, page: (q: IncomingMessage, r: ServerResponse, body: string) => void, { waitMs, sees }: { waitMs?: number; sees?: true } = {}) {
+async function start(t: TestContext, page: (q: IncomingMessage, r: ServerResponse, body: string) => void, { sees }: { sees?: true } = {}) {
   const p = await provider(), h = await house(t, "--provider-at", `openai=${p.providers.openai}`), seen: string[] = []
   t.after(() => p.close())
   const site = http.createServer((q, r) => { let body = ""; q.on("data", (d) => { body += d }).on("end", () => { seen.push(`${q.method} ${q.url}`); r.setHeader("content-type", "text/html; charset=utf-8"); page(q, r, body) }) })
@@ -35,7 +35,7 @@ async function start(t: TestContext, page: (q: IncomingMessage, r: ServerRespons
   let secret = ""
   h.runner = true
   await h.inside((server) => { secret = openPairing(server).handOver() }) // as for a runner with an account of its own
-  const dir = folder(t), browsing = openBrowsing({ dir, wayOut, ...(waitMs ? { waitMs } : {}) }), asks = openAsks({ address: h.base, secret, can: { browser: browsing.doing } }), closing = new AbortController()
+  const dir = folder(t), browsing = openBrowsing({ dir, wayOut }), asks = openAsks({ address: h.base, secret, can: { browser: browsing.doing } }), closing = new AbortController()
   const loop = runLoop({ address: h.base, secret, records: openRecords(path.join(dir, "records")), closing: closing.signal, local: true, log: () => {} })
   t.after(async () => { closing.abort(); await loop; await asks.close(); await browsing.close() })
 
@@ -64,11 +64,14 @@ for (const kind of ["computer", "phone"] as const) test(`on a ${kind}, Ana watch
   const { client, bot, seen, p, enter } = await start(t, shop), ana = await enter(kind), its = `${bot.name}’s browser`
   const use = async (input: object) => { await write(ana, `use browser ${JSON.stringify(input)}`) }
 
-  // It has none until it is turned on in its profile.
-  await expect(ana.getByRole("button", { name: its })).toHaveCount(0)
+  // It has one, unless it is turned off in its profile.
   await ana.getByRole("button", { name: "Profile" }).click()
-  await ana.getByRole("switch", { name: "Its own browser" }).click()
-  await expect(ana.getByRole("switch", { name: "Its own browser" })).toBeChecked()
+  const own = ana.getByRole("switch", { name: "Its own browser" })
+  await expect(own).toBeChecked()
+  await own.click()
+  await expect(own).not.toBeChecked()
+  await own.click()
+  await expect(own).toBeChecked()
   await ana.getByRole("button", { name: "Close the profile" }).click()
 
   await use({ do: "open", address: "http://shop.test/" })
@@ -103,8 +106,8 @@ for (const kind of ["computer", "phone"] as const) test(`on a ${kind}, Ana watch
   assert.ok(!JSON.stringify(p.asked).includes("walnut"), "no model ever heard the password")
 })
 
-test("a bot that stopped waiting goes on by itself once Ana gives its browser back, from what the page shows then", { ...linux, tags: ["browser.takeover"] }, async (t) => {
-  const { client, bot, seen, p, enter } = await start(t, shop, { waitMs: 1000 }), ana = await enter("computer"), its = `${bot.name}’s browser`
+test("a bot waits while Ana has its browser, and goes on from what the page shows once she gives it back", { ...linux, tags: ["browser.takeover", "browser.waits"] }, async (t) => {
+  const { client, bot, seen, p, enter } = await start(t, shop), ana = await enter("computer"), its = `${bot.name}’s browser`
   await client.ok("PATCH", `/v1/bots/${bot.id}`, { browser: true })
   await write(ana, `use browser ${JSON.stringify({ do: "open", address: "http://shop.test/" })}`)
   await expect(answers(ana)).toHaveCount(1)
@@ -113,10 +116,10 @@ test("a bot that stopped waiting goes on by itself once Ana gives its browser ba
   await panel.getByRole("button", { name: "Take over" }).click()
   await expect(panel.getByRole("button", { name: "Give it back" })).toBeVisible()
 
-  // It would press the form's button, and gives up waiting.
+  // It would press something on the old page, and waits, for as long as it takes.
   const page = Number(/page (\d+)/i.exec(parseMessages(await client.ok("GET", `/v1/chats/${bot.chat}/messages`)).at(-1)!.text)![1])
   await write(ana, `use browser ${JSON.stringify({ do: "click", ref: "e1", page })}`)
-  await expect(answers(ana).last()).toContainText("go on by yourself")
+  await expect(ana.getByText(`You have ${its}.`)).toBeVisible()
 
   await press(ana, { x: 200, y: 180 })
   await ana.keyboard.type("Ana")
@@ -124,9 +127,7 @@ test("a bot that stopped waiting goes on by itself once Ana gives its browser ba
   await ana.keyboard.type("walnut-42")
   await ana.keyboard.press("Enter")
   await expect.poll(() => seen).toContain("GET /account")
-  p.means[""] = `use browser ${JSON.stringify({ do: "read" })}`
   await panel.getByRole("button", { name: "Give it back" }).click()
-  await expect(ana.getByText("You gave the browser back")).toBeVisible()
   await expect(answers(ana).last()).toContainText("Buy coffee")
   assert.deepEqual(seen.filter((x) => /^\w+ \/(in|account|bought)?$/.test(x)) /* and nothing that Chromium asks by itself */, ["GET /", "POST /in", "GET /account"], "what it had waited to do was never done")
   assert.ok(!JSON.stringify(p.asked).includes("walnut"))

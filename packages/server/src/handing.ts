@@ -23,11 +23,11 @@ export function whoseRights(db: Db, chat: string, of: Right, doer?: string): str
 /** Whether a chat may use the web, or its bot's browser. That browser has sign-ins which the bot that it works for never had, so the person is asked about it once for these two (Eric, 2027-01-01), see `askPair`. Their yes is about that alone and is no exception. */
 export function bothMay(db: Db, chat: string, of: "web" | "browser"): boolean {
   const all = whoseRights(db, chat, of)
-  return all.length > 0 && all.every((bot) => db.prepare(`SELECT ${of} AS may FROM bots WHERE id = ?`).get(bot)?.may === 1)
+  return all.length > 0 && all.every((bot) => db.prepare(`SELECT ${of === "browser" ? "browser IS NOT 0" : of} AS may FROM bots WHERE id = ?`).get(bot)?.may === 1) // a bot has a browser unless its person said no
 }
 /** Whether another bot may do something for this chat's bot, by an exception, that a task has a use for: then a bot that may do none of it itself can still hand it over. */
 export const mayHand = (db: Db, chat: string): boolean => !!db.prepare(`SELECT 1 FROM chats c JOIN exceptions h ON h.giver = c.bot AND h.back IS NULL JOIN bots b ON b.id = h.doer
-  WHERE c.id = ? AND CASE h.of WHEN 'commands' THEN b.commands <> 'off' WHEN 'web' THEN b.web = 1 ELSE b.browser = 1 END LIMIT 1`).get(chat)
+  WHERE c.id = ? AND CASE h.of WHEN 'commands' THEN b.commands <> 'off' WHEN 'web' THEN b.web = 1 ELSE b.browser IS NOT 0 END LIMIT 1`).get(chat)
 /** Saves which exception a chat used, so that the person sees it, also once that is taken back. */
 export function useOf(db: Db, chat: string, of: Right): void {
   const w = worksFor(db, chat)

@@ -12,7 +12,7 @@ Eric approved the plan on 2026-12-30. Runs with real models and installs on Eric
 | 2. Commands with approvals | After the isolation work has its own account for commands and its box on Linux | Built, see below |
 | 3. Coding in a repository | After 2 | Built, see below |
 | 4. Screens | After 1 | Built, see below. Commands and code have theirs with their own parts |
-| 5. SSH | After 2 | |
+| 5. SSH | After 2 | [Section 5](#5-other-machines-over-ssh) |
 | 6. Mac and Windows as extra computers, optional | After 3 | |
 | 7. Tried with real models | After 4, with Eric's yes to its tokens | |
 
@@ -194,3 +194,47 @@ Reading a task, writing to it, its model and deleting it go through the routes o
 - **`status.tsx` alone picks a sign,** also for tasks (`taskSays`).
 - **Saved on the device:** the tasks that were loaded stay, as chats do. After everything had to be loaded again, a page of the list says which of them are gone (`putTasks`).
 - **New things that a task shows,** such as changes to code, go into the task's own chat or its profile (`AboutTask`), not into the list.
+
+## 5. Other machines over SSH
+
+| Where | What |
+| --- | --- |
+| `packages/runner/src/ssh.ts` | How a machine is reached and looked at, Fenir's own key, and what the owner's SSH settings suggest |
+| `packages/runner/src/far.ts` | One command there: started once, followed, and its result picked up |
+| `packages/server/src/machines.ts` | The machines that the owner added. `command-tool.ts` asks before a command there |
+| `packages/web/src/settings/machines.tsx` | Adding, looking again, confirming another identity and removing |
+
+### Rules
+
+- **Only the owner has machines.** `machines.ts` gives nobody else any, `limits.ts` refuses the command, and a runner for everyone else refuses it too.
+- **Keys stay with the runner on Fenir's own computer.** It uses the owner's SSH as it is. When none of their keys is let in, it makes one of its own in its folder and gives the line to add. The server only has a machine's address and its public key.
+- **A machine has to show the key that the owner saw,** whatever else that computer's SSH knows of its name. Another key gets no command until the owner confirms exactly that one.
+- **Fenir's own computer can be one of them** (Eric, 2027-01-01), for bots that may run commands outside the box there, which is the same setting as without SSH. It can be another account, such as root, so the page says what that means. A bot that stays in the box has no use of it, also where "always" was given before, and where Fenir and its commands have one account it can't be added. It is known by its SSH key, looked at when it is added and when another identity is confirmed.
+- **A command goes on there by itself** in `~/.fenir/commands/<its ID>`. Every connection tries to start it, and the folder `run` in there, which can be made only once, lets one start count. Its time limit is kept there too.
+- **Nothing is started again on a guess.** `sent.json` is written before anything goes there, with which start of the machine it was. If `run` is gone after that, though it was seen there or the machine started anew meanwhile, how it ended is unknown, and the person is asked. `run` is on the disk there before the command begins.
+- **A machine that is away ends nothing.** Fenir tries again, later each time. What wasn't sent begins once the machine is back, if the person still allows it: the runner asks the server again at that moment. What was sent is picked up whenever that is. Only another identity ends it, or the person.
+- **A stop stays** until the machine says that it is over there, also after Fenir started anew. The card says that it isn't confirmed. The person can stop waiting for it: then how it ended is unknown, and Fenir still goes on trying.
+- **A folder there goes only once its result is saved here.** If the connection is lost just then, the next command there removes it.
+- **A runner that comes back** gives such a command a new holder, which follows it. One that wasn't seen there yet could still start, so the server is asked first.
+- **A machine without an ordinary shell,** such as a router, gets the command as it is, and only once it let Fenir in and the server said then that it still may run. If the connection is lost there, how it ended is unknown. One case is open: SSH waits for the server's answer in a small shell on Fenir's computer, and if that shell started a moment before and now can't, SSH sends the command without the answer. It is always one that the person had allowed, for that machine. But it can begin although they took that back: just before, or earlier if Fenir's computer couldn't reach the server since.
+- **A question names the machine and shows the command.** "Always on this machine" counts for one bot until it is taken back or the machine is removed.
+
+### Values
+
+Between two tries 1, 2, 4 seconds and so on, at most a minute, without an end. There the machine says something at least every ten seconds, and a connection that is silent for a minute is made anew.
+
+### Left open
+
+- No passwords: a command that asks for one fails, as `sudo` does. A key with a passphrase works only with an agent that the runner can reach.
+- A machine that ends everything of an account when its last connection closes ends such a command too. Then how it ended is unknown.
+- `pull`, `push` and files between the two computers have no tool. A bot uses commands for them.
+
+### Tests
+
+- [x] The connection cut at many moments, Fenir started again, a holder killed: it runs once and its result comes. `packages/runner/test/machines.test.ts`, `packages/server/test/machines.test.ts`, `e2e/web-machines.test.ts`
+- [x] Another identity, a machine that is away before the command is sent, while it runs and while it is to be stopped, and a folder that is gone there or has lost its `run`, as after a power cut.
+- [x] Nobody but the owner reaches a machine or hears of one. `gate/cases/machines.ts`
+- [x] Tried by hand with BusyBox in place of the usual programs, as many a NAS has them, and without `setsid`, as on a Mac.
+- [x] From a real PC to a real Mac, by `scripts/stage4/other-machine.ts`: ten minutes long, with the connection cut twice and Fenir started again meanwhile.
+- [x] That Mac started anew while a command ran: it ran once, and its end is unknown.
+- [ ] With a real NAS.
