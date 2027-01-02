@@ -15,7 +15,7 @@ let is = false, touched = false, left = 0
 const wrote = new Set<Element>()
 /** When something last began that a reload would lose. */
 let began = 0
-for (const s of [recording, unkept]) s.on(() => { began = performance.now() })
+for (const s of [recording, unkept]) s.on(() => { if (s.get()) began = performance.now() })
 /** Whether any of them is still there. */
 const writes = () => { for (const e of wrote) if (!e.isConnected) wrote.delete(e); return wrote.size > 0 }
 /** Whether a new one is here and the page is still the old one, because someone is busy on it (old.tsx says so). */
@@ -52,7 +52,7 @@ export function keepNew(): void {
   let had = !!all.controller // the first one ever is no newer than this page
   all.addEventListener("controllerchange", () => { if (!had) { had = true; return } is = true; if (touched) behind.set(true); else load() })
   // What is written in a message box is kept on the device. Anything else, such as half a reminder, is only on the page.
-  addEventListener("input", (e) => { began = performance.now(); if (e.target instanceof Element && !e.target.closest(".composer, [data-kept], [type=search]")) wrote.add(e.target) }, { passive: true, capture: true })
+  addEventListener("input", (e) => { if (e.target instanceof Element && !e.target.closest(".composer, [data-kept], [type=search]")) { wrote.add(e.target); began = performance.now() } else setTimeout(() => { if (onlyHere()) began = performance.now() }) }, { passive: true, capture: true })
   // Someone who goes elsewhere is done with what was here. With several pages, another one still has it.
   place.on(() => { if (is && work.get().panes.length === 1) setTimeout(() => { if (!writes()) load() }) }) // once a message that goes with it is on its way
   document.addEventListener("visibilitychange", () => {

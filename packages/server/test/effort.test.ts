@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
 import { describe, test, type TestContext } from "node:test"
-import { openChatGPTEngine, openEndpoint, type Asker, type AskRequest, type Effort, type Endpoint, type Model, type Provider, type SignIns } from "@fenir/engine"
+import { openEndpoint, openPlanEngine, type Asker, type AskRequest, type Effort, type Endpoint, type Model, type Provider, type SignIns } from "@fenir/engine"
 import { parseBots, parseChat, parseModels, type Choice } from "@fenir/protocol"
 import { provider } from "../../../e2e/provider.ts"
 import { app, follow, model, type App, type Device } from "./app.ts"
@@ -168,7 +168,7 @@ describe("effort and fast mode", { tags: ["models.effort"] }, () => {
       { ...all, slug: "gpt-6.2-sol", supported_reasoning_levels: levels("low", "medium"), default_reasoning_level: "medium", additional_speed_tiers: [] }, { ...all, slug: "gpt-5.5" },
     ] }) })
     const saved = JSON.stringify({ type: "oauth", access: "access-secret", refresh: "refresh-secret", expires: Date.now() + 1e9, clientId: "c" })
-    const signIns: SignIns = { read: async () => saved, change: async () => saved, remove: async () => saved, saved: async () => ["openai"] }, engine = openChatGPTEngine(signIns)
+    const signIns: SignIns = { read: async () => saved, change: async () => saved, remove: async () => saved, saved: async () => ["openai"] }, engine = openPlanEngine("chatgpt", signIns)
     assert.deepEqual(Object.fromEntries((await engine.models(soon())).map((m) => [m.id, chosen(m)])), {
       "gpt-6.3-astra": ["low high max", "high", { costs: "plan" }], "gpt-6.2-sol": ["low medium", "medium", undefined], "gpt-5.5": ["off low medium high xhigh", undefined, undefined],
     })

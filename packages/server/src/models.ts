@@ -1,11 +1,11 @@
 // The models each person can use. Which there are is saved, so nobody waits for
 // a provider to see them. Each look at the list brings it up to date beside it.
-import { EngineError, efforts, type Answer, type Asker, type AskRequest, type Model, type Wait } from "@fenir/engine"
-import type { Account, Choice, Count, ModelRef, Models as Listed, Offered } from "@fenir/protocol"
+import { EngineError, efforts, type Answer, type Asker, type AskRequest, type Model, type PlanId, type Wait } from "@fenir/engine"
+import { planAccounts, type Account, type Choice, type Count, type ModelRef, type Models as Listed, type Offered } from "@fenir/protocol"
 import { saveList, savedList, type Accounts } from "./accounts.ts"
-import type { ChatGPT } from "./chatgpt.ts"
 import type { Claude } from "./claude.ts"
 import { Refused } from "./commands.ts"
+import type { Plan } from "./plans.ts"
 import type { Known } from "./reader/when.ts"
 import { forBackground, type Shared, type Shares } from "./shares.ts"
 import { fingerprint, type Access, type Server } from "./storage.ts"
@@ -52,13 +52,17 @@ class NoPictures extends EngineError {
 type Look = { at: number; busy: boolean; problem?: string | undefined }
 
 /** `standin`: canned answers, for tests and for trying the app without an account. `tell`: says to a person's apps that there is something new. */
-export function openModels(server: Server, accounts: Accounts, shares: Shares, chatgpt: ChatGPT, claude: Claude, tell: (person?: string) => void, o: { standin?: Asker; lookAgainMs?: number } = {}): Models {
+export function openModels(server: Server, accounts: Accounts, shares: Shares, own: Record<PlanId, Plan>, claude: Claude, tell: (person?: string) => void, o: { standin?: Asker; lookAgainMs?: number } = {}): Models {
   const looks = new Map<string, Look>(), closing = new AbortController()
   const key = (a: Access, account: string) => `${a.space}/${account}`
 
+  const plansOf = Object.entries(own).map(([id, plan]) => ({ account: planAccounts[id as PlanId] as string, plan }))
+  /** Undefined if this is another account. */
+  const planOf = (account: string): Plan | undefined => plansOf.find((p) => p.account === account)?.plan
+
   function sources(a: Access): Source[] {
     const plans: Source[] = []
-    if (chatgpt.allowed(a) && chatgpt.signedIn(a)) plans.push({ at: a, from: null, account: "chatgpt", name: "ChatGPT plan", models: (signal) => chatgpt.models(a, signal) })
+    for (const { account, plan } of plansOf) if (plan.allowed(a) && plan.signedIn(a)) plans.push({ at: a, from: null, account, name: `${plan.name} plan`, models: (signal) => plan.models(a, signal) })
     if (claude.on() && claude.hasFolder(a)) plans.push({ at: a, from: null, account: "claude", name: "Claude plan", models: (signal) => claude.models(a, signal) })
     const all = accounts.list(a), usable = (x: Account) => x.kind === "address" || x.key !== null
     const source = (at: Access, from: string | null, { id, name, kind }: Account, slow = false): Source => ({ at, from, account: id, name, models: accounts.asks(at, id), slow, typed: kind === "address" })
@@ -195,7 +199,8 @@ export function openModels(server: Server, accounts: Accounts, shares: Shares, c
       const request: AskRequest = { ...r, model: ref.model, session: fingerprint(`${a.space}/${about}`).slice(0, 32), // it says nothing of the person or the chat
         ...(effort ? { effort } : {}), ...(m?.effort ? { usual: m.effort } : {}), ...(fast ? { fast } : {}) }
       try {
-        if (ref.account === "chatgpt") return await chatgpt.ask(a, request)
+        const plan = planOf(ref.account)
+        if (plan) return await plan.ask(a, request)
         if (ref.account === "claude") return await claude.ask(a, request)
         if (ref.account === "stand-in" && o.standin) return await o.standin.ask(request)
         const s = sharedWith(a, ref.account)
@@ -216,7 +221,7 @@ export function openModels(server: Server, accounts: Accounts, shares: Shares, c
       tell(shared ? undefined : a.person)
     },
     counted: (request, count) => shares.counted(request, count),
-    looksUp: (a, account) => (account === "chatgpt" ? undefined : account === "stand-in" ? o.standin?.lookUp : accounts.looksUp(sharedWith(a, account)?.owner ?? a, account)),
+    looksUp: (a, account) => (planOf(account) ? undefined : account === "stand-in" ? o.standin?.lookUp : accounts.looksUp(sharedWith(a, account)?.owner ?? a, account)),
     again(a, account) {
       if (a) looks.delete(key(a, account))
       else for (const at of looks.keys()) if (at.endsWith(`/${account}`)) looks.delete(at)

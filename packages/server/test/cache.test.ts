@@ -4,7 +4,7 @@ import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
 import { test, type TestContext } from "node:test"
 import type { Provider } from "@fenir/engine"
-import { parseAsked } from "@fenir/protocol"
+import { planAccounts, parseAsked } from "@fenir/protocol"
 import { keeps, type Finds } from "../../../e2e/keeps.ts"
 import { provider } from "../../../e2e/provider.ts"
 import { app, type App, type Device } from "./app.ts"
@@ -69,6 +69,18 @@ test("as a chat goes on, its provider finds nearly all of it: a ChatGPT plan", {
   const a = await app(t, { memory: true }), ana = a.person("Ana", "owner"), one = await a.planChat(ana), two = await a.chat(ana)
   await a.ok(ana, "PATCH", `/v1/chats/${two}`, { model: { account: "chatgpt", model: "gpt-5.4" } })
   await check(t, a, ana, [one, two])
+})
+
+test("as a chat goes on, its provider finds nearly all of it: a Grok plan", { tags: ["tokens.reuse"] }, async (t) => {
+  const reads = keeps({ chat: "key" })
+  openai(t, { model(body, n) {
+    const { input, cached } = reads({ body }), last = body.input.at(-1), uses = last.role === "user" && JSON.stringify(last).includes("use search_memory")
+    return says([uses ? call("search_memory", look) : { ...words(`Answer ${n}`), id: `m${n}` }], { input_tokens: input, output_tokens: 5, total_tokens: input + 5, input_tokens_details: { cached_tokens: cached } })
+  } })
+  const a = await app(t, { memory: true }), ana = a.person("Ana", "owner"), chats = [await a.chat(ana), await a.chat(ana)]
+  a.server.space(a.server.access(ana.person, ana.space)).prepare("INSERT INTO sign_ins (provider, sealed) VALUES ('xai', ?)").run(a.server.secrets.seal(JSON.stringify({ type: "oauth", access: "grok-access-secret", refresh: "grok-refresh-secret", expires: Date.now() + 1e9 }), `sign-in/${ana.space}/xai`))
+  for (const chat of chats) await a.ok(ana, "PATCH", `/v1/chats/${chat}`, { model: { account: planAccounts.grok, model: "grok-4.7" } })
+  await check(t, a, ana, chats)
 })
 
 test("the stand-in finds a chat only as its provider would", () => {
