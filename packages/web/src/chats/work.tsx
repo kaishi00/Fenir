@@ -38,6 +38,9 @@ const kinds: Record<string, Kind> = {
   search_memory: { icon: "keep", now: () => say("Searching its memory"), did: () => say("Searched its memory"), failed: () => say("It couldn’t search its memory") },
   remember: { icon: "keep", now: () => say("Remembering something"), did: () => say("Used its memory"), failed: () => say("It couldn’t remember this") },
   reminder: { icon: "bell", now: () => say("Working on a reminder"), did: () => say("Worked on a reminder"), failed: () => say("This didn’t work with the reminder") },
+  come_back: { icon: "again", now: () => say("Noting what to come back to"), did: () => say("Noted what to come back to"), failed: () => say("It couldn’t note what to come back to") },
+  start_help: { icon: "split", now: () => say("Starting work for it"), did: () => say("Started work for it"), failed: () => say("This work wasn’t started") },
+  finish: { icon: "chats", now: () => say("Deciding whether to tell you"), did: () => say("Decided whether to tell you"), failed: () => say("It couldn’t finish this look") },
 }
 /** Fenir's own short name for a text it keeps, such as a long page that was opened before. It tells a person nothing. */
 const isCode = (of: string | null): boolean => of !== null && /^f-[\da-z]{8}$/i.test(of.trim())

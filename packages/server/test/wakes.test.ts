@@ -588,7 +588,7 @@ describe("while it looks", () => {
     const card = async () => (await h.a.messages(h.ana, h.home)).find((m): m is Fenir => m.from === "fenir" && m.card?.kind === "task"), asked = async () => { const d = (await card())?.did?.[0]; return d?.kind === "approval" ? d : undefined }
     await until("the question", async () => (await asked())?.answer === "open")
     const c = (await card())!.card!
-    assert.ok(c.kind === "task" && c.task === h.wakes()[0]!.chat && c.why === "approval")
+    assert.ok(c.kind === "task" && c.task === h.wakes()[0]!.chat && c.why === "approval" && c.look)
     assert.deepEqual([await h.told(), says], [[], []], "nothing was done yet")
     const does = async () => (await h.a.ok(h.ana, "GET", "/v1/chats")).chats.find((x: { id: string }) => x.id === h.home).doing
     assert.equal(await does(), "asks", "so Home shows it")

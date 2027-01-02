@@ -1,5 +1,5 @@
 // What a bot comes back to by itself: whether it does, with which model, what it means to look at, and what it noted in an answer.
-import { object, parseFollow, parseFollows, type Bot, type Choice, type Follow, type Followed, type Follows } from "@fenir/protocol"
+import { object, parseFollow, parseFollows, parseMessages, type Bot, type Choice, type Follow, type Followed, type Follows, type Message } from "@fenir/protocol"
 import { useEffect, useId, useRef, useState, type ReactNode } from "react"
 import { Icon } from "../icon.tsx"
 import { useGlide } from "../motion.ts"
@@ -10,9 +10,11 @@ import { say } from "../words.ts"
 import { line } from "./connection.ts"
 import { linkToMessage } from "./load.ts"
 import { ModelMenu } from "./model.tsx"
+import { Slide } from "./slide.tsx"
 import { app, askMine, Over } from "./state.ts"
 import { comingDay, timeIn, zoneHere } from "./when.ts"
 import { Titled } from "./why.tsx"
+import { Steps } from "./work.tsx"
 
 /** By person and bot, as the server said last, so that a profile that opens again shows it at once. */
 const known = store<Record<string, Follows>>({})
@@ -66,8 +68,32 @@ export function Noted({ of: given }: { of: Follow }) {
   const [here, setHere] = useState<{ after: Follow; now: Follow }>() // what was just pressed shows before the message itself comes again
   return <div className="reminder"><One of={here?.after === given ? here.now : given} said onChange={(now) => setHere({ after: given, now })} /></div>
 }
-/** Over what it told by itself: that nobody asked for it just then, and what it goes back to. */
-export const ByItself = ({ of: card }: { of: Followed }) => <p className="small muted remembered"><Icon name="again" size={16} /><span>{say("Followed up by itself")}</span>{card.about?.map((x) => <a key={x.message} className="text-button" aria-label={say("See where it’s from: {what}", { what: x.what })} {...linkToMessage(x.chat, x.message)}>{x.what}</a>)}</p>
+/** Over what it wrote by itself: a sign that says so, what it was about with where that is from, and what it did for it. */
+export function ByItself({ of: card }: { of: Followed }) {
+  const [open, setOpen] = useState(false), id = useId()
+  return <>
+    <p className="small muted remembered"><Icon name="again" size={16} /><span>{say("Followed up by itself")}</span>{card.about?.map((x) => <a key={x.message} className="text-button" aria-label={say("See where it’s from: {what}", { what: x.what })} {...linkToMessage(x.chat, x.message)}>{x.what}</a>)}
+      <button type="button" className="text-button did-it" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>{say("What it did")}<Icon name="down" size={15} /></button></p>
+    <DidForIt look={card.wake} open={open} id={id} />
+  </>
+}
+/** Its look isn't among the chats, so this asks for it only once someone wants to see it. */
+function DidForIt({ look, open, id }: { look: string; open: boolean; id: string }) {
+  const [all, setAll] = useState<Extract<Message, { from: "model" }>[]>(), [problem, setProblem] = useState("")
+  useEffect(() => {
+    if (!open) return // each time anew, since something in it can have been forgotten
+    let on = true
+    setProblem("")
+    askMine("GET", `/v1/chats/${look}/messages`).then((x) => { if (on) setAll(parseMessages(x).filter((m) => m.from === "model")) }, (e) => { if (on && !(e instanceof Over)) setProblem((e as Error).message) })
+    return () => { on = false }
+  }, [open, look])
+  const did = all?.filter((m) => m.work)
+  return <Slide open={open && !!(all || problem)} id={id}>{() => <>
+    {did?.map((m) => <Steps key={m.id} of={m} open id={`${id}${m.id}`} shown={undefined} />)}
+    {did?.length === 0 && <p className="small muted">{say("It only thought about it.")}</p>}
+    <p className="problem small" role="alert">{problem}</p>
+  </>}</Slide>
+}
 
 const planOf: Record<string, string | undefined> = { claude: "Claude", chatgpt: "ChatGPT" }
 const Turn = ({ name, on, saves, onPress, children }: { name: string; on: boolean; saves: boolean; onPress: () => void; children: ReactNode }) => {
