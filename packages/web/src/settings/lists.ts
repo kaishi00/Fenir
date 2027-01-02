@@ -18,16 +18,18 @@ export type Claude = { on: boolean; signedIn: boolean; note: string }
 export type Reader = { model: ModelRef | null }
 /** What can still come, the next one first, the person's time zone, and after how many failures in a row a scheduled task is paused. */
 export type Reminders = { schedules: Schedule[]; zone: Zones; fails: number | null; checks: string[] }
-/** A computer that runs commands: Fenir's own, or one of the person's that was paired. */
-export type Runner = { id: string; name: string; platform: string; kind: string; on: boolean }
-type All = { reader: Reader; devices: Device[]; people: Person[]; invites: Invite[]; accounts: Account[]; chatgpt: Plan; grok: Plan; claude: Claude; tokens: Spent[]; months: Spent[]; profile: string; room: Carried[]; meaning: MeaningState; hearing: HearingState; newer: NewerState; away: HowReached; schedules: Reminders; repositories: Repository[]; machines: Machine[]; runners: Runner[]; handing: ReturnType<typeof parseExceptions>; web: Web; space: Space[]; largest: Largest; portion: Portion; skills: Skill[]; "skill-limits": SkillLimits; inbox: { runs: InInbox[]; next: string | null } }
+type All = { reader: Reader; devices: Device[]; people: Person[]; invites: Invite[]; accounts: Account[]; chatgpt: Plan; grok: Plan; claude: Claude; tokens: Spent[]; months: Spent[]; profile: string; room: Carried[]; meaning: MeaningState; hearing: HearingState; newer: NewerState; away: HowReached; schedules: Reminders; repositories: Repository[]; machines: Machine[]; handing: ReturnType<typeof parseExceptions>; web: Web; space: Space[]; largest: Largest; portion: Portion; skills: Skill[]; "skill-limits": SkillLimits; inbox: { runs: InInbox[]; next: string | null } }
 type Name = keyof All
 
+/** A computer that runs commands: Fenir's own, or one of the person's that was paired. */
+export type Runner = { id: string; name: string; platform: string; kind: string; on: boolean }
+type Lists = All & { runners: Runner[] }
+type List = keyof Lists
 const person = (x: unknown): Person => { const p = object(x, "person"); return { id: id(p.id), name: text(p.name, "name"), role: text(p.role, "role") } }
-const all = <T,>(name: Name, one: (x: unknown) => T) => (x: unknown): T[] => list(object(x, "answer")[name], name, one)
+const all = <T,>(name: List, one: (x: unknown) => T) => (x: unknown): T[] => list(object(x, "answer")[name], name, one)
 const plan = (x: unknown): Plan => { const p = object(x, "plan"); return { allowed: p.allowed === true, signedIn: p.signedIn === true, others: p.others === true, note: text(p.note, "note") } }
 /** Reads what the server answers, and the saved copy of it. */
-const read: { [N in Name]: (x: unknown) => All[N] } = {
+const read: { [N in List]: (x: unknown) => Lists[N] } = {
   devices: all("devices", (x) => { const d = object(x, "device"); return { id: id(d.id), device: text(d.device, "device"), seen: integer(d.seen, "seen") } }),
   people: all("people", person),
   invites: all("invites", (x) => ({ ...person(x), expires: integer(object(x, "invite").expires, "expires") })),
@@ -59,38 +61,39 @@ const read: { [N in Name]: (x: unknown) => All[N] } = {
 }
 const file = "fenir.lists"
 /** Only of the person who is in. Whoever leaves takes it along (me.ts). */
-function saved(): Partial<All> {
+function saved(): Partial<Lists> {
   try {
     const copy = object(JSON.parse(kept.get(file)!), "lists")
     if (copy.person !== me()?.person) return {}
     return Object.fromEntries((Object.keys(read) as Name[]).flatMap((n) => (copy[n] === undefined ? [] : [[n, read[n](n === "chatgpt" || n === "grok" || n === "claude" || n === "reader" || n === "meaning" || n === "hearing" || n === "web" || n === "newer" || n === "away" || n === "schedules" || n === "inbox" || n === "largest" || n === "portion" || n === "skill-limits" || n === "handing" ? copy[n] : copy)]])))
   } catch { return {} }
 }
-export const lists = store<Partial<All>>(saved())
+export const lists = store<Partial<Lists>>(saved())
 let whose = me()?.person
 getting.on(() => { if (me()?.person !== whose) { whose = me()?.person; old = new Set(names); running = new Set(); lists.set(saved()) } })
 
-function show<N extends Name>(name: N, all: All[N]): void {
+function show<N extends List>(name: N, all: Lists[N]): void {
   lists.set({ ...lists.get(), [name]: all })
   kept.set(file, JSON.stringify({ ...saved(), [name]: all, person: whose })) // another tab may have saved the others
 }
 /** Puts in what a change was answered with. What was never loaded stays so, until it comes as a whole. An answer that was on its way doesn't know of the change, and is asked for again. */
-export function put<N extends Name>(name: N, f: (now: All[N]) => All[N]): void {
+export function put<N extends List>(name: N, f: (now: Lists[N]) => Lists[N]): void {
   changes.set(name, (changes.get(name) ?? 0) + 1)
-  const now = lists.get()[name] as All[N] | undefined
+  const now = lists.get()[name] as Lists[N] | undefined
   if (now !== undefined) show(name, f(now))
 }
-export const get = async <N extends Name>(name: N): Promise<All[N]> => read[name](await ask("GET", name === "tokens" || name === "months" ? `/v1/tokens?since=${name === "tokens" ? daysAgo(longest - 1) : "0&by=month"}&zone=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}` : `/v1/${name}`)) as All[N]
+export const get = async <N extends List>(name: N): Promise<Lists[N]> => read[name](await ask("GET", name === "tokens" || name === "months" ? `/v1/tokens?since=${name === "tokens" ? daysAgo(longest - 1) : "0&by=month"}&zone=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}` : `/v1/${name}`)) as Lists[N]
 /** How many days of tokens the settings have day by day. All from before come by month, in `months`, and only when somebody looks that far back. */
 export const longest = 30
 /** When that day began here. */
 export const daysAgo = (n: number): number => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate() - n).getTime() }
 export function refresh(name: Name): void { old.add(name); void load(name) }
 
-const names = Object.keys(read) as Name[], shown = new Map<Name, number>(), changes = new Map<Name, number>()
-let old = new Set<Name>(names), running = new Set<Name>()
-const tries = new Map<Name, number>()
-async function load(name: Name): Promise<void> {
+const names = Object.keys(read) as Name[], shown = new Map<List, number>(), changes = new Map<List, number>()
+let old = new Set<List>(names), running = new Set<List>()
+const tries = new Map<List, number>()
+export const refreshRunners = (): void => { old.add("runners"); void load("runners") }
+async function load(name: List): Promise<void> {
   if (running.has(name) || !old.has(name) || !shown.get(name)) return
   running.add(name)
   old.delete(name)
@@ -118,18 +121,19 @@ onUpdate((u) => {
   if (changesRoom(u)) refresh("room")
   if (u.kind === "bot-gone") for (const name of ["schedules", "inbox", "handing"] as const) refresh(name)
   if (u.kind === "bot") refresh("handing") // it may have been allowed something in a chat
+  if (u.kind === "changed" && u.what === "machines") refreshRunners()
   if (u.kind !== "changed") return
-  const now: Name[] = u.what === "devices" ? ["devices"] : u.what === "people" ? ["people", "invites", "space", "portion"] : u.what === "models" ? ["accounts", "chatgpt", "grok", "claude", "reader", "meaning"] : u.what === "profile" ? ["profile"] : u.what === "schedules" ? ["schedules", "inbox"] : u.what === "machines" ? ["machines", "runners"] : u.what === "repositories" ? ["repositories"] : u.what === "handing" ? ["handing"] : u.what === "skills" ? ["skills", "skill-limits"] : u.what === "web" ? ["web"] : u.what === "away" ? ["away"] : u.what === "files" ? ["space", "largest", "hearing"] : []
+  const now: Name[] = u.what === "devices" ? ["devices"] : u.what === "people" ? ["people", "invites", "space", "portion"] : u.what === "models" ? ["accounts", "chatgpt", "grok", "claude", "reader", "meaning"] : u.what === "profile" ? ["profile"] : u.what === "schedules" ? ["schedules", "inbox"] : u.what === "repositories" || u.what === "machines" ? [u.what] : u.what === "handing" ? ["handing"] : u.what === "skills" ? ["skills", "skill-limits"] : u.what === "web" ? ["web"] : u.what === "away" ? ["away"] : u.what === "files" ? ["space", "largest", "hearing"] : []
   for (const name of now) refresh(name)
 })
 line.on(() => { if (line.get().on) for (const name of names) void load(name) })
 
 /** Undefined until it came for the first time. */
-export function useList<N extends Name>(name: N, wanted = true): All[N] | undefined {
+export function useList<N extends List>(name: N, wanted = true): Lists[N] | undefined {
   useEffect(() => {
     if (!wanted) return
     shown.set(name, (shown.get(name) ?? 0) + 1)
-    if (!running.has(name)) refresh(name) // not everything that changes them is told. One that is on its way, for another place that shows it, is as new.
+    if (!running.has(name)) { old.add(name); void load(name) } // not everything that changes them is told. One that is on its way, for another place that shows it, is as new.
     return () => { shown.set(name, shown.get(name)! - 1) }
   }, [name, wanted])
   return useStore(lists, (all) => all[name])

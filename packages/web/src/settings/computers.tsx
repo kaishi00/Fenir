@@ -7,7 +7,7 @@ import { Field, Submit } from "../gate/fields.tsx"
 import { Icon } from "../icon.tsx"
 import { rise, useGlide } from "../motion.ts"
 import { NoAnswer, Refused } from "../server.ts"
-import { put, refresh, useList, type Runner } from "./lists.ts"
+import { put, refreshRunners, useList, type Runner } from "./lists.ts"
 import { Said } from "./settings.tsx"
 
 /** It opens under what was pressed, and the keyboard begins in its first field. */
@@ -19,7 +19,7 @@ const lookEveryMs = 5000
 export function Computers() {
   const all = useList("runners")?.filter((r) => r.kind === "remote"), rows = useRef<HTMLUListElement>(null), opener = useRef<HTMLButtonElement>(null), [adds, setAdds] = useState(false), [said, setSaid] = useState("")
   useGlide(rows)
-  useEffect(() => { const t = setInterval(() => { if (!document.hidden) refresh("runners") }, lookEveryMs); return () => clearInterval(t) }, [])
+  useEffect(() => { const t = setInterval(() => { if (!document.hidden) refreshRunners() }, lookEveryMs); return () => clearInterval(t) }, [])
   const back = () => requestAnimationFrame(() => opener.current?.focus()), added = useRef(false)
   // What closes it can be the computer, and not a press, so the button may come later than the next frame.
   useEffect(() => { if (adds) added.current = true; else if (added.current) opener.current?.focus() }, [adds])
@@ -45,7 +45,7 @@ function One({ of: r, onGone }: { of: Runner; onGone: () => void }) {
       return onGone()
     } catch (e) {
       if (e instanceof Over) return
-      if (e instanceof NoAnswer) refresh("runners")
+      if (e instanceof NoAnswer) refreshRunners()
       setProblem(e instanceof NoAnswer ? `${e.message} It may have been done already.` : (e as Error).message)
     }
     setBusy(false)
