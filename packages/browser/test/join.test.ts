@@ -7,6 +7,7 @@ import path from "node:path"
 import { PassThrough } from "node:stream"
 import { describe, test, type TestContext } from "node:test"
 import { joinBrowsers, NoBrowser, type Picture } from "../src/index.ts"
+import { readLines } from "../src/lines.ts"
 import { linux, person, ref, until } from "./rig.ts"
 
 async function apart(t: TestContext, pages: Parameters<typeof person>[1], check: () => Promise<string | undefined> = async () => undefined) {
@@ -79,14 +80,20 @@ describe("browsers in their own process", { skip: !linux, concurrency: 3, timeou
   })
 })
 
-test("what isn't JSON, or never ends, ends the connection", async () => {
-  for (const bad of ["{nonsense\n", "x".repeat(261 * 1024 * 1024)]) {
-    const to = new PassThrough(), from = new PassThrough(), b = joinBrowsers(to, from, async () => undefined), waiting = b.running()
-    from.write(bad)
-    await assert.rejects(waiting, /ended/)
-    await b.ended
-    await assert.rejects(b.running(), NoBrowser)
-  }
+test("what isn't JSON ends the connection", async () => {
+  const to = new PassThrough(), from = new PassThrough(), b = joinBrowsers(to, from, async () => undefined), waiting = b.running()
+  from.write("{nonsense\n")
+  await assert.rejects(waiting, /ended/)
+  await b.ended
+  await assert.rejects(b.running(), NoBrowser)
+})
+
+test("a line that never ends is given up, also when it comes in small parts", async () => {
+  const from = new PassThrough(), got: unknown[] = [], ended = Promise.withResolvers<void>()
+  readLines(from, (x) => got.push(x), ended.resolve, 10)
+  for (const part of ["[1]\n", "[2, ", "3]\n", '"1234', "5678", '90"\n', "[4]\n"]) from.write(part)
+  await ended.promise
+  assert.deepEqual(got, [[1], [2, 3]])
 })
 
 test("an answer in pieces is put together, letters cut in half too", async () => {

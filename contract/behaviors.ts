@@ -459,7 +459,7 @@ export const behaviors: Record<string, Behavior> = {
     promise: "A command that takes long holds up nobody: the bot hears that it still runs, can do something else, and comes back to it. Whoever stops the answer or the task stops it too, and a task isn't done while one runs.",
   },
   "commands.restart": {
-    promise: "When the server stops, a bot's commands go on and it can find each of them again. A question about one still waits, and a yes runs it once.",
+    promise: "When the server stops, a bot's commands go on and it can find each of them again. Where that ended its wait, it and the person are told so, and never that the command failed. A question about one still waits, and a yes runs it once.",
     joined: true,
   },
   "commands.see": {
