@@ -1,6 +1,6 @@
 // What to press for the keys that work on every page, which is another key on a Mac. keys.ts says what each does.
 export const mac = /Mac|iPhone|iPad/.test(globalThis.navigator?.platform ?? "")
-export type Key = "find" | "new" | "next" | "before" | "settings" | "keys" | "list" | "profile"
+export type Key = "find" | "new" | "next" | "before" | "up" | "down" | "settings" | "keys" | "list" | "profile"
 /** `main`: with Ctrl, or Command on a Mac. `code`: where the key is, for a keyboard without Latin letters. */
 export type Press = { main?: true; alt?: true; shift?: true; key: string; code?: string; shown?: string }
 export const presses: Readonly<Record<Key, Press>> = {
@@ -8,6 +8,8 @@ export const presses: Readonly<Record<Key, Press>> = {
   new: { main: true, shift: true, key: "o", code: "KeyO" },
   next: { alt: true, key: "ArrowDown", code: "ArrowDown", shown: "↓" },
   before: { alt: true, key: "ArrowUp", code: "ArrowUp", shown: "↑" },
+  up: { alt: true, shift: true, key: "ArrowUp", code: "ArrowUp", shown: "↑" },
+  down: { alt: true, shift: true, key: "ArrowDown", code: "ArrowDown", shown: "↓" },
   settings: { main: true, key: "," },
   list: { main: true, key: "b", code: "KeyB" },
   profile: { main: true, alt: true, key: "b", code: "KeyB" },
