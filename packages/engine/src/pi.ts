@@ -12,7 +12,7 @@ import { openrouterProvider } from "@earendil-works/pi-ai/providers/openrouter"
 import { xaiProvider } from "@earendil-works/pi-ai/providers/xai"
 import { signInWithCode, type Device } from "./device.ts"
 import { cacheWord, effortOf, effortsOf, guarded, listed, lookedUp, looksUp, passing, retryAt, said, distrustedIn, unreachedIn, whyIn, type Endpoint, type Provider } from "./providers.ts"
-import { efforts, EngineError, type Answer, type Asker, type AskRequest, type Effort, type Engine, type Message, type Model, type Picture, type PlanId, type SignIns, type Tokens, type ToolCall, type Wait } from "./types.ts"
+import { efforts, EngineError, type Answer, type Asker, type AskRequest, type Effort, type Engine, type Message, type Model, type Picture, type PlanId, type SignIns, type Sound, type Tokens, type ToolCall, type Wait } from "./types.ts"
 
 export * from "./loop.ts"
 export { passing, providerIds, providers, styles, tidyAddress, type Endpoint, type Provider, type Style } from "./providers.ts"
@@ -102,6 +102,9 @@ function cacheOf(m: PiModel<Api>): Pick<Model, "cache"> {
 }
 
 const seesOf = (m: PiModel<Api>): Pick<Model, "sees"> => ({ sees: m.input.includes("image") })
+/** The library doesn't say it, and neither do the lists of OpenAI and Google, so it is as read on 2027-01-01: https://developers.openai.com/api/docs/guides/audio-understanding and https://ai.google.dev/gemini-api/docs/audio. OpenRouter's list says it. */
+const hearing: Partial<Record<string, RegExp>> = { openai: /^gpt-6\.3-astra$/, google: /^gemini-(?!.*(image|tts|live|embedding|computer-use))/ }
+const hearsOf = (m: PiModel<Api>, listed?: Pick<Model, "hears">): Pick<Model, "hears"> => (listed?.hears || hearing[m.provider]?.test(m.id) ? { hears: true } : {})
 
 /** One person's plan. */
 export function openPlanEngine(id: PlanId, signIns: SignIns): Engine {
@@ -139,7 +142,7 @@ export function openPlanEngine(id: PlanId, signIns: SignIns): Engine {
   }
 
   return {
-    // Pi lists every model that is sold. A plan offers only some of them, and its provider says which.
+    // Pi lists every model that is sold. A plan offers only some of them, and its provider says which. None hears with a ChatGPT plan: https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations, as read on 2027-01-02
     async models(signal) {
       const secret = await token(signal)
       const failed = (why: string) => new EngineError("failed", `${name} didn't say which models the plan offers${why}. Try again later.`)
@@ -282,7 +285,7 @@ export function openEndpoint(to: Endpoint, o: { quietMs?: number; listMs?: numbe
       const all = await listed(to, signal, o.listMs)
       if (!to.provider) return knows(all)
       const { find } = withKey(to, to.provider)
-      return all.flatMap((m) => { const known = find(m.id); return known ? [{ id: m.id, name: m.name === m.id ? known.name : m.name, context: Math.min(m.context ?? Infinity, known.contextWindow), ...seesOf(known), ...cacheOf(known), ...choices(known, m) }] : [] })
+      return all.flatMap((m) => { const known = find(m.id); return known ? [{ id: m.id, name: m.name === m.id ? known.name : m.name, context: Math.min(m.context ?? Infinity, known.contextWindow), ...seesOf(known), ...hearsOf(known, m), ...cacheOf(known), ...choices(known, m) }] : [] })
     },
     ...(looksUp(to) ? { lookUp: (id: string, signal: AbortSignal) => lookedUp(to, id, signal) } : {}),
     async ask(r) {
@@ -307,7 +310,8 @@ export function openEndpoint(to: Endpoint, o: { quietMs?: number; listMs?: numbe
 /** OpenAI's and OpenRouter's word for fast mode. */
 const faster = "priority"
 /** The library's request, with what it can't be told. When nobody chose an effort it asks for none at all, and then the model wouldn't do what it does by itself. */
-function request(model: PiModel<Api>, r: AskRequest, given: Record<string, any>): object {
+function request(model: PiModel<Api>, r: AskRequest, said: Record<string, any>): object {
+  const given = r.messages.some((m) => "sounds" in m && m.sounds?.length) ? withSounds(said) : said
   const now = r.answerNow && r.tools.length > 0
   if (model.api === "anthropic-messages") return { ...given, ...(now ? { tool_choice: { type: "none" } } : {}), ...(r.fast ? { speed: "fast" } : {}) }
   if (model.api === "google-generative-ai") {
@@ -322,8 +326,33 @@ function request(model: PiModel<Api>, r: AskRequest, given: Record<string, any>)
   }
 }
 
+const mp3 = "audio/mpeg", asPicture = `data:${mp3};base64,`
+/** The library has no word for sound, so it gets it as a picture of that type. Here each becomes what its provider calls it. Google takes both in the same way, but sound not in what a tool gave. */
+function withSounds(given: Record<string, any>): Record<string, any> {
+  const part = (p: any): any => {
+    if (p?.type === "input_image" && p.image_url?.startsWith?.(asPicture)) { const { detail: _, image_url, ...rest } = p; return { ...rest, type: "input_audio", audio_url: image_url } }
+    if (p?.type === "image_url" && p.image_url?.url?.startsWith?.(asPicture)) { const { image_url, ...rest } = p; return { ...rest, type: "input_audio", input_audio: { data: image_url.url.slice(asPicture.length), format: "mp3" } } }
+    return p
+  }
+  const parts = (all: any): any => {
+    if (!Array.isArray(all)) return all
+    const now = all.map(part)
+    // The library's own line before what tools gave.
+    return now.some((p, i) => p !== all[i]) ? now.map((p) => (p.text === "Attached image(s) from tool result:" ? { ...p, text: "From the tool result:" } : p)) : all
+  }
+  const message = (m: any) => ({ ...m, ...(m.content === undefined ? {} : { content: parts(m.content) }), ...(Array.isArray(m.output) ? { output: parts(m.output) } : {}) })
+  const isSound = (p: any) => p.inlineData?.mimeType === mp3
+  const content = (c: any): any[] => {
+    const heard = (c.parts ?? []).flatMap((p: any) => p.functionResponse?.parts?.filter(isSound) ?? [])
+    if (!heard.length) return [c]
+    return [{ ...c, parts: c.parts.map((p: any) => { if (!p.functionResponse?.parts) return p; const { parts: all, ...rest } = p.functionResponse, left = all.filter((x: any) => !isSound(x)); return { ...p, functionResponse: { ...rest, ...(left.length ? { parts: left } : {}) } } }) }, { role: "user", parts: [{ text: "From the tool result:" }, ...heard] }]
+  }
+  return { ...given, ...(Array.isArray(given.input) ? { input: given.input.map(message) } : {}), ...(Array.isArray(given.messages) ? { messages: given.messages.map(message) } : {}), ...(Array.isArray(given.contents) ? { contents: given.contents.flatMap(content) } : {}) }
+}
+
 /** One request, and what became of it. */
-async function run(models: Models, model: PiModel<Api>, r: AskRequest, saidCached: () => boolean, { onPayload, ...o }: Omit<SimpleStreamOptions, "onPayload"> & { onPayload?: (given: Record<string, any>) => Record<string, any> }): Promise<AssistantMessage> {
+async function run(models: Models, its: PiModel<Api>, r: AskRequest, saidCached: () => boolean, { onPayload, ...o }: Omit<SimpleStreamOptions, "onPayload"> & { onPayload?: (given: Record<string, any>) => Record<string, any> }): Promise<AssistantMessage> {
+  const model: PiModel<Api> = r.messages.some((m) => "sounds" in m && m.sounds?.length) ? { ...its, input: ["text", "image"] } : its // some hear and don't see, and then the library would leave it out
   const effort = r.effort ?? (model.api === "anthropic-messages" && model.reasoning ? r.usual ?? claudeEffort(model.id) : undefined) // Anthropic's models are told in every message
   const stream = models.streamSimple(model, await context(r, model), {
     ...o, ...(effort && effort !== "off" ? { reasoning: effort } : {}), signal: r.signal, maxRetries: 0, ...(r.session ? { sessionId: r.session } : {}),
@@ -418,20 +447,26 @@ async function context(r: AskRequest, model: PiModel<Api>): Promise<Context> {
 
 async function message(m: Message, model: PiModel<Api>): Promise<Context["messages"][number]> {
   if (m.from === "person") {
-    const text = [m.text, m.notes].filter((x) => x).join("\n\n"), pictures = await picturesOf(m)
-    return { role: "user", content: pictures.length ? [...pictures.map((p) => ({ type: "image" as const, data: p.data, mimeType: p.type })), ...(text ? [{ type: "text" as const, text }] : [])] : text, timestamp: 0 }
+    const pictures = await picturesOf(m), sounds = await soundsOf(m), text = [m.text, m.notes, ...sounds.map((s) => s.about)].filter((x) => x).join("\n\n")
+    return { role: "user", content: pictures.length || sounds.length ? [...[...pictures, ...sounds].map((p) => ({ type: "image" as const, data: p.data, mimeType: p.type })), ...(text ? [{ type: "text" as const, text }] : [])] : text, timestamp: 0 }
   }
   if (m.from === "model") return "kept" in m ? JSON.parse(m.kept) as AssistantMessage : {
     role: "assistant", content: [{ type: "text", text: m.text }], api: model.api, provider: model.provider, model: model.id, stopReason: "stop", timestamp: 0,
     usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } }, // the library wants one, and sends none of it
   }
-  return { role: "toolResult", toolCallId: m.call, toolName: m.name, content: [{ type: "text", text: m.text }, ...(await picturesOf(m)).map((p) => ({ type: "image" as const, data: p.data, mimeType: p.type }))], isError: m.failed ?? false, timestamp: 0 }
+  return { role: "toolResult", toolCallId: m.call, toolName: m.name, content: [{ type: "text", text: m.text }, ...[...await picturesOf(m), ...await soundsOf(m)].map((p) => ({ type: "image" as const, data: p.data, mimeType: p.type }))], isError: m.failed ?? false, timestamp: 0 }
 }
 
 /** Those of a message that are still there. */
 export async function picturesOf({ pictures = [] }: { pictures?: Picture[] }): Promise<{ type: string; data: string }[]> {
   const all: { type: string; data: string }[] = []
   for (const p of pictures) { const data = await p.read(); if (data !== undefined) all.push({ type: p.type, data }) }
+  return all
+}
+
+async function soundsOf({ sounds = [] }: { sounds?: Sound[] }): Promise<{ type: string; data: string; about: string | undefined }[]> {
+  const all: { type: string; data: string; about: string | undefined }[] = []
+  for (const s of sounds) { const data = await s.read(); if (data !== undefined) all.push({ type: mp3, data, about: s.about }) }
   return all
 }
 

@@ -451,6 +451,9 @@ export const behaviors: Record<string, Behavior> = {
   "file.seen": {
     promise: "A bot whose model can see gets pictures out of a video with their moments, one a second or spread over a longer one, beside what is said in it. It can look at more of it from any moment.",
   },
+  "file.listened": {
+    promise: "A bot whose model can hear gets the sound of a recording beside its words, and can listen to any part of a longer one. If the provider refuses sound, the answer comes from the words alone. The owner can keep recordings from going to models.",
+  },
   "chat.voice": {
     promise: "What a person speaks into Fenir is in the chat at once, and its words appear with it. They count as the person's own, like typed ones.",
   },

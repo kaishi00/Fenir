@@ -219,7 +219,7 @@ export async function listed(to: Endpoint, signal: AbortSignal, withinMs = 15_00
     // Each kind of server has a word of its own for it.
     const size = (n: unknown) => (Number.isSafeInteger(n) && (n as number) > 0 ? (n as number) : undefined), route = size((m.top_provider as Record<string, unknown> | null | undefined)?.context_length)
     const most = [m.max_input_tokens, given.inputTokenLimit, m.context_length, m.max_model_len, m.max_context_length].map(size).find((n) => n !== undefined), context = most && route ? Math.min(most, route) : most
-    models.set(m.id, { id: m.id, name: name ?? m.id, ...(context ? { context } : {}), ...(to.provider ? thinks(to.provider, given) : {}) })
+    models.set(m.id, { id: m.id, name: name ?? m.id, ...(context ? { context } : {}), ...(((m.architecture as Record<string, unknown> | undefined)?.input_modalities as unknown[] | undefined)?.includes?.("audio") ? { hears: true as const } : {}), ...(to.provider ? thinks(to.provider, given) : {}) })
   }
   return [...models.values()]
 }
