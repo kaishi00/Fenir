@@ -65,7 +65,7 @@
       },
       "notices": true,
       "web": true,
-      "browser": false,
+      "browser": true,
       "commands": "contained",
       "administers": false
      }
@@ -664,6 +664,18 @@
     {
      "update": {
       "kind": "changed",
+      "what": "machines"
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "away"
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
       "what": "handing"
      }
     }
@@ -692,7 +704,7 @@
       },
       "notices": true,
       "web": true,
-      "browser": false,
+      "browser": true,
       "commands": "contained",
       "administers": false
      }

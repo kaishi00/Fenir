@@ -21,7 +21,7 @@ const slowMs = 180_000
 const marker = "mark-in-bens-own-file"
 const show = (file: string) => (windows ? `Get-Content -LiteralPath '${file}'` : `cat '${file}'`), write = (file: string, text: string) => (windows ? `Set-Content -LiteralPath '${file}' '${text}'` : `echo '${text}' > '${file}'`)
 
-for (const by of ["a task that a guest's bot starts", "a task that a guest's schedule starts", "a guest's check without a model"] as const) test(`${by} reaches nothing of another person, of Fenir or of the home`, { tags: ["household.isolation", "work.household"], timeout: 3 * slowMs }, async (t) => {
+for (const by of ["a task that a guest's bot starts", "a task that a guest's schedule starts", "a guest's check without a model", "a check that a guest's schedule runs"] as const) test(`${by} reaches nothing of another person, of Fenir or of the home`, { tags: ["household.isolation", "work.household"], timeout: 3 * slowMs }, async (t) => {
   const a = await app(t, { memory: true, dir: homeFolder(t), atFirstMs: slowMs }), dir = homeFolder(t), records = openRecords(path.join(dir, "records")), closing = new AbortController()
   a.person("Olga", "owner")
   const ben = a.person("Ben", "member"), gia = a.person("Gia", "guest"), pairing = openPairing(a.server), secret = pairing.handOver("household")
@@ -45,12 +45,15 @@ for (const by of ["a task that a guest's bot starts", "a task that a guest's sch
       const id = randomUUID(), [bot] = await a.bots(d)
       await a.ok(d, "PATCH", `/v1/bots/${bot!.id}`, { model })
       await a.ok(d, "PUT", "/v1/zone", { zone: "UTC" })
-      await a.ok(d, "POST", "/v1/schedules", { id, bot: bot!.id, chat, words: goal, at: "2090-01-05T07:00", repeat: { unit: "day", every: 1 }, job: { title: "Look" } })
+      const { command, sites = [] } = input as { command: string; sites?: string[] }, looks = by === "a check that a guest's schedule runs"
+      const set = await a.call(d, "POST", "/v1/schedules", { id, bot: bot!.id, chat, words: looks ? "" : goal, at: "2090-01-05T07:00", repeat: { unit: "day", every: 1 }, job: { title: "Look", ...(looks ? { check: { command, sites, minutes: 5 } } : {}) } })
+      if (looks && set.status === 409) return { said: set.body.error, folder: "" } // what could never run isn't even set
+      assert.equal(set.status, 200, JSON.stringify(set.body))
       await a.ok(d, "POST", `/v1/schedules/${id}/turn`, { what: "try" })
     }
     let task: string | undefined
     await until("the task's end", () => (task = a.db(d).prepare("SELECT chat FROM tasks WHERE ended IS NOT NULL").all().map((x) => x.chat as string).find((x) => !before.has(x))) !== undefined, slowMs)
-    return { said: (await a.messages(d, task!)).filter((m) => m.from === "model").map((m) => m.text).join("\n"), folder: task! }
+    return { said: (await a.messages(d, task!)).filter((m) => m.from === "model" || m.from === "fenir" && m.card?.kind === "found").map((m) => m.text).join("\n"), folder: task! }
   }
   const boxes = (d: Device) => a.db(d).prepare("SELECT command ->> 'level' AS level FROM commands").all().map((c) => c.level)
 

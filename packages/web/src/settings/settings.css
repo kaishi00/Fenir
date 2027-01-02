@@ -87,6 +87,8 @@
 .share, .limits { display: grid; gap: 12px; min-width: 0; }
 .share[hidden] { display: none; }
 .link.unfolds > .share { max-width: 62ch; }
+.keys { display: grid; gap: 2px; margin: 0; }
+.keys dd { margin: 0 0 6px; }
 .limits li { min-height: 0; padding: 4px 0; }
 .limits .unfolds { flex-basis: 100%; padding: 8px 0; }
 .adds { display: grid; gap: 12px; }
@@ -181,3 +183,13 @@
 .pairs li { min-height: 44px; }
 .pairs li > div { min-width: 0; overflow-wrap: anywhere; }
 .pairs .text-button { flex: none; }
+
+.ways { display: grid; gap: 4px; margin: 0 -10px; isolation: isolate; }
+.ways li { display: grid; gap: 6px; }
+.ways .pick { flex-wrap: wrap; gap: 0 12px; min-height: 52px; padding: 8px 10px; text-align: start; }
+.ways b { color: var(--ink); }
+.ways .pick .muted { flex-basis: 100%; }
+.ways .pick[aria-disabled="true"] { cursor: default; }
+.ways li > :not(.pick) { margin: 0 10px 8px; }
+@media (forced-colors: active) { .ways [data-chosen] { outline: 2px solid Highlight; outline-offset: -2px; } }
+.scan { width: min(260px, 100%); border-radius: calc(8px * var(--k)); forced-color-adjust: none; }

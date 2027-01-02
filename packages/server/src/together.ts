@@ -71,7 +71,7 @@ export const hasAsked = (db: Db, chat: string): boolean => db.prepare("SELECT 1 
 /** The one that asked has the answer. What it had asked the same one before and went on without counts as answered too. */
 export const heard = (db: Db, q: Question, now: number): void => { db.prepare("UPDATE waits SET heard = 1, came = CASE WHEN over IS NULL THEN 'answered' ELSE came END, over = coalesce(over, ?) WHERE kind = 'question' AND heard = 0 AND chat = ? AND of IS ? AND nr <= ?").run(now, q.chat, q.of, q.nr) }
 /** Tasks that were asked something while they don't work, so that they have to be woken for it. */
-export const askedAtRest = (db: Db): string[] => db.prepare("SELECT w.of FROM waits w JOIN tasks t ON t.chat = w.of WHERE w.kind = 'question' AND w.over IS NULL AND t.state NOT IN ('queued', 'running') AND t.why IS NOT 'approval' GROUP BY w.of ORDER BY min(w.nr)").all().map((r) => r.of as string)
+export const askedAtRest = (db: Db): string[] => db.prepare("SELECT w.of FROM waits w JOIN tasks t ON t.chat = w.of WHERE w.kind = 'question' AND w.over IS NULL AND t.state NOT IN ('queued', 'running') AND coalesce(t.why, '') NOT IN ('approval', 'browser') GROUP BY w.of ORDER BY min(w.nr)").all().map((r) => r.of as string)
 /** Tasks that had begun and wait for nobody any more. */
 export const goOnNow = (db: Db): string[] => db.prepare(`SELECT t.chat FROM tasks t WHERE t.state = 'waiting' AND t.why = 'others' AND ${hasBegun}
   AND NOT EXISTS (SELECT 1 FROM waits WHERE chat = t.chat AND (over IS NULL OR (kind = 'question' AND heard = 0 AND came IS NOT NULL))) ORDER BY t.nr`).all().map((r) => r.chat as string)

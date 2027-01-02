@@ -1,12 +1,13 @@
 // A task in the chat that it belongs to: one line that says how it is and opens it. What it said stays in the task, and its
 // bot says here what came of it. The line has words only where the person has to know more at once, such as what it asks them.
-import type { Did, Task } from "@fenir/protocol"
+import type { Bot, Did, Task } from "@fenir/protocol"
 import { useId, useState } from "react"
 import { MadeFiles } from "../files/made.tsx"
 import { linkToTask, openTask } from "../frame/panels.ts"
 import { Icon } from "../icon.tsx"
 import { taskSays } from "../status.tsx"
 import { say } from "../words.ts"
+import { Approval } from "./approval.tsx"
 import { Markdown } from "./markdown.tsx"
 import { Pop, through } from "./menu.tsx"
 import type { OfTask } from "./place.ts"
@@ -39,11 +40,13 @@ function One({ of, came: m, files }: { of: Line; came: OfTask | undefined; files
 }
 
 /** One that no answer here started, or that the person has to know of now. What a scheduled task tells here is for them to read, and nobody else says it. */
-export const CameOf = ({ of: m }: { of: OfTask }) => m.card.result ? <article className="reply came-of"><Name {...m.card} at={m.created} saves />
+export const CameOf = ({ of: m, bot }: { of: OfTask; bot: Bot | undefined }) => m.card.result ? <article className="reply came-of"><Name {...m.card} at={m.created} saves />
   {m.card.why === "unsaid" && <Unsaid />}
   {m.text && <Markdown text={m.text} live="" />}
   {m.card.files && <MadeFiles of={m.card.files} />}
-</article> : <article className="reply"><One of={{ task: m.card.task, title: m.card.title, state: m.card.state, why: m.card.why }} came={m} files /></article>
+</article> : <article className="reply"><One of={{ task: m.card.task, title: m.card.title, state: m.card.state, why: m.card.why }} came={m} files />
+  {m.did?.map((d) => d.kind === "approval" && <Approval key={d.id} of={d} bot={bot} chat={m.card.task ?? m.chat} here="task" elsewhere />)}
+</article>
 
 /** How many of them are how, such as "8 completed, 3 running". */
 function counts(all: Line[]): string {

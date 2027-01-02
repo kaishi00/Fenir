@@ -45,7 +45,6 @@ packages/web/src/files/save.tsx
 packages/web/src/files/uploads.ts
 packages/web/src/me.ts
 packages/web/src/notices.ts
-packages/web/src/settings/away.tsx
 packages/web/src/settings/computers.tsx
 packages/web/src/settings/devices.tsx
 packages/web/src/settings/machines.tsx
@@ -54,7 +53,6 @@ packages/web/src/settings/models.tsx
 packages/web/src/settings/people.tsx
 packages/web/src/settings/reader.tsx
 packages/web/src/settings/repositories.tsx
-packages/web/src/settings/scan.tsx
 packages/web/src/settings/share.tsx
 packages/web/src/settings/version.tsx
 packages/web/src/settings/web.tsx

@@ -53,7 +53,7 @@ export function tell(db: Db, me: { id: string; title: string }, { to, say, outsi
 export function ask(db: Db, me: { id: string; title: string }, { to: [t], say, outside, now }: Saying): string | undefined {
   if (!t!.begun) return `"${t!.title}" hasn't done anything, so it can't answer. Go on with what you know.`
   if (t!.state === "stopped" || t!.held) return `"${t!.title}" was stopped and doesn't answer. Go on with what you know.`
-  const works = t!.state === "running" || t!.state === "queued" || t!.why === "approval", before = lastAsked(db, me.id, t!.id)
+  const works = t!.state === "running" || t!.state === "queued" || t!.why === "approval" || t!.why === "browser", before = lastAsked(db, me.id, t!.id)
   // It did nothing since, so it would say the same again. An answer that never came can be asked for once more.
   if (!works && before?.text === say && db.prepare("SELECT 1 FROM messages WHERE chat = ?1 AND rowid > ?2 AND card ->> 'kind' = 'answer' AND card ->> 'task' = ?3").get({ 1: me.id, 2: before.row, 3: t!.id })
     && !db.prepare("SELECT 1 FROM task_states WHERE chat = ? AND at > ?").get(t!.id, before.since)) throw new Refused(`You asked "${t!.title}" exactly that, it answered, and it has done nothing since. Go on with that answer, or ask something else.`)

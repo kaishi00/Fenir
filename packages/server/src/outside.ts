@@ -19,6 +19,9 @@ export const untagged = (text: string): string => text.replace(/<(?=\s*\/?\s*(?:
 /** This one read something from outside itself. */
 export const readOutside = (db: Db, message: string): void => { db.prepare("UPDATE messages SET outside = 2 WHERE id = ?").run(message) }
 
+/** This one was given words that something from outside had a hand in. */
+export const gotOutside = (db: Db, message: string): void => { db.prepare("UPDATE messages SET outside = 1 WHERE id = ? AND outside = 0").run(message) }
+
 /** Marks an answer if the request that is about to be sent for it holds anything with a mark. */
 export function markFor(db: Db, answer: string, sent: { since?: string | undefined; summary: string | null }): void {
   db.prepare(`UPDATE messages AS a SET outside = 1 WHERE id = ?1 AND outside = 0 AND (EXISTS (SELECT 1 FROM summaries WHERE id = ?2 AND outside > 0)

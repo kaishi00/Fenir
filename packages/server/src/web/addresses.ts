@@ -30,9 +30,10 @@ export function linksIn(text: string): string[] {
   return [...all].slice(0, mostLinks)
 }
 
-/** The chats whose pages and addresses a chat may use: its own, and a task also those of the chats that it came from, those that told it something, and the tasks whose result it has, and what those tasks may use. */
+/** The chats whose pages and addresses a chat may use: its own, and a task also those of the chats that it came from, those that told it something, those where that was said what it is about, and the tasks whose result it has, and what those tasks may use. */
 export const near = (db: Db, chat: string): string[] => db.prepare(`WITH RECURSIVE near (chat) AS (SELECT ?1 UNION SELECT c.parent FROM chats c JOIN near ON c.id = near.chat WHERE c.kind = 'task'
-  UNION SELECT coalesce(m.card ->> 'from', m.card ->> 'task') FROM tasks t JOIN near ON t.chat = near.chat JOIN messages m ON m.chat = t.chat WHERE m.sender = 'fenir') SELECT chat FROM near WHERE chat IS NOT NULL`).all({ 1: chat }).map((r) => r.chat as string)
+  UNION SELECT coalesce(m.card ->> 'from', m.card ->> 'task') FROM tasks t JOIN near ON t.chat = near.chat JOIN messages m ON m.chat = t.chat WHERE m.sender = 'fenir'
+  UNION SELECT m.chat FROM near JOIN (SELECT wake AS chat, follow FROM wake_items UNION SELECT task, follow FROM helps) w ON w.chat = near.chat JOIN follows f ON f.id = w.follow JOIN messages m ON m.id = f.message) SELECT chat FROM near WHERE chat IS NOT NULL`).all({ 1: chat }).map((r) => r.chat as string)
 
 /** Of `messages`: the person's own words, also where they are what a task is to do. Not what a bot had a scheduled task do after it read something from outside. */
 export const fromPerson = `(sender = 'person' OR (id IN (SELECT value FROM tasks, json_each(asked) WHERE chat = messages.chat)
