@@ -36,9 +36,10 @@ function Get-House { try { Invoke-RestMethod -TimeoutSec 5 "$at/v1/house" } catc
 
 $asked, $rest = $args
 $rest = @($rest | Where-Object { $null -ne $_ })
-# The part that was approved. It keeps its window until what it says was read.
-$approved = $rest.Count -gt 0 -and $rest[-1] -eq '--approved'
-if ($approved) { $rest = @($rest | Select-Object -SkipLast 1) }
+# The part that was approved. It keeps its window until what it says was read. What was typed comes along as letters and digits
+# only, so that no name becomes another one on the way.
+$approved = $rest.Count -eq 2 -and $rest[0] -ceq '--approved'
+if ($approved) { $rest = @([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($rest[1])).Split("`n") | Where-Object { $_ }) }
 function Invoke-AsAdministrator([scriptblock]$do) {
   $me = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
   if ($me.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
@@ -48,9 +49,9 @@ function Invoke-AsAdministrator([scriptblock]$do) {
     if ($approved) { Read-Host $words.close | Out-Null }
     exit $code
   }
-  # A name that can't be passed on safely is asked for there.
-  $more = @($rest | Where-Object { $_ -notmatch '["\\]' } | ForEach-Object { "`"$_`"" }) -join ' '
-  try { $part = Start-Process powershell.exe -Verb RunAs -Wait -PassThru -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" $asked $more --approved" } catch { Stop-With $words.asked }
+  # Never empty, or it wouldn't arrive.
+  $typed = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("$($rest -join "`n")`n"))
+  try { $part = Start-Process powershell.exe -Verb RunAs -Wait -PassThru -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" $asked --approved $typed" } catch { Stop-With $words.asked }
   exit $part.ExitCode
 }
 
@@ -73,7 +74,9 @@ switch -CaseSensitive ("$asked") {
       & $node (Join-Path $server 'opens.ts')
     }
   }
-  'password' { Invoke-AsAdministrator { & $node (Join-Path $server 'main.ts') reset-password --dir $data -- @rest } }
+  'password' { Invoke-AsAdministrator { # This PowerShell passes a quote on only with a sign before it.
+    $who = @($rest | ForEach-Object { $_ -replace '(\\*)"', '$1$1\"' })
+    & $node (Join-Path $server 'main.ts') reset-password --dir $data -- @who } }
   'allow-http' { Invoke-AsAdministrator { & $node (Join-Path $server 'main.ts') allow-http --dir $data } }
   'admin' { & $node (Join-Path $server 'admin-cli.ts') @rest; exit $LASTEXITCODE }
   'remove' {

@@ -128,6 +128,10 @@ if ($Part -eq 'release') {
   $who = @(node -e "const { DatabaseSync } = require('node:sqlite'); console.log(new DatabaseSync(process.argv[1], { readOnly: true }).prepare('SELECT id FROM people LIMIT 1').get().id)" "$env:ProgramData\Fenir\server.db")[-1]
   $new = Ask password $who
   if ($new -notmatch 'can choose a new password.*/join#\S+' -or $ended) { throw "fenir password gave no link: $new" }
+  # As the part that a person approves, which waits for Enter at its end.
+  $typed = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("$who`n"))
+  $new = & { $ErrorActionPreference = 'Continue'; "$('' | & cmd.exe /d /c fenir password --approved $typed 2>&1)" }
+  if ($new -notmatch 'can choose a new password.*/join#\S+' -or $LASTEXITCODE) { throw "The approved part of fenir password gave no link: $new" }
   if (-not (Ask nonsense) -or -not $ended) { throw 'fenir took what it does not know.' }
   node scripts/stage4/try-update.ts go release\fenir-0.0.1-windows-x64 $env:TEMP
   if ($LASTEXITCODE) { throw 'Updating by itself failed.' }

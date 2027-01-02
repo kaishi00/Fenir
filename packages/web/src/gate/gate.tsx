@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, typ
 import { flushSync } from "react-dom"
 import { Icon } from "../icon.tsx"
 import { Mark, Word } from "../mark/mark.tsx"
-import { codeToStart, come, dropStart, enter, firstStep, look, me, names, signOut, type Getting, type Me, waiting } from "../me.ts"
+import { codeToStart, come, dropStart, enter, firstStep, getting, look, me, names, signOut, type Getting, type Me, waiting } from "../me.ts"
 import { arrive, onPhone } from "../motion.ts"
 import { moveOn } from "../newer.ts"
 import { Old } from "../old.tsx"
@@ -125,9 +125,11 @@ export function Gate({ now }: { now: Getting }) {
     const look = async () => { start.current = parseWelcome(await ask("GET", "/v1/welcome")).chat }
     start.current = null
     // Loading the page again ends the question too, and then this has to be left as it is for the page that comes.
-    try { await look() } catch { await new Promise((go) => setTimeout(go, 1000)); await look().catch(() => {}) }
+    const tries = look().catch(async () => { await new Promise((go) => setTimeout(go, 1000)); await look().catch(() => {}) })
+    // Nobody waits long for it.
+    await Promise.race([tries, new Promise((go) => setTimeout(go, 8000))])
   }
-  const toFirstChat = (m: Me) => void check(say("Opening your first chat"), async () => { await firstChat(); return m })
+  const toFirstChat = (m: Me) => void check(say("Opening your first chat"), async () => { await firstChat(); const now = getting.get(); if (now.at !== "out" || !now.ended) return m })
   function goIn(m: Me) {
     const land = lift(gate.current!)
     flushSync(() => {
