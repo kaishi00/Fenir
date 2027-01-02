@@ -41,8 +41,8 @@ async function home(t: TestContext, level: Bot["commands"], o: { role?: Role; re
     say: async (q: Card<"approval">, answer: string): Promise<string> => (await a.ok(ana, "POST", `/v1/approvals/${q.id}`, { answer })).approval.answer,
     async restart() { await a.stop(); await a.start(); if (real) runs() },
     /** What a runner would say, without one. `changes` goes up, unless its record is a new one. */
-    sync: async (reports: { id: string; state: Report["state"]; outcome?: Outcome; output?: Output }[], record = "r"): Promise<SyncResponse> => {
-      const r = await fetch(`${a.base}/v1/runner/sync`, { method: "POST", headers: { authorization: `Bearer ${secret}`, connection: "close" }, body: JSON.stringify({ protocol: 1, record: { id: record, changes: 1 }, turn: { start: "t", n: ++turn }, reports: reports.map((x) => ({ ...x, space: ana.space })) }) })
+    sync: async (reports: { id: string; state: Report["state"]; outcome?: Outcome; output?: Output }[], record = "r", signal?: AbortSignal): Promise<SyncResponse> => {
+      const r = await fetch(`${a.base}/v1/runner/sync`, { method: "POST", ...(signal ? { signal } : {}), headers: { authorization: `Bearer ${secret}`, connection: "close" }, body: JSON.stringify({ protocol: 1, record: { id: record, changes: 1 }, turn: { start: "t", n: ++turn }, reports: reports.map((x) => ({ ...x, space: ana.space })) }) })
       assert.equal(r.status, 200)
       return await r.json() as SyncResponse
     },
@@ -168,18 +168,27 @@ describe("a bot that runs commands", () => {
   describe("a wait with the code of a command that a restart ends", { tags: ["commands.restart"] }, () => {
     /** It waits for one that runs, without a runner. Then Fenir is restarted `times`, and each time it waits again. */
     async function waits(t: TestContext, times = 1) {
-      const h = await home(t, "trusted", { real: false, atFirstMs: 100, goneAfterMs: 5000 }), command = "make all" // long enough that only the restart ends the wait, also on a slow computer
+      const h = await home(t, "trusted", { real: false, atFirstMs: 100, goneAfterMs: 1e9 }), command = "make all" // its runner never counts as gone, so only the restart ends the wait
       await h.use({ command })
       let id = ""
+      /** Its runner says that it runs. The answer to that is held for as long as there is nothing to say, so what counts is that it was heard. */
+      const runs = async () => {
+        const db = h.a.server.db, over = new AbortController()
+        db.exec("UPDATE runners SET seen = NULL")
+        const said = h.sync([{ id, state: "running" }], "r", over.signal).catch((e) => { if (!over.signal.aborted) throw e })
+        await Promise.race([said, until("it to be heard", async () => db.prepare("SELECT 1 FROM runners WHERE seen IS NOT NULL").get() !== undefined)])
+        over.abort()
+        await said
+      }
       await until("it to be sent", async () => (id = (await h.sync([])).run[0]?.id ?? "") !== "")
-      await h.sync([{ id, state: "running" }])
+      await runs()
       const code = `f-${id.slice(0, 8)}`
       await h.a.answered(h.ana, h.chat)
       for (let n = 0; n < times; n++) {
         await h.use({ code, minutes: 30 })
         await until("it to wait", async () => (await h.a.messages(h.ana, h.chat)).at(-1)!.from === "model" && h.a.db(h.ana).prepare("SELECT 1 FROM parts WHERE result IS NULL AND started IS NOT NULL").get() !== undefined)
         await h.restart()
-        await h.sync([{ id, state: "running" }])
+        await runs()
       }
       const part = () => h.a.db(h.ana).prepare("SELECT message, result, failed FROM parts WHERE name = 'run' ORDER BY rowid DESC LIMIT 1").get() as { message: string; result: string; failed: number }
       const step = async () => parseSteps(await h.a.ok(h.ana, "GET", `/v1/chats/${h.chat}/messages/${part().message}/steps`)).at(-1)
