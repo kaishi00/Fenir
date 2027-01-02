@@ -205,7 +205,7 @@ jobs:
           for _ in $(seq 30); do if pgrep -u fenir-owner -f "^/opt/fenir/node .*/runner/src/main.ts run"; then break; fi; sleep 1; done
           pgrep -u fenir-owner -f "^/opt/fenir/node .*/runner/src/main.ts run"
           sudo env -u SUDO_USER sh scripts/setup/remove.sh --data
-          if id fenir-owner || [ -e /home/fenir-owner ]; then exit 1; fi
+          if id fenir-owner || [ -e /home/fenir-owner ] || [ -e /etc/fenir-owner ]; then exit 1; fi
           sudo ufw disable
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}

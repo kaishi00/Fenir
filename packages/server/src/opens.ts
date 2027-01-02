@@ -26,19 +26,20 @@ export function drawn(text: string, columns: number, env: NodeJS.ProcessEnv): st
 }
 
 export function opens(o: Opens, p: Place): string {
-  const [from = "", , ssh, sshPort = "22"] = p.env.SSH_CONNECTION?.split(" ") ?? [], onThis = `http://127.0.0.1:${p.port}`
-  const through = (host: string) => `    ssh ${sshPort === "22" ? "" : `-p ${sshPort} `}-L ${p.port}:127.0.0.1:${p.port} ${p.user}@${host}`, there = "Then open this address in that computer's browser:"
-  // Someone who came in over SSH is known to reach that one.
-  const first = p.homes.find((at) => ssh !== undefined && new URL(at).hostname === ssh) ?? p.homes[0], more = p.homes.filter((at) => at !== first)
+  const [from = "", , ssh] = p.env.SSH_CONNECTION?.split(" ") ?? [], onThis = `http://127.0.0.1:${p.port}`, here = `    ${o.to(onThis, false)}`
+  // Only what someone typed to get in here by SSH surely leads here: behind it can be another port, or a computer in between.
+  const through = [`    ssh -L ${p.port}:127.0.0.1:${p.port} ${ssh === undefined ? `${p.user}@${p.public}` : "..."}`, ...(ssh === undefined ? [] : ["Put what you typed after ssh to get in here in place of the dots."]), "Then open this address in that computer's browser:", here]
+  // The one that someone came in by over SSH is known to work, in the same network.
+  const first = p.homes.find((at) => ssh !== undefined && new URL(at).hostname === ssh) ?? p.homes[0], more = p.homes.filter((at) => at !== first), all = (said: string[]) => [o.ready, "", ...said, "", ...o.after].join("\n")
+  if (p.closed) return all(["This Fenir opens only over HTTPS. On another device, open its address that starts with https://, and give it the code after the # below.", ...(ssh === undefined ? ["On this computer, open:", here] : ["Or run this on the computer you are at, and leave it open:", ...through])])
   // Whoever came in over the internet isn't in this computer's network, which on many rented servers looks like one at home.
-  if (first !== undefined && isPublic(from)) return [o.ready, "", "You came in over the internet. To open Fenir from the computer you are at, run this there and leave it open, with the address you used for SSH in place of ADDRESS:", through("ADDRESS"), there, `    ${o.to(onThis, false)}`, "", "In this computer's own network, this opens it too:", ...p.homes.map((at) => `    ${o.to(at, false)}`), "", ...o.after].join("\n")
+  if (first !== undefined && isPublic(from)) return all(["To open Fenir from the computer you are at, run this there and leave it open:", ...through, "", "In this computer's own network, this opens it too:", ...p.homes.map((at) => `    ${o.to(at, false)}`)])
   if (first !== undefined) {
     const code = p.columns === undefined ? undefined : drawn(o.to(first, true), p.columns, p.env)
-    return [o.ready, "", "On your phone or any computer at home, open this address:", `    ${o.to(first, false)}`, ...(more.length ? ["If that one doesn't open, try:", ...more.map((at) => `    ${o.to(at, false)}`)] : []), ...(code ? ["", o.scan, "", code] : []), "", ...o.after].join("\n")
+    return all(["On your phone or any computer at home, open this address:", `    ${o.to(first, false)}`, ...(more.length ? ["If that one doesn't open, try:", ...more.map((at) => `    ${o.to(at, false)}`)] : []), ...(ssh === undefined ? [] : ["", "If this computer isn't in your home, run this on the one you are at, and leave it open:", ...through]), ...(code ? ["", o.scan, "", code] : [])])
   }
-  const here = p.closed ? ["This Fenir opens only over HTTPS. On another device, open its address that starts with https://, and give it the code after the # below.", ...ssh === undefined ? [] : ["From the computer you came in from with SSH, this opens it too. Run it there and leave it open, with the address you used for SSH in place of ADDRESS:", through("ADDRESS")], ssh === undefined ? "On this computer, open:" : there] : p.public === undefined ? ["This computer isn't in a home network now, so only it can open Fenir. Connect it to your Wi-Fi or router for your other devices. On this computer, open:"]
-    : ["This computer is on the internet itself, so Fenir doesn't answer other devices by itself. To open it from your own computer, run this there and leave it open:", through(ssh ?? p.public), there]
-  return [o.ready, "", ...here, `    ${o.to(onThis, false)}`, "", ...o.after].join("\n")
+  if (ssh !== undefined || p.public !== undefined) return all([...(p.public === undefined ? [] : ["This computer is on the internet itself, so Fenir doesn't answer other devices by itself."]), "To open it from your own computer, run this there and leave it open:", ...through])
+  return all(["This computer isn't in a home network now, so only it can open Fenir. Connect it to your Wi-Fi or router for your other devices. On this computer, open:", here])
 }
 
 export async function place(port: number): Promise<Place> {

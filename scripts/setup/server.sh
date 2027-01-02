@@ -20,7 +20,9 @@ if [ -z "$node" ] && [ -f "$from/release.json" ]; then node=$from/node; fi
 if [ -z "$owner" ] && [ "$system" = Linux ] && [ "$(id -u "${SUDO_USER:-root}")" -eq 0 ]; then
   # There is only root, whose files a bot's commands never get. Nobody can sign in to this one, and it has no rights of its own.
   owner=fenir-owner
-  useradd --comment "Made by Fenir" --create-home --user-group --shell /bin/bash "$owner"
+  ! id -u "$owner" >/dev/null 2>&1 || fail "This computer has an account $owner that isn't Fenir's. Rename or remove it, then run this again."
+  useradd --create-home --home-dir "/home/$owner" --user-group --shell /bin/bash "$owner"
+  which_owner >"$ours"
   echo "Your bots' commands work here under an account of their own, $owner, and not as root."
 fi
 [ -n "$owner" ] && [ "$(id -u "$owner")" -ne 0 ] || fail "Run this with sudo from the account that Fenir's owner uses here, not from root."

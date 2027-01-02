@@ -33,14 +33,19 @@ test("a rented server says how to reach it without opening it to the internet, a
   assert.match(rented, /ssh -L 8420:127\.0\.0\.1:8420 root@203\.0\.113\.9/)
   assert.match(rented, /^    http:\/\/127\.0\.0\.1:8420\/start#ABCD$/m)
   assert.doesNotMatch(rented, /http:\/\/203/)
-  // Many of them have only an address that looks like one at home. Whoever came in over the internet isn't there.
-  const hidden = opens(what, { ...where, homes: ["http://10.0.0.5:8420"], user: "ubuntu", env: { ...where.env, SSH_CONNECTION: "8.8.8.8 5000 10.0.0.5 2222" } })
-  assert.match(hidden, /ssh -p 2222 -L 8420:127\.0\.0\.1:8420 ubuntu@ADDRESS\n.*\n    http:\/\/127\.0\.0\.1:8420\/start#ABCD$/m)
-  assert.match(hidden, /own network.*\n    http:\/\/10\.0\.0\.5:8420\/start#ABCD$/m)
+  // Many of them have only an address that looks like one at home. Whoever came in by SSH gets what they typed, whatever port or computer was in between.
+  const by = (from: string, o: Partial<Place> = {}) => opens(what, { ...where, homes: ["http://10.0.0.5:8420"], ...o, env: { ...where.env, SSH_CONNECTION: `${from} 5000 10.0.0.5 22` } })
+  const tunnel = /ssh -L 8420:127\.0\.0\.1:8420 \.\.\.\nPut what you typed.*\n.*\n    http:\/\/127\.0\.0\.1:8420\/start#ABCD$/m
+  assert.match(by("8.8.8.8"), tunnel)
+  assert.match(by("8.8.8.8"), /own network.*\n    http:\/\/10\.0\.0\.5:8420\/start#ABCD$/m)
+  assert.match(by("10.0.0.9"), tunnel)
+  assert.match(by("10.0.0.9"), /at home, open this address:\n    http:\/\/10\.0\.0\.5:8420\/start#ABCD$/m)
+  assert.match(by("8.8.8.8", { homes: [], public: "203.0.113.9" }), tunnel)
+  // Only over HTTPS, and nobody here knows at which address.
   const closed = opens(what, { ...where, homes: [], closed: true })
   assert.match(closed, /only over HTTPS/)
   assert.doesNotMatch(closed, /home network|ssh/)
-  assert.match(opens(what, { ...where, homes: [], closed: true, env: { ...where.env, SSH_CONNECTION: "192.168.1.9 5000 192.168.1.5 22" } }), /ssh -L 8420:127\.0\.0\.1:8420 ana@ADDRESS\n.*\n    http:\/\/127/)
+  assert.match(by("10.0.0.9", { homes: [], closed: true }), tunnel)
   const alone = opens(what, { ...where, homes: [] })
   assert.match(alone, /only it can open/)
   assert.doesNotMatch(alone, /ssh/)
