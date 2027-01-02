@@ -77,12 +77,13 @@ const said = {
 
 /** What one of them waits for, and how the rest goes on without that. */
 function Needs({ chat, helps: of }: { chat: Has; helps: Has | undefined }) {
-  const { task: t } = chat, { busy, problem, ask } = useAsk(), on = useStore(app, (a) => listed((t.waits ?? []).map((id) => a.data.chats[id]?.title ?? say("Another task")))), person = t.state === "waiting" && t.why === "person", others = t.state === "waiting" && t.why === "others"
+  const { task: t } = chat, { busy, problem, ask } = useAsk(), on = useStore(app, (a) => listed((t.waits ?? []).map((id) => a.data.chats[id]?.title ?? say("Another task")))), person = t.state === "waiting" && t.why === "person", others = t.state === "waiting" && t.why === "others", blocked = t.why === "before", needs = useStore(app, (a) => listed((t.needs ?? []).map((id) => a.data.chats[id]?.title ?? say("Another task"))))
   const press = (what: "begin" | "without", words: string) => <button type="button" className="text-button" aria-disabled={!!busy} aria-label={say("{button}: “{name}”", { button: words, name: chat.title })} onClick={() => void ask(what, () => askMine("POST", `/v1/tasks/${chat.id}/${what}`))}>{words}</button>
-  if (!of && !person && !others && !problem) return null
+  if (!of && !person && !others && !blocked && !problem) return null
   return <div className="needs small muted">
     {of && <span>{say("Helps “{name}”", { name: of.title })}</span>}
     {others && <><span>{say("{n, plural, one {Waits for “{names}”} other {Waits for these: {names}}}", { n: t.waits?.length ?? 1, names: on })}</span>{press("begin", t.begun ? say("Go on without them") : say("Begin now"))}</>}
+    {blocked && <>{!!t.needs?.length && <span>{say("{n, plural, one {Needs “{names}”} other {Needs these: {names}}}", { n: t.needs.length, names: needs })}</span>}{press("begin", say("Begin now"))}</>}
     {person && !of && press("without", say("Go on without it"))}
     <span className="problem" role="alert">{problem}</span>
   </div>

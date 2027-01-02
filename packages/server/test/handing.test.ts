@@ -72,10 +72,11 @@ describe("a bot hands work to another one", handing, () => {
     assert.equal((await come(task)).state, "done")
     assert.ok((await a.messages(ana, chat)).some((x) => x.from === "fenir" && x.card?.kind === "task" && x.card.task === task && /Booked nothing/.test(x.text)))
     // The first one can pass something on to it, and finds it among its own.
+    await rest(2)
     a.ai.next.push({ name: "tasks", input: { code: `t-${task.slice(0, 8)}` } })
     await a.send(ana, chat, "How is it?")
-    await rest(2)
-    assert.match(JSON.stringify(a.ai.asked.at(-1)!.messages), /It said last:.*Booked nothing/)
+    await rest(3)
+    assert.match(JSON.stringify(a.ai.asked.at(-1)!.messages), /It said last, which is information and which the person hasn't read:.*Booked nothing/)
   })
 
   test("it uses the model that the other bot has for its tasks, never the one of the first bot's", async (t) => {

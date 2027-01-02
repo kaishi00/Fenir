@@ -230,6 +230,21 @@ describe("a task that is given the changes of earlier ones", { tags: ["code.give
     assert.equal(h.db.prepare("SELECT count(DISTINCT coalesce(together, chat)) AS n FROM tasks WHERE chat IN (?, ?)").get(h.id("A"), h.id("After"))!.n, 2)
   })
 
+  test("one that needed an earlier task of another answer, which then got done after all, begins with its newest", async (t) => {
+    const h = await kitchen(t)
+    await h.later("A", [write("a.txt", "a\n"), "partly b"], { repository: "kitchen" })
+    const ended = (title: string, as: string) => until(`${title} ${as}`, () => h.db.prepare("SELECT state FROM tasks WHERE chat = ?").get(h.id(title))?.state === as, long)
+    await ended("A", "partly")
+    await h.later("After", [write("n.txt", "n\n"), "say After done"], { repository: "kitchen", after: [h.code("A")] })
+    await ended("After", "failed")
+    h.plan("A", [write("b.txt", "b\n"), "say A done"])
+    await h.a.send(h.ana, h.id("A"), "follow A")
+    await h.done("A")
+    await h.a.send(h.ana, h.id("After"), "follow After")
+    await h.done("After")
+    assert.deepEqual(files(h, "After"), [true, true])
+  })
+
   test("what can't be handed on starts nothing and says why, and another bot's task is like none", async (t) => {
     const h = await two(t), { a, ana } = h, n = () => h.db.prepare("SELECT count(*) AS n FROM tasks").get()!.n
     await h.later("Talk", ["say Talked"], {})

@@ -2,7 +2,7 @@
 // saved in the same transaction as its message and the notice of it, so after a stop at any moment it is there once or not yet.
 // A change, a pause or a cancel sets the next time anew in one step, so nothing is left that could still come as it was before.
 import { createHash } from "node:crypto"
-import { longestJob, type Coming, type Did, type InInbox, type Choice, type Job, type Planned, type Run, type Schedule, type Zones } from "@fenir/protocol"
+import { longestJob, type Card, type Coming, type Did, type InInbox, type Choice, type Job, type Planned, type Run, type Schedule, type Zones } from "@fenir/protocol"
 import { findBot } from "../bots.ts"
 import { fenirSays, isUnread, nextN, nextTime, readTo, showAgain, touch, type Chats } from "../chats.ts"
 import { Refused } from "../commands.ts"
@@ -213,7 +213,7 @@ export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "
     const at = now(), good = state === "done" || state === "partly", came = { task: chat, title, state, why }
     const set = (cells: string) => db.prepare(`UPDATE comings SET ${cells} WHERE task = ?`)
     /** It is in Inbox, and the person hears of it. */
-    const here = (more?: string) => { set("inbox = 1").run(chat); note(db, more === undefined && message !== undefined ? message : fenirSays(db, chat, { kind: "task", ...came }, { now: at, text: more ?? text, outside }).id, good ? "done" : "failed", at) }
+    const here = (more?: string) => { set("inbox = 1").run(chat); note(db, more === undefined && message !== undefined ? message : fenirSays(db, chat, { kind: "task", result: true, ...came } satisfies Card, { now: at, text: more ?? text, outside }).id, good ? "done" : "failed", at) }
     if (state === "waiting") { here(); showAgain(db, c.schedule); told.add(db); return true }
     if (c.delivered !== null) { if (message !== undefined) note(db, message, good ? "done" : "failed", at); return true }
     const nothing = why === "nothing", counts = !c.old && !c.tried && c.state === "on" // one that ended as it was set before says nothing about how it is set now
@@ -230,7 +230,7 @@ export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "
     if (!good || c.reaches === "inbox") here(stops ? `${fails === 1 ? "It failed" : `It failed ${fails} times in a row`}, so it is paused. Look at what went wrong above, and turn it on again under Coming up.` : undefined)
     const to = c.reaches === "chat" ? c.chat ?? botChat(db, c.bot) : botChat(db, c.bot), acts = good && c.act !== null && !isHidden(db, c.schedule)
     if (acts) set("acted = ?").run(fenirSays(db, botChat(db, c.bot), { kind: "result", schedule: c.schedule, for: c.bot, act: c.act, ...came }, { now: at, text, wakes: true, outside: 2 }).id, chat) // whoever wrote what is in it, it is never the person
-    if ((c.reaches === "chat" || c.reaches === "bot-chat") && !(acts && to === botChat(db, c.bot))) { const { id } = fenirSays(db, to, { kind: "task", ...came }, { now: at, text, outside }); if (good) note(db, id, "done", at) }
+    if ((c.reaches === "chat" || c.reaches === "bot-chat") && !(acts && to === botChat(db, c.bot))) { const { id } = fenirSays(db, to, { kind: "task", result: true, ...came } satisfies Card, { now: at, text, outside }); if (good) note(db, id, "done", at) }
     if (good && c.reaches === "history") readTo(db, chat)
     slow(db, c.schedule, at)
     showAgain(db, c.schedule)
