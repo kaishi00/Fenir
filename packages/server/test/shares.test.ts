@@ -84,7 +84,7 @@ describe("a shared model", { tags: ["models.shared"] }, () => {
     for (const [body, status] of [
       [{}, 400], [{ on: "yes" }, 400], [{ on: true, limits: [{ person: ben.person, tokens: 1.5, days: 1 }] }, 400], [{ on: true, limits: [{ person: ben.person, tokens: 0, days: 1 }] }, 409],
       [{ on: true, limits: [{ person: ben.person, tokens: 5, days: 0 }] }, 409], [{ on: true, limits: [{ person: ana.person, tokens: 5, days: 1 }] }, 409], [{ on: true, limits: [{ person: randomUUID(), tokens: 5, days: 1 }] }, 409],
-      [{ on: false, limits: [] }, 409], [{ on: false, fast: true }, 409], [{ on: true, fast: "yes" }, 400], [{ on: false, kept: 0 }, 409], [{ kept: 91 }, 409], [{ kept: 100 }, 409], [{ kept: "none" }, 400], [{ on: true, limits: [1, 2].map((days) => ({ person: ben.person, tokens: 5, days })) }, 409],
+      [{ on: false, limits: [] }, 409], [{ on: false, fast: true }, 409], [{ on: true, fast: "yes" }, 400], [{ on: false, kept: 0 }, 409], [{ kept: 100 }, 409], [{ kept: "none" }, 400], [{ on: true, limits: [1, 2].map((days) => ({ person: ben.person, tokens: 5, days })) }, 409],
     ] as const) assert.equal((await a.call(ana, "PUT", `${at}/share`, body)).status, status, JSON.stringify(body))
   })
 
@@ -133,7 +133,20 @@ describe("a shared model", { tags: ["models.shared"] }, () => {
     await a.ok(ana, "PUT", `${at}/share`, { kept: 30, limits: [{ person: ben.person, tokens: 5130, days: 1 }] })
     a.server.db.prepare("DELETE FROM uses").run()
     assert.ok(!goes(3592, true) && goes(3591, true), "what fits exactly goes")
+    shares.begin(his!, ben.person, randomUUID(), 1000).done()
+    assert.ok(!goes(3591, true), "until something else was used")
     a.server.db.prepare("DELETE FROM uses").run()
+    const stuck = async () => parseAccounts(await a.ok(ana, "GET", "/v1/accounts"))[0]!.share!.stuck
+    assert.equal(await stuck(), undefined, "what only has to wait isn't stuck")
+    assert.ok(!goes(3600, true))
+    assert.deepEqual(await stuck(), [{ person: ben.person, needs: 3600 }], "the owner sees what never fits")
+    await a.ok(ana, "PUT", `${at}/share`, { limits: [{ person: ben.person, tokens: 5200, days: 1 }] })
+    assert.equal(await stuck(), undefined, "a higher limit has room for it")
+    await a.ok(ana, "PUT", `${at}/share`, { kept: 99 })
+    assert.deepEqual(await stuck(), [{ person: ben.person, needs: 3600 }], "and too much kept doesn't")
+    a.server.db.prepare("DELETE FROM uses").run()
+    assert.ok(goes(52, true))
+    assert.equal(await stuck(), undefined, "something went")
     await a.ok(ana, "PUT", `${at}/share`, { kept: 0, limits: [{ person: ben.person, tokens: 100, days: 1 }] })
     assert.deepEqual([goes(100, true), goes(101, true)], [true, true])
     assert.deepEqual(parseAccounts(await a.ok(ana, "GET", "/v1/accounts"))[0]!.share, { limits: [{ person: ben.person, tokens: 100, days: 1 }], fast: false, kept: 0 })

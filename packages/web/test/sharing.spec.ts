@@ -168,6 +168,8 @@ test("the owner changes what is kept of each limit, down to nothing", { tag: "@m
   await expect.poll(() => asked).toEqual([{ kept: 0 }])
   await expect(kept.getByRole("radio", { name: "Nothing" })).toBeChecked()
   // Two arrows in a row, before the first is saved: the last one counts, and the focus is on it.
+  await expect(page.getByText("needs about 6,200 tokens at once", { exact: false })).toHaveCount(0)
+  Object.assign(share, { stuck: [{ person: "person-2", needs: 6200 }] })
   const go = Promise.withResolvers<void>()
   await page.route("**/share", async (r) => { await go.promise; return r.fallback() })
   await kept.getByRole("radio", { name: "Nothing" }).focus()
@@ -177,6 +179,7 @@ test("the owner changes what is kept of each limit, down to nothing", { tag: "@m
   await expect(kept.getByRole("radio", { name: "20%" })).toBeChecked()
   go.resolve()
   await expect.poll(() => asked).toEqual([{ kept: 0 }, { kept: 10 }, { kept: 20 }])
+  await expect(page.getByText("needs about 6,200 tokens at once", { exact: false })).toBeVisible()
   await expect(kept.getByRole("radio", { name: "20%" })).toBeChecked()
   // One whose answer never came may be saved or not, so what is shown can be chosen again.
   await page.route("**/share", (r) => r.abort(), { times: 1 })

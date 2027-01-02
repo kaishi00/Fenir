@@ -45,14 +45,15 @@ export function openShares(server: Server, now: () => number = Date.now): Shares
     of(a, account) {
       const row = db.prepare("SELECT shared, fast, kept FROM shares WHERE space = ? AND account = ?").get(a.space, account)
       if (!row?.shared) return null
-      return { fast: !!row.fast, kept: row.kept as number, limits: db.prepare("SELECT person, tokens, days FROM limits WHERE space = ? AND account = ? ORDER BY rowid").all(a.space, account) as Limit[] }
+      const stuck = db.prepare("SELECT person, needs FROM limits WHERE space = ? AND account = ? AND needs * 100 > (100 - ?) * tokens ORDER BY rowid").all(a.space, account, row.kept!) as { person: string; needs: number }[]
+      return { ...(row.kept && stuck.length ? { stuck } : {}), fast: !!row.fast, kept: row.kept as number, limits: db.prepare("SELECT person, tokens, days FROM limits WHERE space = ? AND account = ? ORDER BY rowid").all(a.space, account) as Limit[] }
     },
     set(a, account, on, { limits, fast, kept } = {}) {
       if (on === false && (limits || fast !== undefined || kept !== undefined)) throw new Refused("How others use it can only be set while it is shared.")
       if (db.prepare("SELECT role FROM people WHERE id = ?").get(a.person)?.role !== "owner") throw new Refused("Only the owner can share a model.")
       if (on === undefined && !this.of(a, account)) throw new Refused("It isn't shared any more.")
       // Never all of it: then no long chat could be shortened any more, however long it waits.
-      if (kept !== undefined && (!Number.isInteger(kept) || kept < 0 || kept > 90)) throw new Refused("What is kept of a limit is 0 to 90 percent.")
+      if (kept !== undefined && (!Number.isInteger(kept) || kept < 0 || kept > 99)) throw new Refused("What is kept of a limit is 0 to 99 percent.")
       if (limits) {
         const known = db.prepare("SELECT 1 FROM people WHERE id = ? AND id <> ?")
         if (new Set(limits.map((l) => l.person)).size !== limits.length || limits.some((l) => !known.get(l.person, a.person))) throw new Refused("A limit is for one other person in the house.")
@@ -63,8 +64,8 @@ export function openShares(server: Server, now: () => number = Date.now): Shares
         if (fast !== undefined) db.prepare("UPDATE shares SET fast = ? WHERE space = ? AND account = ?").run(Number(fast), a.space, account)
         if (kept !== undefined) db.prepare("UPDATE shares SET kept = ? WHERE space = ? AND account = ?").run(kept, a.space, account)
         if (!limits) return
-        db.prepare("DELETE FROM limits WHERE space = ? AND account = ?").run(a.space, account)
-        for (const l of limits) db.prepare("INSERT INTO limits (space, account, person, tokens, days) VALUES (?, ?, ?, ?, ?)").run(a.space, account, l.person, l.tokens, l.days)
+        const needs = new Map(db.prepare("DELETE FROM limits WHERE space = ? AND account = ? RETURNING person, needs").all(a.space, account).map((r) => [r.person, r.needs]))
+        for (const l of limits) db.prepare("INSERT INTO limits (space, account, person, tokens, days, needs) VALUES (?, ?, ?, ?, ?, ?)").run(a.space, account, l.person, l.tokens, l.days, needs.get(l.person) ?? null)
       })
       if (on === false) end(a, account)
     },
@@ -78,22 +79,28 @@ export function openShares(server: Server, now: () => number = Date.now): Shares
     },
     begin({ owner, account, from }, person, request, estimate, beside) {
       const at = now()
-      transaction(db, () => {
+      const no = transaction(db, () => {
         const limit = db.prepare("SELECT tokens, days FROM limits WHERE space = ? AND account = ? AND person = ?").get(owner.space, account, person) as Omit<Limit, "person"> | undefined
         if (limit) {
           const window = limit.days * day
           const uses = db.prepare(`SELECT started, ${spent} AS tokens FROM uses WHERE space = ? AND account = ? AND person = ? AND started > ? ORDER BY started`).all(owner.space, account, person, at - window) as { started: number; tokens: number }[]
           let left = uses.reduce((n, u) => n + u.tokens, 0)
           const kept = beside ? db.prepare("SELECT kept FROM shares WHERE space = ? AND account = ?").get(owner.space, account)!.kept as number : 0
-          if (kept && (left + estimate) * 100 > (100 - kept) * limit.tokens) throw new Refused("Part of the limit on this model is kept for chats and tasks, and this would have used some of it.")
+          const most = (100 - kept) * limit.tokens, needs = (n: number | null) => db.prepare("UPDATE limits SET needs = ? WHERE space = ? AND account = ? AND person = ? AND needs IS NOT ?").run(n, owner.space, account, person, n)
+          // It is tried again later. One that no waiting helps is shown to the owner, who can change that.
+          if (kept && estimate * 100 > most) needs(estimate)
+          if (kept && (left + estimate) * 100 > most) return new Refused("Part of the limit on this model is kept for chats and tasks, and this would have used some of it.")
           if (left >= limit.tokens) {
             // It opens once enough of them are too long ago to count.
             const last = uses.find((u) => (left -= u.tokens) < limit.tokens)!
             throw new Later(`You have reached the limit that ${from} set for you on this model. It opens again in about ${wait(last.started + window - at)}.`, last.started + window)
           }
+          if (beside) needs(null)
         }
         db.prepare("INSERT INTO uses (request, space, account, person, started, counted, estimate) VALUES (?, ?, ?, ?, ?, 'unknown', ?)").run(request, owner.space, account, person, at, Math.max(1, estimate))
+        return undefined
       })
+      if (no) throw no
       const stop = new AbortController(), where = key(owner.space, account), all = running.get(where) ?? new Set()
       running.set(where, all.add(stop))
       return { signal: stop.signal, done() { all.delete(stop); if (!all.size && running.get(where) === all) running.delete(where) } }

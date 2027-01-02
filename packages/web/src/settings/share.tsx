@@ -69,7 +69,7 @@ export function Share({ of: a, onDone }: { of: Account; onDone: (a: Account) => 
   return <div className="share">
     <Turn name="Let everyone here use it" on={a.share !== null} onAsk={setOn} onTurn={(on) => change(() => ({ on }))}>You see how much each person uses. Fenir doesn’t show you what they write{a.kind === "address" ? ", but whoever runs the address gets it" : ""}. Turning this off ends answers that others are getting from it.</Turn>
     {a.share && <div className="share" hidden={!on}>{(most !== undefined || a.share.fast) && <Turn name="Let others use fast mode" on={a.share.fast} onTurn={(fast) => change(() => ({ fast }))}>
-      Their answers come quicker, and {least && most ? `cost you about ${least === most ? most : `${least} to ${most}`} times as much` : "cost you more"}. Turning this off sets their chats back to the normal speed.</Turn>}<Others of={a} limits={a.share.limits} onChange={change} />
+      Their answers come quicker, and {least && most ? `cost you about ${least === most ? most : `${least} to ${most}`} times as much` : "cost you more"}. Turning this off sets their chats back to the normal speed.</Turn>}<Others of={a} limits={a.share.limits} stuck={a.share.stuck} onChange={change} />
       {a.share.limits.length > 0 && <Kept percent={a.share.kept} onSet={(kept) => change(() => ({ kept }))} />}</div>}
   </div>
 }
@@ -104,7 +104,7 @@ function Kept({ percent, onSet }: { percent: number; onSet: (kept: number) => Pr
 type Shared = { on?: boolean; limits?: Limit[]; fast?: boolean; kept?: number }
 const share = async (a: Account, body: Shared) => parseAccount(object(await ask("PUT", `/v1/accounts/${a.id}/share`, body), "answer").account)
 
-function Others({ of: a, limits, onChange }: { of: Account; limits: Limit[]; onChange: (f: (now: Account) => { limits: Limit[] }) => Promise<void> }) {
+function Others({ of: a, limits, stuck, onChange }: { of: Account; limits: Limit[]; stuck: { person: string; needs: number }[] | undefined; onChange: (f: (now: Account) => { limits: Limit[] }) => Promise<void> }) {
   const people = useList("people"), others = people?.filter((p) => p.id !== me()?.person), { all, lost } = useUses(a.id), [said, setSaid] = useState("")
   if (!others) return <p className="small muted" role="status">Loading who is here</p>
   if (!others.length) return <p className="small muted">Nobody else is here yet. Whoever joins can use it at once.</p>
@@ -118,7 +118,7 @@ function Others({ of: a, limits, onChange }: { of: Account; limits: Limit[]; onC
   }
   const days = [...new Set(all?.map((u) => u.day))].sort().reverse()
   return <>
-    <ul className="limits">{others.map((p) => <One key={p.id} person={p} limit={limits.find((l) => l.person === p.id)} uses={all?.filter((u) => u.person === p.id)} lost={lost} onSet={(l) => set(p, l)} />)}</ul>
+    <ul className="limits">{others.map((p) => <One key={p.id} person={p} limit={limits.find((l) => l.person === p.id)} uses={all?.filter((u) => u.person === p.id)} lost={lost} needs={stuck?.find((s) => s.person === p.id)?.needs} onSet={(l) => set(p, l)} />)}</ul>
     <Said>{said}</Said>
     {days.length > 0 && <details><summary>Every day as a table</summary><div className="wide" tabIndex={0} role="region" aria-label={`Every day with ${a.name}`}><table>
       <thead><tr><th scope="col">Day</th><th scope="col">Who</th><th scope="col">Counted</th><th scope="col">Estimated</th><th scope="col">Not known</th></tr></thead>
@@ -141,12 +141,13 @@ const spans = [["1", "24 hours"], ["7", "7 days"], ["30", "30 days"]] as const
 const within = (days: number) => spans.find(([d]) => d === String(days))?.[1] ?? `${days} days`
 /** "50000", "50,000" and "50 000". Undefined for anything else, so that "1.5" never turns into 15. */
 const amount = (typed: string) => { const t = typed.trim(), n = /^(\d+|\d{1,3}([., ]\d{3})+)$/.test(t) ? Number(t.replace(/\D/g, "")) : 0; return Number.isSafeInteger(n) && n > 0 ? n : undefined }
-function One({ person: p, limit, uses, lost, onSet }: { person: Person; limit: Limit | undefined; uses: Use[] | undefined; lost: boolean; onSet: (limit: Omit<Limit, "person"> | undefined) => Promise<void> }) {
+function One({ person: p, limit, uses, lost, needs, onSet }: { needs: number | undefined; person: Person; limit: Limit | undefined; uses: Use[] | undefined; lost: boolean; onSet: (limit: Omit<Limit, "person"> | undefined) => Promise<void> }) {
   const [open, setOpen] = useState(false), opener = useRef<HTMLButtonElement>(null)
   // Drawn at once: after an answer from the server, the next frame could come before the button is back.
   const close = () => { flushSync(() => setOpen(false)); requestAnimationFrame(() => opener.current?.focus()) }
   return <li><span className="person" data-letter={[...p.name][0]} />
-    <div><b>{p.name}</b><p className="small muted">{took(uses, lost)}</p><p className="small">{limit ? `At most ${number(limit.tokens)} tokens in ${within(limit.days)}` : "No limit"}</p></div>
+    <div><b>{p.name}</b><p className="small muted">{took(uses, lost)}</p><p className="small">{limit ? `At most ${number(limit.tokens)} tokens in ${within(limit.days)}` : "No limit"}</p>
+      {needs !== undefined && <p className="small">{`Fenir can’t shorten long chats here or remember what was said, because it needs about ${number(needs)} tokens at once. Keep less for chats and tasks, or raise this limit.`}</p>}</div>
     {open ? <Edit person={p} limit={limit} onSet={async (l) => { await onSet(l); close() }} onClose={close} />
       : <button type="button" className="text-button" ref={opener} aria-label={`${limit ? "Change the limit" : "Set a limit"} for ${p.name}`} onClick={() => setOpen(true)}>{limit ? "Change the limit" : "Set a limit"}</button>}
   </li>
