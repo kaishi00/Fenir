@@ -142,7 +142,7 @@ export function taskTools(chats: Chats, tasks: Tasks, approvals: Approvals, ther
           ...(all ? { repository: words(`Only to change code: ${all.length ? `${all.map((r) => r.name).join(", ")}, or the` : "the"} folder or address of ${all.length ? "another" : "its"} Git repository`) } : {}),
         } } } : {}
       },
-      description: "Starts long work beside this chat. It runs by itself, sees nothing of this chat but the goal, the person's last words and their files, and what comes of it arrives here. Answer short questions yourself. One task does all that they ask for, also several parts: more are slower, and miss what another finds. Start more only for long parts that need nothing of each other, or if they want that. You are asked to go on once all have ended, and say then what came of it: the person only sees that they ended.",
+      description: "Starts long work beside this chat. It runs by itself, sees nothing of this chat but the goal, the person's last words and their files. Answer short questions yourself. One task does all that they ask for, also several parts: more are slower, and miss what another finds. Start more only if they want that, or for long parts that need nothing of each other. Once all have ended, you get what came of it and tell the person, who sees only that they ended.",
       input: goal,
       async run(a, chat, input, signal) {
         const db = chats.open(a), now = writing(db, chat), id = randomUUID(), name = text(input, "repository"), bot = text(input, "bot") ? botCalled(a, chat, text(input, "bot")) : undefined
@@ -158,7 +158,7 @@ export function taskTools(chats: Chats, tasks: Tasks, approvals: Approvals, ther
     {
       name: "tasks", there, acts: (input) => input.do === "tell" || input.do === "stop",
       description: "Your tasks with this person. Without a code: how the newest are.",
-      input: { type: "object", properties: { code: words("Such as t-1a2b3c4d. Several to tell"), do: { type: "string", enum: ["look", "tell", "stop"], description: "look: what it did and said. tell: pass on what they want. One that had ended goes on with it and keeps what it did, and one that is blocked begins, with the newest work of those that it needed. stop: only if they ask" }, text: words("Else their last words") } },
+      input: { type: "object", properties: { code: words("Such as t-1a2b3c4d. Several to tell"), do: { type: "string", enum: ["look", "tell", "stop"], description: "look: what it did and said. tell: pass on what they want. One that ended keeps what it did and goes on, a blocked one begins with the newest of what it needed. stop: only if they ask" }, text: words("Else their last words") } },
       async run(a, chat, input) {
         const db = chats.open(a), code = text(input, "code"), now = writing(db, chat)
         const line = (t: { id: string; title: string; task?: Task }) => `${codeOf(t.id)} ${t.task!.why === "before" ? `blocked${t.task!.can ? ", and can begin now" : ""}` : t.task!.state}${t.task!.why === "person" ? " for the person" : t.task!.why === "others" ? " for other tasks" : ""}: ${titleFor(db, t.id, t.title)}`

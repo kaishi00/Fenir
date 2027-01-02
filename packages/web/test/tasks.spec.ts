@@ -2,12 +2,11 @@
 import type { Locator, Page } from "@playwright/test"
 import { button, expect, problem, recording, settings, signOut, test, write, toTask, limits } from "./app.ts"
 
-test("what came of a task stands in the chat it came from, and leads to the task and what it was asked", { tag: "@task.run" }, async ({ page, open }) => {
+test("a task has one line in the chat it came from, which leads to what it was asked and said", { tag: "@task.run" }, async ({ page, open }) => {
   const server = await open("task", { signedIn: true, after: "PUT /v1/chats/chat-2/read", path: "/chat/chat-2" })
   const report = page.locator(".came-of")
   await expect(report).toHaveCount(1)
-  await expect(report).toContainText("Compare boilers")
-  await expect(report).toContainText("The first one is cheaper to run.")
+  await expect(report).toHaveText("Compare boilers·Completed")
   await report.getByRole("link", { name: "Compare boilers" }).click()
   await expect(page).toHaveURL(onPhone(page) ? /\/chat\/chat-3$/ : /\/chat\/chat-2$/) // beside the chat, where there is room
   await expect(page.getByRole("article").filter({ hasText: "The task" }).first()).toContainText("The first one is cheaper to run.")
@@ -48,7 +47,7 @@ test("a bot's tasks are two presses away from its chat, those that need the pers
   const server = await open("tasks", beside)
   await expect(theTasks(page)).toHaveAccessibleName("Tasks 3 open, one needs you")
   await theTasks(page).click()
-  await expect(panel(page).getByRole("link")).toContainText([/Find a plumber.*Needs you.*Which day suits you/, /Plan a week in Portugal.*Thinking/, /Sort the garage list.*Queued/, /Go through the photos.*Completed.*There are 40/, /Read the lease.*Failed/, /Compare boilers.*Done.*cheaper to run/])
+  await expect(panel(page).getByRole("link")).toContainText([/Find a plumber.*Needs you.*Which day suits you/, /Plan a week in Portugal.*Thinking/, /Sort the garage list.*Queued/, /Go through the photos.*Completed.*There are 40/, /Read the lease.*Failed/, /Compare boilers.*Completed.*cheaper to run/])
   await panel(page).getByRole("link", { name: /Compare boilers/ }).click()
   await expect(page.getByRole("status").filter({ hasText: "Completed" })).toBeVisible()
   await expect(button(page, "Stop the task")).toHaveCount(0)
@@ -261,7 +260,7 @@ test("one that asked for permission says so, not that something went wrong", { t
   const asks = JSON.parse(JSON.stringify(recording("tasks")), (_, x) => (x?.state === "waiting" && x.why === "person" ? { ...x, why: "approval" } : x)) as ReturnType<typeof recording>
   await open(asks, beside)
   await theTasks(page).click()
-  await expect(panel(page).getByRole("link", { name: /Find a plumber/ })).toContainText("Asks you")
+  await expect(panel(page).getByRole("link", { name: /Find a plumber/ })).toContainText("Needs approval")
   await panel(page).getByRole("link", { name: /Find a plumber/ }).click()
   await expect(page.getByText("It asked something above, and goes on when you answer.")).toBeVisible()
   await expect(page.getByText("stopped twice")).toHaveCount(0)
