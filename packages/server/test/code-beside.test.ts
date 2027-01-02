@@ -264,9 +264,9 @@ describe("a task that is given the changes of earlier ones", { tags: ["code.give
     g(path.dirname(h.dir), "clone", "-q", h.dir, shed)
     assert.match(await other(["A"], { repository: shed }), /Those tasks changed kitchen, and not /)
     assert.equal(await known(), were)
-    // Without commands it hears nothing of them, not even where they were.
+    // Without commands it hears nothing of them, not even where they were. Where it has no browser either, it has no tasks at all.
     await a.ok(ana, "PATCH", `/v1/bots/${bot}`, { commands: "off" })
-    for (const changes of [["A"], ["Talk"]]) assert.match(await other(changes), /You can't work in repositories\./)
+    for (const changes of [["A"], ["Talk"]]) assert.match(await other(changes), /^(You can't work in repositories\.|There is no tool called start_task\.)/)
     await a.ok(ana, "PATCH", `/v1/bots/${bot}`, { commands: "contained" })
     const bots = (await a.ok(ana, "GET", "/v1/bots")).bots as { id: string }[], second = bots.find((b) => b.id !== bot)
     if (second) h.db.prepare("UPDATE chats SET bot = ? WHERE id = ?").run(second.id, h.id("A"))
