@@ -1000,33 +1000,61 @@ describe("a stop of the server", { tags: ["task.recover"] }, () => {
     assert.ok(heard.some((m) => m.from === "model" && m.text === "I heard you") && heard.some((m) => m.from === "fenir" && m.card?.kind === "how"))
   })
 
-  test("another step that is cut off is another matter, and the same call twice waits for the person", async (t) => {
-    const g = gate(), { a, start, is, calls } = await setup(t, { go: g.go }), other = await start("use note 3 %n // say Done"), same = await start("use note 3 the same // say Done")
-    const again = async (n: number) => { await until("both steps", () => calls.length === n); await a.stop(); await a.start() }
-    await again(2)
+  /** As after a crash or a power cut: nothing says that it was stopped on purpose. */
+  async function crash(a: App, d: Device): Promise<void> {
+    await a.stop()
+    const server = openServer(a.dir)
+    server.space(server.access(d.person, d.space)).exec("UPDATE starts SET ended = NULL")
+    server.close()
+    await a.start()
+  }
+
+  test("another step that the server broke down in is another matter, and the same call again waits before it is made", async (t) => {
+    const g = gate(), { a, ana, start, is, get, calls } = await setup(t, { go: g.go }), other = await start("use note 3 %n // say Done"), same = await start("use note 3 the same // say Done")
+    await until("both steps", () => calls.length === 2)
+    await crash(a, ana)
     await until("the next steps", () => calls.length === 4)
     // A call that was cut off counts as made for the stand-in, so the one task is at its second and the other calls again as before.
     assert.deepEqual(calls.toSorted(), ["1", "2", "the same", "the same"])
-    await a.stop(); await a.start()
-    assert.equal((await is(same, "waiting")).task.why, "stopped-twice")
+    const at = Date.now()
+    await crash(a, ana)
+    const { task } = await is(same, "waiting")
+    assert.equal(task.why, "stopped-twice")
+    assert.ok(Math.abs(task.until! - at - 8000) < 5000)
     await until("the third", () => calls.length === 5)
     assert.equal(calls.at(-1), "3")
-    assert.equal((await is(other, "running")).task.state, "running")
+    assert.equal((await get(other)).task.state, "running")
   })
 
-  test("the request that was cut off is asked once more and counted, and not a third time by itself", async (t) => {
-    const { a, ana, start, is, reports } = await setup(t), task = await start("hang")
+  test("a request that the server breaks down in is asked again later each time, or at once if the person wants that", async (t) => {
+    const { a, ana, start, is, reports } = await setup(t), task = await start("hang"), waits: number[] = []
     const counted = () => a.db(ana).prepare("SELECT state FROM requests WHERE chat = ? ORDER BY rowid").all(task).map((r) => r.state)
     await until("the request", () => a.ai.asked.length === 1)
-    await a.stop(); await a.start()
-    await until("the second", () => a.ai.asked.length === 2)
-    assert.deepEqual(counted(), ["lost", "sent"])
-    await a.stop(); await a.start()
-    const c = await is(task, "waiting")
-    assert.deepEqual([c.task.why, a.ai.asked.length, counted()], ["stopped-twice", 2, ["lost", "lost"]])
-    assert.deepEqual((await reports()).map((r) => r[1]), ["waiting"])
-    await a.send(ana, task, "say Never mind")
+    await crash(a, ana) // once is nothing
+    for (let n = 2; n <= 7; n++) {
+      await until("the request", () => a.ai.asked.length === n)
+      if (n === 4) { await a.stop(); await a.start(); await until("the request", () => a.ai.asked.length === 5); n++ } // on purpose doesn't count
+      const at = Date.now()
+      await crash(a, ana)
+      const c = await is(task, "waiting")
+      assert.deepEqual([c.task.why, a.ai.asked.length, counted().every((s) => s === "lost")], ["stopped-twice", n, true])
+      waits.push(Math.round((c.task.until! - at) / 1000))
+      assert.equal((await reports()).length, waits.length < 3 ? 0 : 1, "the person is told once, when it takes longer than a moment")
+      await a.ok(ana, "POST", `/v1/tasks/${task}/begin`, {})
+    }
+    assert.ok(waits.length === 5 && [8, 32, 128, 512, 2048].every((s, i) => Math.abs(s - waits[i]!) <= 5), String(waits))
+    await until("the last request", () => a.ai.asked.length === 8)
+    await crash(a, ana)
+    await is(task, "waiting")
+    await a.send(ana, task, "say Never mind") // what they write goes on at once, too
     await until("the answer", async () => (await a.messages(ana, task)).some((m) => m.text === "Never mind"))
+  })
+
+  test("restarts on purpose never hold up a task", async (t) => {
+    const { a, start, get } = await setup(t), task = await start("hang")
+    for (let n = 1; n <= 4; n++) { await until("the request", () => a.ai.asked.length === n); await a.stop(); await a.start() }
+    await until("the request", () => a.ai.asked.length === 5)
+    assert.equal((await get(task)).task.state, "running")
   })
 })
 

@@ -36,7 +36,7 @@ route("task-start", "POST", "/v1/tasks", (c) => {
 route("task-change", "PATCH", "/v1/tasks/:task", (c) => { const a = account(c), task = c.params.task!; c.tasks.limit(a, task, most(object(c.body, "body").most)); return { chat: c.chats.get(a, task) } })
 /** It waits for an answer that the person doesn't have: it ends with what it had. */
 route("task-without", "POST", "/v1/tasks/:task/without", (c) => { const a = account(c), task = c.params.task!; c.tasks.without(a, task); return { chat: c.chats.get(a, task) } })
-/** It waits for others, and is to begin without them. */
+/** It waits for others, and is to begin without them. Or it would go on by itself later, and is to do so now. */
 route("task-begin", "POST", "/v1/tasks/:task/begin", (c) => { const a = account(c), task = c.params.task!; c.tasks.begin(a, task); return { chat: c.chats.get(a, task) } })
 /** What it was when, and what it waited for. */
 route("task-history", "GET", "/v1/tasks/:task/history", (c) => c.tasks.history(account(c), c.params.task!))

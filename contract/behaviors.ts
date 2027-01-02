@@ -272,7 +272,7 @@ export const behaviors: Record<string, Behavior> = {
     promise: "Work goes on for as many steps and rounds as it needs while they bring something new. A bot that only repeats itself is told, isn't let do it again, and then says what is in its way and what it needs from the person.",
   },
   "task.recover": {
-    promise: "When the server stops, a task goes on by itself where it was. The request that was cut off is asked once more, and nothing that it did runs again.",
+    promise: "When the server stops, a task goes on by itself where it was. The request that was cut off is asked once more, and nothing that it did runs again. If Fenir keeps breaking down in the same step, it waits longer each time, says so, and the person can have it go on at once.",
   },
   "bot.conversations": {
     promise: "A bot's one Bot Chat and its sessions all answer as that bot, and each keeps to its own history.",

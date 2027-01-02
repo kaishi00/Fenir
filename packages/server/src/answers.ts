@@ -34,7 +34,7 @@ import { learnsNow } from "./skills/save.ts"
 import type { SkillRef } from "./skills/shown.ts"
 import type { SkillUse } from "./skills/use.ts"
 import { NotFound, transaction, type Access, type Db } from "./storage.ts"
-import { longestWait, newsSince, quietly, type End, type Tasks } from "./tasks.ts"
+import { afterBreaks, longestWait, newsSince, quietly, type End, type Tasks } from "./tasks.ts"
 import { aside, estimate, partOfAnswer, roomUnknown, settle, sumOf, takenIn, type How } from "./tokens.ts"
 import { isWake } from "./follows/is.ts"
 import type { Updates } from "./updates.ts"
@@ -51,8 +51,6 @@ export const againIn = (failed: number, free: boolean): number => Math.min(free 
 const lookEveryMs = 5000
 /** A step that took this long, as one that waited for the person's yes, says what time it is after it. */
 const longStep = 5 * 60_000
-/** An answer that was under way each time when the server broke down, without anything new in between, can be what breaks it. So from the second time on it waits before it goes on, longer each time, and the server is there for everyone meanwhile. */
-const afterBreaks = (broke: number): number => broke < 2 ? 0 : againIn(broke, false)
 /** What of a text that was cut off can stay: up to the end of its last whole paragraph, and never half of a block of code. */
 export function wholeOf(text: string): string {
   let at = 0, end = 0, fence = "", deep = 0 // how far in its block of code begins, which can be in a list
@@ -143,6 +141,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
         touch(db, chat)
         continue
       }
+      if (broke) db.prepare("UPDATE messages SET starts = 1 WHERE id = ?").run(id) // for a task, whose next answer is another one
       close(db, id, { text, state: "interrupted", problem: cutOff })
       forgetEnded(db, id)
       forgetMade(db, id)
