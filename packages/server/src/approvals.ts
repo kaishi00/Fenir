@@ -194,6 +194,9 @@ export function openApprovals(chats: Chats, now: () => number = Date.now, level:
       chats.bot(a, bot)
       return chats.open(a).prepare("SELECT of, value, title, min(chat IS NOT NULL) AS chat, giver FROM allowed WHERE bot = ? GROUP BY of, value, giver ORDER BY of, value, giver").all(bot).map(({ giver, ...r }) => ({ ...r, chat: r.chat === 1, ...(giver === null ? {} : { giver }) })) as never
     },
+    /** What bots may do without asking in work that another one hands them, whichever bot that is. */
+    forOthers: (a: Access): { of: Shown["of"]; value: string; title: string; doer: string; giver: string }[] =>
+      chats.open(a).prepare("SELECT of, value, title, bot AS doer, giver FROM allowed WHERE giver IS NOT NULL GROUP BY of, value, bot, giver ORDER BY min(at), min(rowid)").all().map((r) => ({ ...r })) as never,
     /** What it was for is gone, so nobody's yes to it counts any more. In the transaction of whoever removes it. */
     forget(db: Db, of: Shown["of"], value: string): void {
       db.prepare("UPDATE approvals SET goes = 1 WHERE of = ? AND value = ? AND answer IS NULL").run(of, value) // a yes to what is asked just now is for this once
