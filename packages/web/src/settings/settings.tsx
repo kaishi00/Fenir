@@ -89,7 +89,7 @@ const values: Partial<Record<Id, () => ReactNode>> = {
   notify: () => (useStore(telling) ? say("On", "how something is set") : say("Off", "how something is set")),
   look: () => <><i className="petals"><i /><i /></i>{{ auto: say("Like my device"), dark: say("Dark", "the colors of the app"), light: say("Light", "the colors of the app") }[useStore(look).brightness]}</>,
   writing: () => ways[useUsual()].name(),
-  models: () => { const own = useList("accounts"), gpt = useList("chatgpt"), claude = useList("claude"); return own && gpt && claude && own.length + Number(gpt.signedIn) + Number(claude.signedIn) },
+  models: () => { const own = useList("accounts"), gpt = useList("chatgpt"), grok = useList("grok"), claude = useList("claude"); return own && gpt && grok && claude && own.length + Number(gpt.signedIn) + Number(grok.signedIn) + Number(claude.signedIn) },
   web: () => { const w = useList("web"); return w && (w.on ? services[w.service] : say("Off", "how something is set")) },
   repositories: () => useList("repositories")?.length,
   tokens: () => {

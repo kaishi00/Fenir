@@ -10,7 +10,7 @@ import { kept, store, useStore } from "../store.ts"
 export type Device = { id: string; device: string; seen: number }
 export type Person = { id: string; name: string; role: string }
 export type Invite = Person & { expires: number }
-/** A person's own ChatGPT plan. `others`: whether the owner lets everyone use one of their own. */
+/** A person's own ChatGPT or Grok plan. `others`: whether the owner lets everyone use one of their own. */
 export type Plan = { allowed: boolean; signedIn: boolean; others: boolean; note: string }
 /** A person's own Claude plan, through Claude Code on Fenir's computer. `on`: whether the owner lets anyone use one. */
 export type Claude = { on: boolean; signedIn: boolean; note: string }
@@ -20,11 +20,12 @@ export type Reader = { model: ModelRef | null }
 export type Reminders = { schedules: Schedule[]; zone: Zones; fails: number | null; checks: string[] }
 /** A computer that runs commands: Fenir's own, or one of the person's that was paired. */
 export type Runner = { id: string; name: string; platform: string; kind: string; on: boolean }
-type All = { reader: Reader; devices: Device[]; people: Person[]; invites: Invite[]; accounts: Account[]; chatgpt: Plan; claude: Claude; tokens: Spent[]; months: Spent[]; profile: string; room: Carried[]; meaning: MeaningState; hearing: HearingState; newer: NewerState; away: HowReached; schedules: Reminders; repositories: Repository[]; machines: Machine[]; runners: Runner[]; web: Web; space: Space[]; largest: Largest; portion: Portion; skills: Skill[]; "skill-limits": SkillLimits; inbox: { runs: InInbox[]; next: string | null } }
+type All = { reader: Reader; devices: Device[]; people: Person[]; invites: Invite[]; accounts: Account[]; chatgpt: Plan; grok: Plan; claude: Claude; tokens: Spent[]; months: Spent[]; profile: string; room: Carried[]; meaning: MeaningState; hearing: HearingState; newer: NewerState; away: HowReached; schedules: Reminders; repositories: Repository[]; machines: Machine[]; runners: Runner[]; web: Web; space: Space[]; largest: Largest; portion: Portion; skills: Skill[]; "skill-limits": SkillLimits; inbox: { runs: InInbox[]; next: string | null } }
 type Name = keyof All
 
 const person = (x: unknown): Person => { const p = object(x, "person"); return { id: id(p.id), name: text(p.name, "name"), role: text(p.role, "role") } }
 const all = <T,>(name: Name, one: (x: unknown) => T) => (x: unknown): T[] => list(object(x, "answer")[name], name, one)
+const plan = (x: unknown): Plan => { const p = object(x, "plan"); return { allowed: p.allowed === true, signedIn: p.signedIn === true, others: p.others === true, note: text(p.note, "note") } }
 /** Reads what the server answers, and the saved copy of it. */
 const read: { [N in Name]: (x: unknown) => All[N] } = {
   devices: all("devices", (x) => { const d = object(x, "device"); return { id: id(d.id), device: text(d.device, "device"), seen: integer(d.seen, "seen") } }),
@@ -51,7 +52,8 @@ const read: { [N in Name]: (x: unknown) => All[N] } = {
   repositories: parseRepositories,
   machines: parseMachines,
   runners: all("runners", (x) => { const r = object(x, "runner"); return { id: text(r.id, "id"), name: text(r.name, "name"), platform: text(r.platform, "platform"), kind: text(r.kind, "kind"), on: r.on === true || r.connection === "connected" } }),
-  chatgpt: (x) => { const p = object(x, "plan"); return { allowed: p.allowed === true, signedIn: p.signedIn === true, others: p.others === true, note: text(p.note, "note") } },
+  chatgpt: plan,
+  grok: plan,
   claude: (x) => { const c = object(x, "plan"); return { on: c.on === true, signedIn: c.signedIn === true, note: text(c.note, "note") } },
 }
 const file = "fenir.lists"
@@ -60,7 +62,7 @@ function saved(): Partial<All> {
   try {
     const copy = object(JSON.parse(kept.get(file)!), "lists")
     if (copy.person !== me()?.person) return {}
-    return Object.fromEntries((Object.keys(read) as Name[]).flatMap((n) => (copy[n] === undefined ? [] : [[n, read[n](n === "chatgpt" || n === "claude" || n === "reader" || n === "meaning" || n === "hearing" || n === "web" || n === "newer" || n === "away" || n === "schedules" || n === "inbox" || n === "largest" || n === "portion" || n === "skill-limits" ? copy[n] : copy)]])))
+    return Object.fromEntries((Object.keys(read) as Name[]).flatMap((n) => (copy[n] === undefined ? [] : [[n, read[n](n === "chatgpt" || n === "grok" || n === "claude" || n === "reader" || n === "meaning" || n === "hearing" || n === "web" || n === "newer" || n === "away" || n === "schedules" || n === "inbox" || n === "largest" || n === "portion" || n === "skill-limits" ? copy[n] : copy)]])))
   } catch { return {} }
 }
 export const lists = store<Partial<All>>(saved())
@@ -115,7 +117,7 @@ onUpdate((u) => {
   if (changesRoom(u)) refresh("room")
   if (u.kind === "bot-gone") for (const name of ["schedules", "inbox"] as const) refresh(name)
   if (u.kind !== "changed") return
-  const now: Name[] = u.what === "devices" ? ["devices"] : u.what === "people" ? ["people", "invites", "space", "portion"] : u.what === "models" ? ["accounts", "chatgpt", "claude", "reader", "meaning"] : u.what === "profile" ? ["profile"] : u.what === "schedules" ? ["schedules", "inbox"] : u.what === "machines" ? ["machines", "runners"] : u.what === "repositories" ? ["repositories"] : u.what === "skills" ? ["skills", "skill-limits"] : u.what === "web" ? ["web"] : u.what === "away" ? ["away"] : u.what === "files" ? ["space", "largest", "hearing"] : []
+  const now: Name[] = u.what === "devices" ? ["devices"] : u.what === "people" ? ["people", "invites", "space", "portion"] : u.what === "models" ? ["accounts", "chatgpt", "grok", "claude", "reader", "meaning"] : u.what === "profile" ? ["profile"] : u.what === "schedules" ? ["schedules", "inbox"] : u.what === "machines" ? ["machines", "runners"] : u.what === "repositories" ? ["repositories"] : u.what === "skills" ? ["skills", "skill-limits"] : u.what === "web" ? ["web"] : u.what === "away" ? ["away"] : u.what === "files" ? ["space", "largest", "hearing"] : []
   for (const name of now) refresh(name)
 })
 line.on(() => { if (line.get().on) for (const name of names) void load(name) })

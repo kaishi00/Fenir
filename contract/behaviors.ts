@@ -369,6 +369,11 @@ export const behaviors: Record<string, Behavior> = {
     promise: "A person signs in to their own ChatGPT plan from a computer or a phone, and it still answers hours later.",
     real: ["Server"],
   },
+  "grok.sign-in": {
+    promise: "A person signs in to their own Grok plan on xAI's page, from a computer or a phone, and only their own chats use it. The owner can turn that off for everyone else.",
+    real: ["Server"],
+    open: "xAI's real sign-in service gave a page and a code to sign in with. Nobody has signed in with a real plan yet (`scripts/stage2/run-all.ts grok` tries one), so which models it offers and what it says at its limit rest on xAI's documentation and the library.",
+  },
   "claude.sign-in": {
     promise: "A person signs in to their own Claude plan in Claude Code on Fenir's computer, once the owner allows it, and only their own chats use it.",
     real: ["Server", "Mac"],
