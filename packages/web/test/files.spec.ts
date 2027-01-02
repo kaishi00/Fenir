@@ -293,6 +293,7 @@ test("a photo shows at once, goes with a small copy of itself, and opens large",
   const server = await open("pictures", inChat), begun: { size: number; smallOf?: string; id: string }[] = [], copies: Buffer[] = []
   await taken(page, (q) => { if (q.method() === "POST") begun.push(q.postDataJSON()); else if (begun.some((b) => b.smallOf && q.url().includes(b.id))) copies.push(q.postDataBuffer()!) })
   server.slowMs = 1500
+  server.holds = { ask: "POST /v1/chats/chat-2/messages", until: new Promise(() => {}) } // the recording doesn't have it, and a slow computer gets that far
   await add(page, photo())
   await expect(added(page).locator("img")).toHaveCount(1)
   await write(page, "What is this?")
