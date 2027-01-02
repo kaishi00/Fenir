@@ -228,8 +228,10 @@ export function openEvents(server: Server, chats: Chats, tasks: Pick<Tasks, "nex
     async wait(a: Access, chat: string, message: string, w: Wanted, since: number, signal: AbortSignal): Promise<{ came: true; at?: number } | { came: false; so?: string; unseen?: string }> {
       const db = chats.open(a), looks = looksAt(a, w)
       const sameIn = () => waitsIn(db, chat).find((x) => x.source === w.source && x.kind === w.kind && x.about === w.about && x.words.join("\n") === w.words.join("\n"))
-      const last = db.prepare("SELECT seen, over, till, told FROM event_waits WHERE chat = ? AND source = ? AND kind = ? AND about IS ? AND words = ? ORDER BY nr DESC LIMIT 1").get(chat, w.source, w.kind, w.about, JSON.stringify(w.words)) as { seen: number; over: number | null; till: number; told: string } | undefined, had = { till: last?.till ?? 0, told: last ? JSON.parse(last.told) as string[] : [] }
-      const from = last?.over && firstSince(db, chat, last.over, message) ? Math.min(since, last.over) : since
+      const last = db.prepare("SELECT seen, over, newer, till, told FROM event_waits WHERE chat = ? AND source = ? AND kind = ? AND about IS ? AND words = ? ORDER BY nr DESC LIMIT 1").get(chat, w.source, w.kind, w.about, JSON.stringify(w.words)) as { seen: number; over: number | null; newer: number; till: number; told: string } | undefined, had = { till: last?.till ?? 0, told: last ? JSON.parse(last.told) as string[] : [] }
+      const on = last?.over && firstSince(db, chat, last.over, message) ? last : undefined, from = on ? Math.min(since, on.over!) : since
+      // For what is read: it goes on where that one left off, by the times of who is asked. Those are often whole seconds.
+      const newer = Math.max(on ? on.newer : Math.floor(from / 1000) * 1000 - 1, had.till)
       /** The first one that came before and that the chat hasn't heard of. */
       const before = () => {
         if (onlyLooks(a, w) || sameIn()) return undefined
@@ -245,7 +247,7 @@ export function openEvents(server: Server, chats: Chats, tasks: Pick<Tasks, "nex
         const same = sameIn()
         if (same) { db.prepare("UPDATE event_waits SET message = ?, until = ? WHERE id = ?").run(message, w.until, same.id); return same.id }
         const id = randomUUID()
-        addWait(db, id, chat, message, w, now(), Math.max(Math.floor(from / 1000) * 1000 - 1, had.till), had) // the times of others are often whole seconds
+        addWait(db, id, chat, message, w, now(), newer, had)
         if (e && endWait(db, id, "came", { now: now(), event: e.nr, same: e.same, text: cut(e.text), whole })) db.prepare("UPDATE events SET woke = woke + 1 WHERE nr = ?").run(e.nr)
         return id
       })

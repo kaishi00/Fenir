@@ -288,6 +288,23 @@ describe("a source that Fenir asks", { tags: ["event.look"] }, () => {
     await until("its end", async () => (await s.get(s.Ship)).task.state === "done")
     assert.deepEqual((await s.heard()).map((x) => [/First/.test(x), /Second/.test(x)]), [[true, false], [false, true]])
   })
+  test("does the same in a chat, where its bot waits again in its next answer", async (t) => {
+    const s = await home(t, true), first = review1(s.start + 30_000, 1, "First"), second = review1(s.start + 30_000, 2, "Second"), chat = await s.a.chat(s.ana)
+    await s.is(s.Ship, "event")
+    const heard = async () => (await s.a.messages(s.ana, chat)).flatMap((m: any) => (m.from === "fenir" && m.card?.kind === "event" ? [/Second/.test(m.text) ? "Second" : "First"] : []))
+    const open = () => s.a.db(s.ana).prepare("SELECT count(*) AS n FROM event_waits WHERE chat = ? AND over IS NULL").get(chat)!.n === 1
+    s.a.ai.next.push(review)
+    await s.a.send(s.ana, chat, "Tell me of each review")
+    await until("its wait", async () => open())
+    s.h.has.set(`${pull}/reviews`, [first])
+    s.a.ai.next.push(review)
+    await s.look(61_000)
+    await until("the first, and its next wait", async () => (await heard()).length === 1 && open())
+    s.h.has.set(`${pull}/reviews`, [first, second])
+    await s.look(122_000)
+    await until("the second", async () => (await heard()).length === 2)
+    assert.deepEqual(await heard(), ["First", "Second"])
+  })
   test("tells of each once, whichever way it comes first and in any order", async (t) => {
     const s = await home(t, true, { plan: [review, review, review, [end], "say Done"] }), one = review1(s.start + 10_000, 1, "One"), two = review1(s.start + 20_000, 2, "Two"), three = review1(s.start + 90_000, 3, "Three")
     await s.is(s.Ship, "event")
