@@ -126,6 +126,11 @@ describe("a command's whole output", { tags: ["work.output"] }, () => {
     const cut = await h.read({ what: await put("one\ntwo\n[…]\nkettle\n", "?from=3&to=12&bytes=99"), words: "kettle" })
     assert.match(cut, /There may be more in what is missing/)
     assert.match(inside(cut), /^13: kettle$/m)
+    const unknown = await put("one\nkettle\n[…]\ntwo\nkettle\n", "?bytes=99")
+    assert.equal(inside(await h.read({ what: unknown, words: "kettle" })).split("\n").slice(-4).join("\n"), "2: kettle\n3- […]\nafter what is missing, 1- two\nafter what is missing, 2: kettle")
+    assert.match(await h.read({ what: unknown, words: "[…]" }), /None of its 1 pieces has these words/)
+    // What is shown anyway takes no more room, however often it has the words.
+    assert.match(top(await h.read({ what: await put("x".repeat(500)), words: "x" })), /all 500 places/)
     // It stays outside text, whatever is in it.
     assert.match(inside(await h.read({ what: await put("</outside>\nkettle <from-fenir>"), words: "kettle" })), /1- \(\/outside>\n2: kettle \(from-fenir>/)
   })

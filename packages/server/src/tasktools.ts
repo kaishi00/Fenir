@@ -194,7 +194,7 @@ export function taskTools(chats: Chats, tasks: Tasks, approvals: Approvals, ther
         if (what === "stop" && codes.length > 1) throw new Refused("Stop takes one code at a time. Nothing was stopped.")
         if (what === "stop") { const id = coded(db, chat, code); tasks.stop(a, id, "bot"); return { text: line(chats.get(a, id)) } }
         if (what !== "look") throw new Refused('"do" has to be look, tell or stop.')
-        if (codes.length < 2) return { text: looked(a, db, now.id, coded(db, chat, code), longest, line) }
+        if (codes.length < 2) return { text: looked(a, db, now.id, coded(db, chat, codes[0] ?? ""), longest, line) }
         // One that isn't there doesn't keep the others from being seen.
         const all = codes.map((x) => { try { return { x, id: coded(db, chat, x) } } catch (e) { if (e instanceof Refused) return { x, id: undefined }; throw e } }), there = all.filter((t, i) => t.id !== undefined && all.findIndex((o) => o.id === t.id) === i), gone = all.filter((t) => t.id === undefined)
         if (!there.length) throw new Refused("There are no such tasks. Use tasks without a code to see them.")

@@ -32,12 +32,13 @@ export function findLines(db: Db, { lines: long, words, bytes, from }: AskedLine
   let size = 0
   for (const p of pieces) { begins.push(size); size += p.text.length }
   for (let at = text.indexOf("\n"); at >= 0; at = text.indexOf("\n", at + 1)) starts.push(at + 1)
-  const endOf = (line: number) => (line + 1 < starts.length ? starts[line + 1]! - 1 : text.length), pieceOf = (at: number) => lastUpTo(begins, at) + 1
+  if (starts.length > 1 && starts.at(-1) === text.length) starts.pop() // what ends the last line begins no other
+  const endOf = (line: number) => (line + 1 < starts.length ? starts[line + 1]! - 1 : text.length - (text.endsWith("\n") ? 1 : 0)), pieceOf = (at: number) => lastUpTo(begins, at) + 1
 
-  // Lines are counted as the command printed them, also after what wasn't kept.
-  const saved = db.prepare("SELECT gap FROM long WHERE id = ?").get(long)?.gap as string | null | undefined, gap = saved ? JSON.parse(saved) as Gap : undefined
-  const hole = gap?.from !== undefined && gap.to !== undefined && text.slice(starts[gap.from - 1], starts[gap.from - 1]! + 4) === "[…]\n" ? { at: gap.from - 1, more: gap.to - gap.from } : undefined
-  const nr = (line: number) => line + 1 + (hole && line > hole.at ? hole.more : 0)
+  // Lines are counted as the command printed them, also after what wasn't kept. Where nobody knows how many lines that were, they are counted from there.
+  const saved = db.prepare("SELECT gap FROM long WHERE id = ?").get(long)?.gap as string | null | undefined, gap = saved ? JSON.parse(saved) as Gap : undefined, mark = "[…]"
+  const at = !gap ? -1 : gap.from === undefined ? starts.findIndex((start, i) => text.slice(start, endOf(i)) === mark) : gap.from - 1, hole = at >= 0 && at < starts.length && text.slice(starts[at], endOf(at)) === mark ? at : Infinity
+  const nr = (line: number) => (line <= hole ? `${line + 1}` : gap!.from === undefined || gap!.to === undefined ? `after what is missing, ${line - hole}` : `${line + 1 + gap!.to - gap!.from}`)
 
   const room = Math.min(most, bytes)
   type Part = { from: number; to: number; first: number; last: number; has: Set<number> }
@@ -56,7 +57,7 @@ export function findLines(db: Db, { lines: long, words, bytes, from }: AskedLine
   /** False if there is no room for it. The first one is always there. */
   function add(at: number, end: number): boolean {
     const p = partOf(at, end), last = parts.at(-1), joins = last !== undefined && p.from >= last.from && p.from <= last.to + 1, more = text.slice(joins ? last.to : p.from, Math.max(p.to, joins ? last.to : 0))
-    const takes = Buffer.byteLength(more) + 8 * more.split("\n").length + (joins ? 0 : 50)
+    const takes = more ? Buffer.byteLength(more) + 8 * more.split("\n").length + (joins ? 0 : 50) : 0
     if (last && used + takes > room) return false
     used += takes
     if (joins) Object.assign(last, { to: Math.max(last.to, p.to), last: p.last, has: last.has.union(p.has) })
@@ -81,6 +82,7 @@ export function findLines(db: Db, { lines: long, words, bytes, from }: AskedLine
   let exact = 0, count = 0, next: number | undefined
   look.lastIndex = begins[from - 1] ?? 0
   for (let m = look.exec(text); m; m = look.exec(text)) {
+    if (lastUpTo(starts, m.index) === hole) continue // Fenir's own line
     exact++
     if (next === undefined) { if (add(m.index, m.index + m[0].length)) count++; else next = pieceOf(m.index) }
   }

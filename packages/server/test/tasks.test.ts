@@ -207,6 +207,7 @@ describe("a task", { tags: ["task.run"] }, () => {
     assert.match(both, new RegExp(`^${one} done: Boiler\n\n[^]*It said last:\nIt is old\n\n---\n\n${two} done: Roof\n\n[^]*To see more, look at it alone:\n…[^]+The end\n\n---\n\nThere is no such task: ${bens}\\.`))
     assert.doesNotMatch(both, /Secret|Hidden/)
     assert.equal(both.split("Boiler").length, 2)
+    assert.match(await use({ code: `${one} ${one}` }), /^t-\S+ done: Boiler/)
     assert.match(await use({ code: two }), /It said last:\nLong ago/)
     assert.match(await use({ code: `${bens} t-ffff` }), /^There are no such tasks/)
     assert.match(await use({ code: `${one} ${two}`, do: "stop" }), /one code at a time/)
