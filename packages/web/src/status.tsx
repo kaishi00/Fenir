@@ -28,7 +28,7 @@ const uses: Record<string, () => string> = { search_web: () => say("Searching", 
 export function taskSays({ state, why }: Task): State {
   if (state === "queued") return { doing: "queued", words: say("Waits its turn") }
   if (state === "running") return { doing: "working", words: say("Working", "a chat's or task's state") }
-  if (state === "waiting") return why === "model" ? { doing: "waiting", words: say("Waits for its model") } : why === "others" ? { doing: "waiting", words: say("Waits for other tasks") } : { doing: "attention", words: why === "limit" ? say("Out of tokens") : why === "approval" ? say("Asks you") : say("Needs you") }
+  if (state === "waiting") return why === "model" ? { doing: "waiting", words: say("Waits for its model") } : why === "others" ? { doing: "waiting", words: say("Waits for other tasks") } : why === "event" ? { doing: "waiting", words: say("Waits for something outside") } : { doing: "attention", words: why === "limit" ? say("Out of tokens") : why === "approval" ? say("Asks you") : say("Needs you") }
   if (state === "failed") return { doing: "failed", words: say("Failed", "a chat's or task's state") }
   if (state === "stopped") return { doing: "stopped", words: say("Stopped", "a chat's or task's state") }
   return { doing: "done", words: state === "partly" ? say("Partly done") : say("Done", "a chat's or task's state") }

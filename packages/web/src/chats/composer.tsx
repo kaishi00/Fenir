@@ -38,7 +38,7 @@ export function Composer({ place, beside, nr = 0, to }: { place: Extract<Place, 
   const [target, setTarget] = useState(home), [picked, setPicked] = useState<{ where: string; model: Chosen | null }>(), [problem, setProblem] = useState("")
   const field = beside !== undefined ? "message-beside" : nr ? `message-${nr + 1}` : "message", where = pathOf(place), chatId = place.id === "chat" ? place.chat : undefined
   const chat = useStore(app, (a) => (chatId ? chatIn(a, chatId) : undefined)), models = useStore(app, (a) => a.models)
-  const all = inOrder(bots)
+  const order = useStore(app, (a) => a.order), all = inOrder({ data: { ...app.get().data, bots }, order })
   const bot: Bot | undefined = bots[(place.id === "chat" ? chat?.bot : place.id === "new" ? place.bot : target.bot) ?? ""] ?? (place.id === "chat" ? undefined : all[0])
   // The model picker starts anew for another bot, and stays open when the first one comes after it.
   const [turn, setTurn] = useState({ bot: bot?.id, nr: 0 })

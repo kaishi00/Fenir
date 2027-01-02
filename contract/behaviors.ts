@@ -241,6 +241,18 @@ export const behaviors: Record<string, Behavior> = {
   "task.long": {
     promise: "A task can go on for as long as its tokens last, and what the person wrote to it stays word for word.",
   },
+  "event.wake": {
+    promise: "A task or a bot can wait for something outside of Fenir, such as the checks of a pull request or a review. No model is asked anything until it has happened. Then it goes on once, however often and by however many ways that is told, and nothing that it doesn't wait for wakes it.",
+  },
+  "event.recover": {
+    promise: "What is waited for outlasts a stop of the server. What happened meanwhile is found if Fenir can look it up, and what had arrived isn't lost or answered twice.",
+  },
+  "event.end": {
+    promise: "No wait lasts for ever: when its time is over, the bot is told how things stand and goes on. The person can have it go on sooner, and a task that is stopped or deleted is never woken.",
+  },
+  "event.rights": {
+    promise: "What comes from outside reaches only the person whose address it was sent to, has to be signed where that was agreed, and allows nothing. A bot wakes with what it may do now, not with what it might do when it began to wait.",
+  },
   "work.loops": {
     promise: "Work goes on for as many steps and rounds as it needs while they bring something new. A bot that only repeats itself is told, isn't let do it again, and then says what is in its way and what it needs from the person.",
   },
@@ -261,6 +273,9 @@ export const behaviors: Record<string, Behavior> = {
   "bot.make": {
     promise: "A person makes, changes and deletes their own bots. A change counts from the next message, and everything of a deleted bot is gone.",
     joined: true,
+  },
+  "bot.order": {
+    promise: "A person puts their bots in the order they want, by dragging, by touch or by keyboard, and all of their devices show them that way. A new one comes last, and nobody else's change.",
   },
   "bot.texts": {
     promise: "What a person writes for a bot or about themselves can be as long as they want, and nothing of it is cut off. The app says what it adds to every message, and warns when it leaves the model too little room.",
