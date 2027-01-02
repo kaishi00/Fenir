@@ -54,7 +54,7 @@ const first = (now: Getting): Screen =>
   codeInLink() ? { at: "waiting" } : now.at === "begins" ? { at: "first", me: now.me } : now.at !== "out" ? { at: "waiting" } : !now.setUp ? { at: codeToStart() || typed.get().on ? "yourself" : "new" } : names().length ? { at: "who" } : { at: "password", name: undefined }
 
 export function Gate({ now }: { now: Getting }) {
-  const gate = useRef<HTMLElement>(null), form = useRef<HTMLDivElement>(null), back = useRef(false), start = useRef<string>(null)
+  const gate = useRef<HTMLElement>(null), form = useRef<HTMLDivElement>(null), back = useRef(false), start = useRef<string>(null), asking = useRef(false)
   const [screen, setScreen] = useState(() => first(now)), [busy, setBusy] = useState<string>(), [problem, setProblem] = useState(""), [lost, setLost] = useState(false)
   // What is typed on one step of the set-up is still there on the other.
   const [setUp, setSetUp] = useState(() => ({ ...typed.get(), ...(codeToStart() ? { code: codeToStart() } : {}) }))
@@ -105,7 +105,8 @@ export function Gate({ now }: { now: Getting }) {
 
   /** Asks the server while the button says so. `f` gives who came in, if that's what it did. */
   async function check(says: string, f: () => Promise<Me | void>): Promise<Refused | undefined> {
-    if (busy) return
+    if (asking.current) return // also for a step that still has what it was given before the last one began
+    asking.current = true
     setBusy(says)
     setProblem("")
     try {
@@ -114,7 +115,7 @@ export function Gate({ now }: { now: Getting }) {
     } catch (e) {
       setProblem((e as Error).message)
       return e instanceof Refused ? e : undefined
-    } finally { setBusy(undefined) }
+    } finally { asking.current = false; setBusy(undefined) }
   }
   /** Where the help with the rest begins. If it can't be asked for now, the page with all chats does. */
   async function firstChat() {

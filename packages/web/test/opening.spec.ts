@@ -32,3 +32,14 @@ test("another chat has none of it, nor does the first one once nothing is left",
   await expect(page.getByLabel("Message", { exact: true })).toBeVisible()
   await expect(page.getByRole("heading", { name: "Hello, Ana" })).toHaveCount(0)
 })
+
+test("on a short screen it is read from its top, and a phone gets no address that only answers over HTTPS", { tag: "@account.first-chat" }, async ({ page, open }) => {
+  await page.setViewportSize({ width: 390, height: 420 })
+  await welcome(page)
+  await page.route("**/v1/away", (r) => r.fulfill({ json: { way: "address", key: null, relay: null, address: "https://fenir.test", at: [], up: false, trouble: null, ready: false, home: ["http://192.168.1.20:8420"], onlyHttps: true } }))
+  await open("first-chat", first)
+  await expect(page.getByRole("heading", { name: "Hello, Ana" })).toBeInViewport()
+  await page.getByRole("button", { name: /^Use Fenir on your phone/ }).click()
+  await expect(page.getByText("https://fenir.test", { exact: true })).toBeVisible()
+  await expect(page.getByText("http://192.168.1.20:8420")).toHaveCount(0)
+})

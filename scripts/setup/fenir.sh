@@ -52,7 +52,7 @@ case ${1:-help}:${2:-} in
     if [ "$(uname -s)" = Linux ]; then said=$(sudo journalctl -o cat -u fenir); else said=$(sudo cat "/Library/Application Support/Fenir/server.log"); fi
     code=$(printf '%s\n' "$said" | sed -n 's/.*Set-up code: //p' | tail -n 1)
     [ -n "$code" ] || { words nocode >&2; exit 1; }
-    exec "$app/node" "$app/packages/server/src/opens.ts" "$code" ;;
+    FENIR_CODE=$code exec "$app/node" "$app/packages/server/src/opens.ts" ;;
   password:*) shift; as_server reset-password "$@" ;;
   allow-http:)
     as_server allow-http ;;

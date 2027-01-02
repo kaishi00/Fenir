@@ -12,6 +12,12 @@ test("each offer goes once it is done, also elsewhere, and all go once they are 
   await h.ok(ana, "POST", "/v1/invites", { name: "Ben", role: "member" })
   await h.ok(ana, "PUT", "/v1/away", { way: "home" })
   assert.deepEqual((await now()).left, ["web", "phone"])
+  // The order of the bots on the screen changes nothing, and a phone's browser counts as well as Fenir's app.
+  const { bot: other } = await h.ok(ana, "POST", "/v1/bots", { id: crypto.randomUUID(), name: "Nova" })
+  await h.ok(ana, "PUT", "/v1/bots/order", { bots: [other.id, bot.id] })
+  assert.equal((await now()).chat, bot.chat)
+  await fetch(`${h.base}/v1/sign-in`, { method: "POST", headers: { connection: "close" }, body: JSON.stringify({ name: "Ana", password: "a password of her own", device: "Safari on iPhone", keep: "secret" }) })
+  assert.deepEqual((await now()).left, ["web"])
   assert.equal((await h.call(ana, "PUT", at, { on: true })).status, 400)
   assert.deepEqual(await h.ok(ana, "PUT", at, { on: false }), { chat: null, left: [] })
   assert.deepEqual(await now(), { chat: null, left: [] })

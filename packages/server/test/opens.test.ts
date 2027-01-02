@@ -33,14 +33,22 @@ test("a rented server says how to reach it without opening it to the internet, a
   assert.match(rented, /ssh -L 8420:127\.0\.0\.1:8420 root@203\.0\.113\.9/)
   assert.match(rented, /^    http:\/\/127\.0\.0\.1:8420\/start#ABCD$/m)
   assert.doesNotMatch(rented, /http:\/\/203/)
+  // Many of them have only an address that looks like one at home. Whoever came in over the internet isn't there.
+  const hidden = opens(what, { ...where, homes: ["http://10.0.0.5:8420"], user: "ubuntu", env: { ...where.env, SSH_CONNECTION: "8.8.8.8 5000 10.0.0.5 2222" } })
+  assert.match(hidden, /ssh -p 2222 -L 8420:127\.0\.0\.1:8420 ubuntu@ADDRESS\n.*\n    http:\/\/127\.0\.0\.1:8420\/start#ABCD$/m)
+  assert.match(hidden, /own network.*\n    http:\/\/10\.0\.0\.5:8420\/start#ABCD$/m)
+  const closed = opens(what, { ...where, homes: [], closed: true })
+  assert.match(closed, /only over HTTPS/)
+  assert.doesNotMatch(closed, /home network|ssh/)
+  assert.match(opens(what, { ...where, homes: [], closed: true, env: { ...where.env, SSH_CONNECTION: "192.168.1.9 5000 192.168.1.5 22" } }), /ssh -L 8420:127\.0\.0\.1:8420 ana@ADDRESS\n.*\n    http:\/\/127/)
   const alone = opens(what, { ...where, homes: [] })
   assert.match(alone, /only it can open/)
   assert.doesNotMatch(alone, /ssh/)
 })
 
 test("the code to scan is the same in every kind of terminal", () => {
-  const { data } = encode(what.to(where.homes[0]!, true), { ecc: "L", border: 2 })
   for (const halves of process.platform === "win32" ? [true] : [true, false]) {
+    const { data } = encode(what.to(where.homes[0]!, true), { ecc: "L", border: halves ? 4 : 2 })
     const got = squares(drawn(what.to(where.homes[0]!, true), 200, { LANG: halves ? "en_US.UTF-8" : "C" })!, halves)
     assert.deepEqual(got.slice(0, data.length), data)
   }

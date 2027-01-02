@@ -3,7 +3,7 @@
 import { type Bot, type Welcome } from "@fenir/protocol"
 import { useEffect, useRef, useState } from "react"
 import { me } from "../me.ts"
-import { linkTo } from "../places.ts"
+import { linkTo, pathOf } from "../places.ts"
 import { ask } from "../server.ts"
 import { unfolds, useSend } from "../settings/adder.tsx"
 import { put, refresh, useList } from "../settings/lists.ts"
@@ -12,6 +12,7 @@ import { Scan } from "../settings/scan.tsx"
 import { useStore } from "../store.ts"
 import { say } from "../words.ts"
 import { Administers } from "./administers.tsx"
+import { boxOf } from "./back.ts"
 import { app } from "./state.ts"
 
 type Offer = Welcome["left"][number]
@@ -27,7 +28,7 @@ export const useOpens = (chat: string): boolean => { const w = useList("welcome"
 
 export function Opening({ chat, bot }: { chat: string; bot: Bot }) {
   const w = useList("welcome", me()?.role === "owner"), [open, setOpen] = useState<Offer>(), title = useRef<HTMLHeadingElement>(null), left = w?.left ?? [], all = left.join(), mute = useStore(app, (a) => !!a.models && !a.models.models.length && !a.models.loading.length)
-  const { busy, problem, send } = useSend(async () => { await ask("PUT", "/v1/welcome", { on: false }) }, () => { put("welcome", () => ({ chat: null, left: [] })); document.querySelector<HTMLElement>("textarea[data-where]")?.focus() })
+  const { busy, problem, send } = useSend(async () => { await ask("PUT", "/v1/welcome", { on: false }) }, () => { put("welcome", () => ({ chat: null, left: [] })); boxOf(pathOf({ id: "chat", chat }))?.focus() })
   // What is done goes, and the focus with it.
   useEffect(() => { if (open && !left.includes(open)) { setOpen(undefined); if (document.activeElement === document.body) title.current?.focus() } }, [all])
   if (w?.chat !== chat || !left.length) return null
@@ -54,8 +55,9 @@ function Web() {
 
 /** The address that a phone can open: this page's own, unless only this computer can open that one. */
 function Phone() {
-  const a = useList("away"), here = !["localhost", "127.0.0.1", "[::1]"].includes(location.hostname), at = here ? location.origin : a?.home[0]
+  const a = useList("away"), here = !["localhost", "127.0.0.1", "[::1]"].includes(location.hostname), only = !!a?.onlyHttps, at = here ? location.origin : !only ? a?.home[0] : a?.way === "address" && a.address?.startsWith("https:") ? new URL(a.address).origin : undefined
   if (!here && !a) return <p className="muted" role="status">{say("Loading how phones reach Fenir")}</p>
+  if (!at && only) return <p className="muted">{say("This Fenir opens only over HTTPS. On your phone, open its address that starts with https://, and sign in there.")}</p>
   if (!at) return <p className="muted">{say("This computer isn’t in a home network now, so a phone can’t open Fenir yet. Connect it to your Wi-Fi or router, or choose how to use Fenir away from home.")}</p>
-  return <><Scan text={at} name={say("The code for your phone")} /><p className="muted">{location.protocol === "https:" ? say("Scan this with your phone’s camera, and sign in with your name and password.") : say("Scan this with your phone’s camera while it is on your Wi-Fi, and sign in with your name and password.")}</p><p className="small"><bdi>{at}</bdi></p></>
+  return <><Scan text={at} name={say("The code for your phone")} /><p className="muted">{at.startsWith("https:") ? say("Scan this with your phone’s camera, and sign in with your name and password.") : say("Scan this with your phone’s camera while it is on your Wi-Fi, and sign in with your name and password.")}</p><p className="small"><bdi>{at}</bdi></p></>
 }

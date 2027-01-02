@@ -20,7 +20,7 @@ if [ -z "$node" ] && [ -f "$from/release.json" ]; then node=$from/node; fi
 if [ -z "$owner" ] && [ "$system" = Linux ] && [ "$(id -u "${SUDO_USER:-root}")" -eq 0 ]; then
   # There is only root, whose files a bot's commands never get. Nobody can sign in to this one, and it has no rights of its own.
   owner=fenir-owner
-  useradd --create-home --user-group --shell /bin/bash "$owner"
+  useradd --comment "Made by Fenir" --create-home --user-group --shell /bin/bash "$owner"
   echo "Your bots' commands work here under an account of their own, $owner, and not as root."
 fi
 [ -n "$owner" ] && [ "$(id -u "$owner")" -ne 0 ] || fail "Run this with sudo from the account that Fenir's owner uses here, not from root."
@@ -373,5 +373,5 @@ sh "$app/scripts/setup/firewall.sh" open "$app/node" || echo "This computer's fi
 echo "Fenir runs at $at"
 code=$(log | sed -n 's/.*Set-up code: //p' | tail -n 1)
 if [ -n "$code" ]; then
-  if [ -n "$web" ]; then echo; "$app/node" "$app/packages/server/src/opens.ts" "$code" || echo "Set-up code: $code"; else echo "Set-up code: $code"; fi
+  if [ -n "$web" ]; then echo; FENIR_CODE=$code "$app/node" "$app/packages/server/src/opens.ts" || echo "Set-up code: $code"; else echo "Set-up code: $code"; fi
 fi

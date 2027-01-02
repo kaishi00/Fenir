@@ -182,7 +182,7 @@ function useScroll(flow: RefObject<HTMLDivElement | null>, id: string, last: str
       const f = flow.current, before = placed.current, top = s.scrollTop
       atRest(f)
       const walker = f.querySelector<HTMLElement>(".walker"), y = walker?.offsetTop ?? 0
-      s.scrollTop = s.scrollHeight
+      if (was.current?.last !== undefined) s.scrollTop = s.scrollHeight // before anything is said, what the chat begins with is read from its top
       // What comes in above the last words, such as what a task did, leaves those where they are.
       const words = [...f.querySelectorAll<HTMLElement>(".reply > .its-words")].at(-1), at = words?.offsetTop ?? 0
       placed.current = { wide: f.clientWidth, walker, y, words, at }

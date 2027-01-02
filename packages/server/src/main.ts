@@ -75,10 +75,12 @@ async function whoOf(people: People): Promise<Person | undefined> {
   if (!all.length) throw new Error("Nobody has set up Fenir yet, so there is no password.")
   console.log(`Who forgot their password?\n${all.map((p, i) => `${i + 1} ${p.name}, ${p.role}`).join("\n")}`)
   if (!process.stdin.isTTY) throw new Error("Say whose password it is: reset-password <name or id>")
-  const lines = createInterface({ input: process.stdin, output: process.stdout })
+  const lines = createInterface({ input: process.stdin, output: process.stdout }), left = new AbortController()
+  lines.on("close", () => left.abort()) // with Ctrl and D, after which no answer comes
   try {
     while (true) {
-      const said = (await lines.question("Their number: ")).trim()
+      const said = (await lines.question("Their number: ", { signal: left.signal }).catch((e) => { if (!left.signal.aborted) throw e }))?.trim()
+      if (said === undefined) return
       if (/^\d+$/.test(said) && all[Number(said) - 1]) return all[Number(said) - 1]
     }
   } finally { lines.close() }
@@ -94,7 +96,7 @@ if (action === "reset-password") {
       console.log(opens({
         ready: `With this, ${p.name} can choose a new password. It works once, within an hour.`,
         to: (at) => `${at}/join#${code}`, scan: "Or scan this with a phone's camera:", after: ["If Fenir's app asks for a code, it is the part after the #."],
-      }, onlyHttps && way === "address" && address ? { ...it, homes: [new URL(address).origin] } : it))
+      }, !onlyHttps ? it : way === "address" && address?.startsWith("https:") ? { ...it, homes: [new URL(address).origin] } : { ...it, homes: [], closed: true }))
     }
   } finally { server.close() }
 } else if (action === "allow-http") {

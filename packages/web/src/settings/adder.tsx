@@ -40,9 +40,11 @@ export function Adder({ owner, plans, first = false, onOpen, onAdded }: { owner:
   const now = isPlan(from) ? plans[from] : undefined
   useEffect(() => { if (isPlan(from) && now === "taken") onAdded(from); else if (now === "off") setFrom(undefined) }, [now])
   useEffect(() => { if (!from && was.current) (list.current?.querySelector<HTMLElement>(`[data-from="${was.current}"]`) ?? list.current?.querySelector("button"))?.focus(); was.current = from }, [from])
-  if (!from) return <ul className="offers" ref={list}>{(Object.keys(all()) as From[]).filter((f) => (isPlan(f) ? plans[f] === "free" : keys && (f !== "address" || owner))).map((f) =>
-    <li key={f}><button type="button" className="pick" data-from={f} onClick={() => { setFrom(f); onOpen?.() }}><b>{all()[f].name}</b><span className="small muted">{all()[f].what}</span></button></li>)}
-    {first && <li><button type="button" className="pick" aria-expanded={keys} onClick={() => setKeys(!keys)}><b>{say("An API key, or a model of your own")}</b><span className="small muted">{say("A secret text from a provider’s website. What is used is billed there, apart from any plan.")}</span></button></li>}</ul>
+  // What the button for keys opens comes after it, also for someone with a keyboard.
+  const offer = (fs: From[]) => fs.map((f) => <li key={f}><button type="button" className="pick" data-from={f} onClick={() => { setFrom(f); onOpen?.() }}><b>{all()[f].name}</b><span className="small muted">{all()[f].what}</span></button></li>), froms = Object.keys(all()) as From[]
+  if (!from) return <ul className="offers" ref={list}>{offer(froms.filter((f) => isPlan(f) && plans[f] === "free"))}
+    {first && <li><button type="button" className="pick" aria-expanded={keys} onClick={() => setKeys(!keys)}><b>{say("An API key, or a model of your own")}</b><span className="small muted">{say("A secret text from a provider’s website. What is used is billed there, apart from any plan.")}</span></button></li>}
+    {keys && offer(froms.filter((f) => !isPlan(f) && (f !== "address" || owner)))}</ul>
   const back = <button type="button" className="text-button" onClick={() => setFrom(undefined)}>{say("Pick another")}</button>
   return <div className="unfolds" ref={unfolds}>
     <h3>{all()[from].name}</h3>

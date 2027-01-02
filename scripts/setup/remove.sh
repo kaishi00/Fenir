@@ -69,5 +69,5 @@ else
 fi
 forget
 # The one that server.sh made where there was only root. Nobody signs in to it, and all in it came from bots.
-if [ "$owner" = fenir-owner ]; then gone -U fenir-owner; userdel -r fenir-owner 2>/dev/null || ! id -u fenir-owner >/dev/null 2>&1 || fail "The account fenir-owner couldn't be removed. Run this again."; fi
+if [ -n "$made" ] && [ "$owner" = "$made" ]; then gone -U fenir-owner; userdel -r fenir-owner 2>/dev/null || ! id -u fenir-owner >/dev/null 2>&1 || fail "The account fenir-owner couldn't be removed. Run this again."; fi
 echo "Fenir is removed, with everyone's chats and files."

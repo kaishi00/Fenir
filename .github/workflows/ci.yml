@@ -166,7 +166,9 @@ jobs:
             const why = await checkBox(chromium.executablePath())
             if (why) throw new Error(why)'; fi
           code=$(fenir code | sed -n 's/^Set-up code.*: //p')
-          test -n "$code" && grep -F "/start#$code" <<<"$said" && fenir code | grep -F "/start#$code"
+          test -n "$code"
+          grep -F "/start#$code" <<<"$said"
+          fenir code | grep -F "/start#$code"
           if [ "$RUNNER_OS" = Linux ]; then
             test "$(sudo ufw status | grep -c '# Fenir')" -ge 9
             sudo sh scripts/setup/firewall.sh close /opt/fenir/node
