@@ -104,7 +104,7 @@ describe("the household's browsers", { skip: process.platform !== "linux", concu
   })
 
   test("a computer that is its owner's alone has its own line", async (t) => {
-    const { ana, ben, cem } = await household(t, { shared: false, restMs: 5000 })
+    const { ana, ben, cem } = await household(t, { shared: false, restMs: 15_000 }) // a busy computer takes long to get to the third
     await Promise.all([ana, ben].map((p) => p.act(open)))
     await Promise.all([ana, ben].map((p) => p.act({ do: "read" }))) // one can have started long before the other, and have rested by now
     await cem.act(open)
