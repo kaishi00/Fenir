@@ -440,7 +440,9 @@ describe("a task whose newest code can't be had", { tags: ["code.newest"] }, () 
     assert.equal((await h.ended(task)).state, "stopped")
     g(h.dir, "clone", "-q", "--bare", h.dir, `${h.dir}-gone`)
     await new Promise((f) => setTimeout(f, 500))
-    assert.ok(!fs.existsSync(h.work(task)))
+    // A try that was under way at the stop can still have made the copy. Nothing is done in it.
+    assert.ok(!fs.existsSync(path.join(h.work(task), "a.txt")))
+    assert.equal((await h.of(task)).state, "stopped")
     assert.deepEqual((await h.cards("approval", task)).map((x) => x.answer), ["withdrawn"])
   })
 
