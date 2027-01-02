@@ -240,6 +240,26 @@ test("a person can stop one there, with all that it started, and one that takes 
   await still("two")
 })
 
+test("one is ended with all that it started also where a machine has neither setsid nor bash", { skip, tags: ["machine.lost"] }, async (t) => {
+  const dir = folder(t), tools = path.join(dir, "tools"), shell = path.join(dir, "shell")
+  fs.mkdirSync(tools)
+  for (const from of ["/usr/bin", "/bin"]) for (const f of fs.readdirSync(from)) if (!["setsid", "bash"].includes(f) && !fs.existsSync(path.join(tools, f))) try { fs.symlinkSync(path.join(from, f), path.join(tools, f)) } catch { /* it is there */ }
+  fs.writeFileSync(shell, `#!/bin/sh\nPATH="${tools}"; export PATH\nexec sh -c "$SSH_ORIGINAL_COMMAND"\n`, { mode: 0o755 })
+  const { run } = await pair(t, { shell })
+  /** Its own process, one that is deaf to a friendly end, and one that this one started. Each goes on writing while it lives. */
+  const all = (to: string) => `on() { while :; do echo x >> "${to}"; sleep 0.1; done; }; (trap "" TERM; on) & sh -c 'while :; do echo x >> "${to}-2"; sleep 0.1; done' & on`
+  const over = async (to: string) => { const size = () => [to, `${to}-2`].map((f) => fs.statSync(f).size), now = size(); await new Promise((r) => setTimeout(r, 1000)); assert.deepEqual(size(), now) }
+  const first = path.join(dir, "first"), one = run("c1", all(first))
+  await until("it to run", () => fs.existsSync(`${first}-2`))
+  await askToStop(one.at, "person")
+  assert.deepEqual((await one.end()).outcome, { kind: "stopped", by: "person" })
+  await over(first)
+  const second = path.join(dir, "second"), two = run("c2", all(second), { timeoutMs: 2000 })
+  assert.deepEqual((await two.end()).outcome, { kind: "stopped", by: "timeout" })
+  await over(second)
+  assert.deepEqual((await run("c3", "echo fine; exit 4", { timeoutMs: 60_000 }).end()).outcome, { kind: "ended", exitCode: 4 })
+})
+
 test("a very long output is kept as one from here would be", { skip }, async (t) => {
   const { run } = await pair(t), c = run("c1", "awk 'BEGIN { for (i = 1; i <= 2000000; i++) print i }'"), { output } = await c.end(), all = Array.from({ length: 2_000_000 }, (_, i) => `${i + 1}\n`).join("")
   assert.equal(output!.bytes, all.length)

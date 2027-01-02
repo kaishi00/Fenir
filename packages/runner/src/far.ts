@@ -32,6 +32,25 @@ const boot = `boot() { cat /proc/sys/kernel/random/boot_id 2>/dev/null || sysctl
 /** Whether anything of the command is left. Without a group of its own, only its first process is known. */
 const alive = `alive() { [ "$(cat "$d/run/boot" 2>/dev/null)" = "$(boot)" ] && { kill -0 "-$1" 2>/dev/null || kill -0 "$1" 2>/dev/null; }; }\n`
 
+/** Ends $1 with all that it started, but not $2, which asks. Without a group of its own that is who it started by the list of processes. It is
+    halted first, so that it doesn't tell of an end, and still counts as alive until the others are gone. */
+const finish = `procs() { if [ -r /proc/self/stat ]; then cat /proc/[0-9]*/stat 2>/dev/null | sed 's/(.*)/x/' | awk '{ print $1, $4 }'; else ps -A -o pid= -o ppid= 2>/dev/null || ps -ax -o pid,ppid; fi; }
+below() { procs | awk -v p="$1" -v me="$2" '{ of[$2] = of[$2] " " $1 } function all(x,  a, n, i) { n = split(of[x], a, " "); for (i = 1; i <= n; i++) if (a[i] != me) { print a[i]; all(a[i]) } } END { all(p) }'; }
+some() { for x in $t; do kill -0 "$x" 2>/dev/null && return 0; done; return 1; }
+finish() {
+  i=0
+  if kill -TERM "-$1" 2>/dev/null; then
+    while kill -0 "-$1" 2>/dev/null && [ $i -lt 5 ]; do sleep 1; i=$((i+1)); done
+    kill -KILL "-$1" 2>/dev/null
+  else
+    kill -STOP "$1" 2>/dev/null || return
+    t=$(below "$1" "$2"); for x in $t; do kill -TERM "$x"; done
+    while some && [ $i -lt 5 ]; do sleep 1; i=$((i+1)); done
+    for x in $t $(for x in "$1" $t; do below "$x" "$2"; done) "$1"; do kill -KILL "$x"; done
+  fi
+} 2>/dev/null
+`
+
 /** First of all: which start of the machine this is, and whether the command was started. Nothing starts from this. */
 const hello = (id: string, mark: string) => `${folder(id)}${boot}f=no; [ -d "$d/run" ] && f=yes
 echo "${mark} here $(boot) $f"
@@ -43,7 +62,7 @@ const onlyItsOwn = 'exec >"${0%/*}/output" 2>&1'
 /** What holds the command there from start to end. It sees to its time limit too, since nobody else may be there to. */
 const go = (seconds: number | undefined) => `d=$1
 mkdir "$d/run" 2>/dev/null || exit 0
-${boot}boot > "$d/run/boot"
+${boot}${finish}boot > "$d/run/boot"
 echo $$ > "$d/run/pid"
 ${seconds === undefined ? "" : `(
   trap '' TERM HUP
@@ -51,9 +70,7 @@ ${seconds === undefined ? "" : `(
   wait
   if [ -e "$d/run/over" ] || [ -e "$d/run/stop" ] || [ ! -d "$d" ]; then exit; fi
   : > "$d/run/late"
-  kill -TERM "-$$"
-  sleep 5
-  kill -KILL "-$$"
+  finish $$ "$(exec sh -c 'echo $PPID')"
 ) </dev/null >/dev/null 2>&1 &
 `}keep() { sync "$@" || sync; }
 keep "$d/run/boot" "$d/run/pid" "$d/run" "$d" # so that it doesn't start again if the machine loses its power
@@ -119,17 +136,15 @@ main
 /** Ends it there. If it hasn't started yet, it never will. */
 const stop = (id: string, mark: string) => `main() {
 umask 077
-${folder(id)}${boot}${alive}mkdir -p "$d"
+${folder(id)}${boot}${alive}${finish}mkdir -p "$d"
 if mkdir "$d/run" 2>/dev/null; then : > "$d/run/never"; echo "${mark} gone"; return; fi
 [ -e "$d/run/never" ] && { echo "${mark} gone"; return; }
 : > "$d/run/stop"
 i=0; while [ ! -s "$d/run/pid" ] && [ $i -lt 3 ]; do sleep 1; i=$((i+1)); done
 p=$(cat "$d/run/pid" 2>/dev/null)
 [ -n "$p" ] && [ ! -e "$d/end" ] && alive "$p" && {
-  kill -TERM "-$p" 2>/dev/null || kill -TERM "$p" 2>/dev/null
-  kill -KILL "$(cat "$d/run/sleep" 2>/dev/null)" 2>/dev/null # which is deaf to the first, as it has to be when the time is over
-  i=0; while alive "$p" && [ $i -lt 5 ]; do sleep 1; i=$((i+1)); done
-  kill -KILL "-$p" 2>/dev/null || kill -KILL "$p" 2>/dev/null
+  kill -KILL "$(cat "$d/run/sleep" 2>/dev/null)" 2>/dev/null # which is deaf to a friendly end, as it has to be when the time is over
+  finish "$p"
   i=0; while alive "$p" && [ $i -lt 2 ]; do sleep 1; i=$((i+1)); done
 }
 [ -n "$p" ] && [ ! -e "$d/end" ] && alive "$p" && { echo "${mark} left"; return; }
