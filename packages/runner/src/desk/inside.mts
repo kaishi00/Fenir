@@ -168,7 +168,7 @@ const does: Record<string, (x: Asked) => unknown> = {
         const info = path.join(work, ".git", "info")
         if (fs.existsSync(info) && fs.realpathSync(info) === path.join(fs.realpathSync(work), ".git", "info")) {
           const list = fs.openSync(path.join(info, "exclude"), fs.constants.O_WRONLY | fs.constants.O_APPEND | fs.constants.O_CREAT | (fs.constants.O_NOFOLLOW ?? 0))
-          try { fs.writeSync(list, `\n/.fenir-coming-*\n/${as.replace(/[\\*?[\] ]/g, "\\$&")}\n`) } finally { fs.closeSync(list) }
+          try { fs.writeSync(list, `\n/${path.basename(aside)}\n/${as.replace(/[\\*?[\] ]/g, "\\$&")}\n`) } finally { fs.closeSync(list) }
         }
         // All of it or nothing has that name, also if this ends in between. What is left then stays until the folder is
         // cleared, since nothing could say for sure that it isn't somebody's by now.
