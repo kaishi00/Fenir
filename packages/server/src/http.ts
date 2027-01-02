@@ -96,10 +96,11 @@ class OtherSite extends Error {}
 
 export type Context = {
   server: Server; people: People; commands: Commands; runnerAsks: RunnerAsks; appAsks: RunnerAsks; jobs: Jobs; browser: BrowserOf; work: Work; machines: Machines; views: Views; pairing: Pairing; plans: Record<PlanId, Plan>; claude: Claude
-  chats: Chats; accounts: Accounts; shares: Shares; models: Models; pins: Pins; profile: Profile; updates: Updates; answers: Answers; tasks: Tasks; handing: HandingOf; schedules: Schedules; events: Events; follows: FollowUps; wakes: Pick<OpenWakes, "choose"> & { changed(a: Access): void }; reader: Reader; memory: Boundary; asks: AsksOpen; approvals: Approvals; kept: Kept; hearing: Hearing; long: Long; skills: Skills; saves: SkillSaves; meaning: Meaning; notices: Notices; push: WebPush; phones: Phones; web: WebSettings; pages: Pages; admin: Admin; newer: Keeper | undefined; awake: Awake | undefined; away: AwayOpen
+  chats: Chats; accounts: Accounts; shares: Shares; models: Models; pins: Pins; profile: Profile; updates: Updates; answers: Answers; tasks: Tasks; handing: HandingOf; schedules: Schedules; events: Events; follows: FollowUps; wakes: Pick<OpenWakes, "choose"> & { changed(a: Access): void }; reader: Reader; memory: Boundary; asks: AsksOpen; approvals: Approvals; kept: Kept; hearing: Hearing; long: Long; skills: Skills; saves: SkillSaves; meaning: Meaning; notices: Notices; push: WebPush; phones: Phones; web: WebSettings; pages: Pages; admin: Admin; newer: Keeper | undefined; away: AwayOpen
   params: Record<string, string>; query: URLSearchParams; body: unknown; gone: AbortSignal; now: () => number
   /** Where a browser was in the list of updates when it lost the connection. */
   lastEventId: string | undefined
+  awake: Awake | undefined
   /** The part of a file that it asks for, if it doesn't want all of it. */
   range: string | undefined
   header(name: string): string | undefined
@@ -269,10 +270,10 @@ export function serve(server: Server, o: { /** How many bytes are free on the di
         }
         if (phone && !beforeSignIn.has(r.name)) session()
         const c: Omit<Context, "body"> = {
-          server, people, commands, runnerAsks, appAsks, jobs, browser, work, machines, views, pairing, plans, claude, chats, accounts, shares, models, pins, profile, updates, answers, tasks, handing, schedules, events, follows, wakes: { choose: wakes.choose, changed: (a) => changedFor(() => a) }, reader, memory, asks, approvals, kept, hearing, long, skills, saves, meaning, notices, push, phones, web: onWeb, pages, newer: o.newer, awake: o.awake, admin, bearer, away, phone, params, query, gone, now: o.now ?? Date.now, arrived, cookie, ownSite, session,
+          server, people, commands, runnerAsks, appAsks, jobs, browser, work, machines, views, pairing, plans, claude, chats, accounts, shares, models, pins, profile, updates, answers, tasks, handing, schedules, events, follows, wakes: { choose: wakes.choose, changed: (a) => changedFor(() => a) }, reader, memory, asks, approvals, kept, hearing, long, skills, saves, meaning, notices, push, phones, web: onWeb, pages, newer: o.newer, admin, bearer, away, phone, params, query, gone, now: o.now ?? Date.now, arrived, cookie, ownSite, session,
           lastEventId: req.headers["last-event-id"] as string | undefined, range: req.headers.range,
           header: (name) => { const h = req.headers[name]; return typeof h === "string" ? h : undefined },
-          person: () => session().person, https: overHttps(req),
+          person: () => session().person, https: overHttps(req), awake: o.awake,
           runner: () => pairing.checkSecret(bearer ?? "") ?? none(),
           setCookie(secret) {
             headers["set-cookie"] = `fenir=${secret ?? ""}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${secret ? sessionSeconds : 0}${overHttps(req) ? "; Secure" : ""}`
