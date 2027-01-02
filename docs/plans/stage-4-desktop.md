@@ -54,6 +54,28 @@ it or after it: a browser's push doesn't reach an Electron app.
 - **The network:** every page goes through the same filter as on the server, so for now none reaches the home. Part 4
   opens it for the owner's bots. On a person's own computer it guards against pages and bots, not against the person.
 
-Until part 3 a bot's browser in the app and the one on the server have sign-ins of their own, and a move takes nothing
-along: no tabs, no page numbers and not whose turn it is. Part 3 moves all of that, lets an app that lost its connection
-come back before anything goes on elsewhere, and keeps an old browser from opening again beside the new one.
+## One browser that moves (part 3)
+
+- **A bot's browser is in one place at a time.** The server writes down which (`browsers` in the person's database), with a
+  number that goes up with each move. Only whoever has that number holds the newest. An older one is replaced, never merged.
+- **What moves** is cookies, what sites keep (local storage, databases, and each tab's own), the tabs, and whose turn it
+  is. It is read out of one Chromium and put into another, whatever system each runs on. Where it goes on it names itself to
+  sites as the person's computer does, with its language and time zone, since many sites end a sign-in that changes its computer.
+- **What doesn't:** the Back list, text that wasn't sent, what a site keeps that only that browser can hold, such as a key bound to it, and a
+  database that couldn't be read just then. The bot is told which sites lost something.
+- **How much moves has no limit,** also of one site. Each database is read in parts, all as it was at one moment, and it goes in pieces, which the server
+  writes down one by one, sealed, as long as 1 GB of the disk stays free on each side.
+- **The server always has the newest from an app,** since that can be gone at any time: it sends a copy a few seconds after
+  something changed. The copy is sealed with the server's key, for that bot and that number. What the person typed is apart
+  from it and only in memory. So after a restart of Fenir with the app gone, only the fields for secrets
+  themselves are still known, as after any restart (`stage-4-browser.md`). What open pages keep is read again every 20 seconds.
+- **If the app is gone for three seconds,** the browser goes on on Fenir's computer when the bot next needs it, from the last copy.
+  The app then stops its own, except the page that the person looks at. If that went on elsewhere meanwhile, they get the newest once Fenir is back.
+- **Before a browser moves, its pages close,** so nothing that a site writes at the last moment is left behind.
+  Where one doesn't close, the whole browser ends, and is read once it runs again without any page.
+- **If a browser can't be taken out,** it stays where it is and is used there, with its pages opened again. An older copy never goes on elsewhere while
+  the app can be reached.
+- **What a site kept and couldn't be put back** stays beside the browser and in every copy, and is tried again while it
+  runs. The bot is told. A database is there whole or not at all, and what the site made itself since counts.
+- **A bot that waits for its person** waits on wherever the browser goes, and looks at the page anew once it has it back.
+- **Nothing is done twice.** An action whose connection broke is unknown, and a reference from before a move is void.

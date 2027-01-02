@@ -1,7 +1,7 @@
 // What the server asks of a person's browsers, wherever those are: in a process of this computer, or in Fenir's app.
 import type { Browsers, JoinedBrowsers } from "@fenir/browser"
 import { NoBrowser } from "@fenir/browser/place"
-import { integer, isId, parseBrowserSize, text } from "@fenir/protocol"
+import { integer, isId, list, parseBrowserSize, text } from "@fenir/protocol"
 import { setTimeout as pause } from "node:timers/promises"
 import { CantDo, type Doing } from "./asks.ts"
 
@@ -37,12 +37,19 @@ export async function doInBrowser(b: Browsers | JoinedBrowsers, w: Record<string
         }, signal)
         return await over(signal)
       case "hold": return await b.hold(bot(), chat(), signal)
-      case "takeOver": case "handBack": return await b[w.do](bot(), chat(), { move: w.move === undefined ? undefined : text(w.move, "move") })
-      case "turn": case "dropChat": return await b[w.do](bot(), chat())
+      case "handBack": return await b.handBack(bot(), chat(), { from: w.from === undefined ? undefined : text(w.from, "from") })
+      case "takeOver": case "turn": case "dropChat": return await b[w.do](bot(), chat())
       case "take": return await b.take(bot(), chat(), text(w.id, "id"), (p) => part(p.toString("base64")), signal)
       case "give": return await b.give(bot(), chat(), w.file as never, integer(w.from, "from"), Buffer.from(text(w.data, "data"), "base64"))
       case "dropBot": return await b.dropBot(bot())
       case "rest": return await b.rest(bot())
+      case "epoch": return await b.epoch(bot())
+      // All that it holds goes to the server, which keeps it for where the browser goes on.
+      case "leave": return await b.leave(bot(), (p) => part({ piece: p.toString("base64") }))
+      case "bring": return await b.bring(bot(), integer(w.epoch, "epoch"), { size: integer(w.size, "size"), from: integer(w.from, "from"), data: Buffer.from(text(w.data, "data"), "base64"), secrets: list(w.secrets, "secrets", (s) => text(s, "secret")), gone: w.gone === undefined ? undefined : text(w.gone, "gone") })
+      case "follow":
+        if (!("follow" in b)) throw new CantDo("This is only for Fenir's app")
+        return await b.follow(bot(), async (pieces, secrets) => { let first = true; for (const p of pieces) { await part({ piece: p.toString("base64"), ...(first ? { first } : {}) }); first = false } await part({ whole: true, secrets }) }, signal)
       case "cannot": return await b.cannot() ?? null
       case "kept": return await b.kept()
       default: throw new CantDo("This computer's Fenir is older than the server's, and doesn't know this")

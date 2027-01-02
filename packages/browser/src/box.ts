@@ -12,6 +12,7 @@ import { setTimeout as pause } from "node:timers/promises"
 import { promisify } from "node:util"
 import { chromium, selectors, type BrowserContext, type ConnectOverCDPTransport } from "playwright-core"
 import { NoBrowser, type Place } from "./place.ts"
+import type { Like } from "./state.ts"
 import { placesIn } from "./secrets.ts"
 
 export type { BrowserContext, CDPSession, Dialog, Download, Frame, Locator, Page, Request, Response } from "playwright-core"
@@ -76,7 +77,7 @@ export async function joinPages(over: ConnectOverCDPTransport, downloads: string
 export const dense = 2
 
 /** `own`: the folder of this one profile. */
-export async function startChromium(place: Place & { wayOut: string }, own: string, program = process.env.FENIR_CHROMIUM ?? chromium.executablePath()): Promise<BrowserContext> {
+export async function startChromium(place: Place & { wayOut: string }, own: string, { program = process.env.FENIR_CHROMIUM ?? chromium.executablePath(), anew = false, like }: { program?: string; /** What was in it before goes. */ anew?: boolean; like?: Like | undefined } = {}): Promise<BrowserContext> {
   const why = await cannot(place, program)
   if (why) throw new NoBrowser(why)
   // A filter that ended can leave its socket behind.
@@ -85,6 +86,7 @@ export async function startChromium(place: Place & { wayOut: string }, own: stri
   filter.destroy()
   if (!there) throw new NoBrowser("The filter that keeps the home network closed isn't running.")
   fs.rmSync(path.join(own, "downloads"), { recursive: true, force: true }) // what nobody took before it was stopped
+  if (anew) fs.rmSync(path.join(own, "data"), { recursive: true, force: true })
   for (const d of ["data", "home", "downloads"]) fs.mkdirSync(path.join(own, d), { recursive: true, mode: 0o700 })
   // Left behind by one that was killed. Only one runs with this profile, and in a box the number in it could belong to anyone.
   for (const f of ["SingletonLock", "SingletonSocket", "SingletonCookie"]) fs.rmSync(path.join(own, "data", f), { force: true })
@@ -96,6 +98,7 @@ export async function startChromium(place: Place & { wayOut: string }, own: stri
     await places()
     return await chromium.launchPersistentContext(path.join(own, "data"), {
       executablePath: start, headless: true, chromiumSandbox: true, env: { PATH: process.env.PATH ?? "/usr/bin:/bin" }, timeout: 30_000,
+      ...(like ? { userAgent: like.agent, timezoneId: like.zone, locale: like.language.split(",")[0]! } : {}),
       viewport: { width: 1280, height: 800 }, acceptDownloads: true, downloadsPath: path.join(own, "downloads"),
       args: [`--proxy-server=http://127.0.0.1:${port}`, "--proxy-bypass-list=<-loopback>", "--disable-quic", "--webrtc-ip-handling-policy=disable_non_proxied_udp", `--force-device-scale-factor=${dense}`],
     })

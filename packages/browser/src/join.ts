@@ -71,8 +71,8 @@ export function joinBrowsers(to: Writable, from: Readable, check: () => Promise<
         throw ended && !(e instanceof NoBrowser) ? new NoBrowser(lost) : e
       }
     },
-    takeOver: (bot: string, chat: string, { move }: { move?: string | undefined } = {}) => ask<null>({ do: "takeOver", bot, chat, move }).then(() => {}),
-    handBack: (bot: string, chat: string, { move }: { move?: string | undefined } = {}) => ask<null>({ do: "handBack", bot, chat, move }).then(() => {}),
+    takeOver: (bot: string, chat: string) => ask<null>({ do: "takeOver", bot, chat }).then(() => {}),
+    handBack: (bot: string, chat: string, { from }: { from?: string | undefined } = {}) => ask<null>({ do: "handBack", bot, chat, from }).then(() => {}),
     input: (bot: string, chat: string, input: Input) => ask<boolean>({ do: "input", bot, chat, input }),
     size: (bot: string, chat: string, size: Size) => ask<null>({ do: "size", bot, chat, size }).then(() => {}),
     /** Until `signal` says it's over. Rejected if there is nothing to watch, or not anymore. */
@@ -91,6 +91,10 @@ export function joinBrowsers(to: Writable, from: Readable, check: () => Promise<
     spare: (ms: number) => ask<boolean>({ do: "spare", ms }),
     dropChat: (bot: string, chat: string) => ask<null>({ do: "dropChat", bot, chat }).then(() => {}),
     rest: (bot: string) => ask<null>({ do: "rest", bot }).then(() => {}),
+    epoch: (bot: string) => ask<number>({ do: "epoch", bot }),
+    /** As `take`, with all that the browser holds. It ends there. */
+    leave: (bot: string, piece: (p: Buffer) => Promise<void>) => ask<string[]>({ do: "leave", bot }, undefined, undefined, piece),
+    bring: (bot: string, epoch: number, { data, ...p }: { size: number; from: number; data: Buffer; secrets: string[]; gone?: string | undefined }) => ask<null>({ do: "bring", bot, epoch, ...p, data: data.toString("base64") }).then(() => {}),
     dropBot: (bot: string) => ask<null>({ do: "dropBot", bot }).then(() => {}),
     /** The process stops its browsers and ends by itself. */
     close(): void { if (!ended) to.end() },

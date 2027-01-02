@@ -13,8 +13,8 @@ export class NoBox extends CantDo {}
 /** `part` resolves when the server took it. It fails if nobody wants it anymore. */
 export type Doing = (space: string, what: unknown, how: { signal: AbortSignal; part(x: unknown): Promise<void> }) => Promise<unknown>
 
-/** `at` and `fetch`: where it asks and how, for Fenir's app, which is signed in as its person's and has no secret of its own. It goes wherever the person uses their Fenir, which at home can be without HTTPS. */
-export function openAsks(o: { address: string; secret?: string; can: Record<string, Doing>; aliveMs?: number; at?: string; fetch?: typeof fetch }) {
+/** `up`: told when it can be asked, and when it can't anymore. `at` and `fetch`: where it asks and how, for Fenir's app, which is signed in as its person's and has no secret of its own. It goes wherever the person uses their Fenir, which at home can be without HTTPS. */
+export function openAsks(o: { address: string; secret?: string; can: Record<string, Doing>; aliveMs?: number; at?: string; fetch?: typeof fetch; up?: (is: boolean) => void }) {
   const base = o.secret ? checkAddress(o.address) : new URL(o.address), { at = "/v1/runner", fetch = globalThis.fetch } = o, headers: Record<string, string> = o.secret ? { authorization: `Bearer ${o.secret}` } : {}, closing = new AbortController()
   const open = new Set<AbortController>()
 
@@ -81,7 +81,7 @@ export function openAsks(o: { address: string; secret?: string; can: Record<stri
         for (const line of lines) {
           if (!line) continue
           const l = parseAskLine(JSON.parse(line))
-          if ("asks" in l) asks = l.asks
+          if ("asks" in l) { asks = l.asks; o.up?.(true) }
           else if ("stop" in l) asked.get(l.n)?.abort()
           else void answer(l.n, l.space, l.to, l.what)
         }
@@ -89,6 +89,7 @@ export function openAsks(o: { address: string; secret?: string; can: Record<stri
     } finally {
       clearInterval(alive)
       over.abort() // nobody waits for what was asked over it anymore
+      if (asks) o.up?.(false)
     }
   }
 

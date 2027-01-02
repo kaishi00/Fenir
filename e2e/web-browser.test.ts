@@ -10,6 +10,8 @@ import { test, type TestContext } from "node:test"
 import { parseBots, parseMessages, parseModels } from "@fenir/protocol"
 import { openAsks } from "../packages/runner/src/asks.ts"
 import { openBrowsing } from "../packages/runner/src/browsers.ts"
+import { openBrowsers } from "../packages/browser/src/index.ts"
+import { doInBrowser } from "../packages/runner/src/browser-asks.ts"
 import { runLoop } from "../packages/runner/src/loop.ts"
 import { openRecords } from "../packages/runner/src/records.ts"
 import { folder } from "../packages/runner/test/helpers.ts"
@@ -44,7 +46,7 @@ async function start(t: TestContext, page: (q: IncomingMessage, r: ServerRespons
   await client.ok("POST", "/v1/accounts", { id: randomUUID(), ...(sees ? { kind: "key", provider: "openai", key: "sk-secret-of-ana-0001" } : { kind: "address", provider: "openai", name: "Home server", address: p.address }) })
   const model = parseModels(await client.ok("GET", "/v1/models")).models[0]!.ref, bot = parseBots(await client.ok("GET", "/v1/bots"))[0]!
   await client.ok("PATCH", `/v1/bots/${bot.id}`, { model })
-  return { client, bot, seen, p, enter: async (kind: "computer" | "phone"): Promise<Page> => { const x = await h.enter("Ana", kind); await x.goto(`${h.base}/chat/${bot.chat}`); return x } }
+  return { client, bot, seen, p, base: h.base, wayOut, enter: async (kind: "computer" | "phone"): Promise<Page> => { const x = await h.enter("Ana", kind); await x.goto(`${h.base}/chat/${bot.chat}`); return x } }
 }
 const shop = (q: IncomingMessage, r: ServerResponse, body: string): void => {
   const style = "<style>body{font:20px sans-serif;margin:60px}input,button,a{display:block;font:inherit;margin:12px 0;width:400px;height:50px}</style>"
@@ -139,6 +141,47 @@ test("a bot waits while Ana has its browser, and goes on from what the page show
   await expect(answers(ana).last()).toContainText("Buy coffee")
   assert.deepEqual(seen.filter((x) => /^\w+ \/(in|account|bought)?$/.test(x)) /* and nothing that Chromium asks by itself */, ["GET /", "POST /in", "GET /account"], "what it had waited to do was never done")
   assert.ok(!JSON.stringify(p.asked).includes("walnut"))
+})
+
+test("what Ana signed in to on Fenir's computer goes on in her app, and back again when that is suddenly gone", { ...linux, tags: ["browser.moves", "browser.secrets"] }, async (t) => {
+  const { client, bot, seen, p, base, wayOut } = await start(t, shop), at = `/v1/chats/${bot.chat}/browser`
+  const does = async (...inputs: object[]) => assert.deepEqual(await client.ok("POST", `${at}/input`, { inputs }), { done: true })
+  await client.ok("PUT", `${at}/turn`, { turn: "person" })
+  await does({ do: "go", address: "http://shop.test/" }, { do: "down", x: 200, y: 180 }, { do: "up", x: 200, y: 180 }, { do: "text", text: "Ana" }, { do: "key", key: "Tab" }, { do: "text", text: "walnut-42" }, { do: "key", key: "Enter" })
+  await expect.poll(() => seen).toContain("GET /account")
+  await client.ok("PUT", `${at}/turn`, { turn: "bot" })
+
+  // Stands in for the app, with a browser of its own on another computer. The app's own pages are tried in packages/desktop.
+  const own = folder(t), filter = wayOut().listen(path.join(own, "way-out"))
+  await once(filter, "listening")
+  const there = openBrowsers({ folder: own, wayOut: path.join(own, "way-out"), check: async () => undefined })
+  let acts = 0
+  const app = openAsks({ address: base, secret: client.secret, at: "/v1/app", can: { browser: (_space, what, how) => { if ((what as { do: string }).do === "act") acts++; return doInBrowser(there, what as Record<string, unknown>, how) } } })
+  t.after(async () => { await app.close(); await there.close(); filter.closeAllConnections(); filter.close() })
+  await expect.poll(async () => (await client.call("PUT", `/v1/bots/${bot.id}/browser/here`)).body?.here, { timeout: 20_000 }).toBe(true)
+
+  let n = 0
+  const use = async (input: object): Promise<string> => {
+    await client.ok("POST", `/v1/chats/${bot.chat}/messages`, { id: randomUUID(), text: `use browser ${JSON.stringify(input)}` })
+    n++
+    await expect.poll(async () => { const all = parseMessages(await client.ok("GET", `/v1/chats/${bot.chat}/messages`)).filter((m) => m.from === "model"); return all.length === n && all.at(-1)!.state }, { timeout: 30_000 }).toBe("done")
+    return parseMessages(await client.ok("GET", `/v1/chats/${bot.chat}/messages`)).at(-1)!.text
+  }
+  const read = await use({ do: "read" })
+  assert.match(read, /Hello, [^]*Buy coffee/)
+  assert.equal(acts, 1, "in the app")
+  await expect.poll(() => there.epoch(bot.id)).toBe(1)
+  await new Promise((r) => setTimeout(r, 5000)) // for as long as a copy takes
+
+  // The computer with the app is gone. What was read there doesn't count on the other.
+  await app.close()
+  const page = Number(/page (\d+)/i.exec(read)![1]), ref = /Buy coffee" \[(\w+)\]/.exec(read)![1]
+  await use({ do: "click", ref, page })
+  assert.ok(!seen.includes("GET /bought"))
+  assert.match(await use({ do: "read" }), /Hello, [^]*Buy coffee/)
+  assert.equal(acts, 1)
+  assert.equal(seen.filter((x) => x === "POST /in").length, 1, "she signed in once")
+  assert.ok(!JSON.stringify(p.asked).includes("walnut"), "no model ever heard the password")
 })
 
 test("what a shop offers is a file below the answer, which Ana saves and her bot gives back when she names it", { ...linux, tags: ["browser.files", "browser.attach"] }, async (t) => {

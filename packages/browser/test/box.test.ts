@@ -64,7 +64,7 @@ try() { if "$@" >/dev/null 2>&1; then echo "yes $*"; else echo "no $*"; fi; }
 { try cat ${other}/cookie; try cat ${secret}; try cat ${programs}/chrome; try ls /home; try ls /root; try ls ${process.env.HOME}; try cat /etc/passwd; try kill -0 ${process.pid}; try touch ${programs}/new; try touch /usr/new; try test -S /run/way-out; touch ${own}/tabs.json; echo "interfaces $(ls /proc/sys/net/ipv4/conf | tr '\\n' ' ')"; } > ${own}/data/found
 `, { mode: 0o755 })
     const p = await person(t, {})
-    await assert.rejects(startChromium({ ...p.place, wayOut: p.filter.at }, own, path.join(programs, "chrome")), NoBrowser)
+    await assert.rejects(startChromium({ ...p.place, wayOut: p.filter.at }, own, { program: path.join(programs, "chrome") }), NoBrowser)
     const said = fs.readFileSync(path.join(own, "data", "found"), "utf8").trim().split("\n")
     assert.deepEqual(said.filter((l) => l.startsWith("yes")), [`yes cat ${programs}/chrome`, "yes test -S /run/way-out"])
     assert.equal(said.filter((l) => l.startsWith("no")).length, 9)

@@ -669,6 +669,10 @@ export const behaviors: Record<string, Behavior> = {
   "browser.app": {
     promise: "In Fenir's app a bot's browser is made of real pages beside the chat, which both use, also with the window closed. Each bot's is in one place at a time, and never moves while the bot is in the middle of something.",
   },
+  "browser.moves": {
+    promise: "A bot has one browser with one set of sign-ins and tabs. It goes on in Fenir's app or on Fenir's computer, wherever it is needed, also when the app is suddenly gone, and nothing the bot decided before counts after that.",
+    joined: true,
+  },
   "browser.shared": {
     promise: "In Fenir's app a person who clicks or types in a bot's page has it at once. They see when the bot is about to go on, and Pause keeps it waiting until they say so. It always goes on from a new look at the page.",
   },

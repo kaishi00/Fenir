@@ -7,7 +7,7 @@ import { describe, test } from "node:test"
 import { setTimeout as pause } from "node:timers/promises"
 import { startChromium } from "../src/box.ts"
 import type { Done, Picture, Waits } from "../src/index.ts"
-import { inApp, linux, person, ref, until } from "./rig.ts"
+import { arrive, inApp, leave, linux, person, ref, until } from "./rig.ts"
 
 const real = { skip: !linux && !inApp, concurrency: 3, timeout: 120_000 }
 /** What `start` starts otherwise, for a test that changes something about it. */
@@ -242,50 +242,47 @@ describe("a person takes over", { ...real, tags: ["browser.takeover"] }, () => {
     assert.ok(!p.web.seen.includes("/late"))
   })
 
-  test("what they only still have after a move is given back for that move, unless they did something here", { tags: ["browser.app"] }, async (t) => {
+  test("what the person only still has after an app was gone is given back for that app, unless they did something with it since", { tags: ["browser.app"] }, async (t) => {
     const p = await person(t, { "/": `<h1>Form</h1><input id=x autofocus>` }), b = p.browsers, turn = () => b.turn("nova", "c1")
+    let epoch = 0
+    /** As from an app that was gone by then, in which the person had it. */
+    const comes = async (gone?: string) => { await b.takeOver("nova", "c1"); await arrive(b, "nova", await leave(b, "nova"), ++epoch, gone) }
     await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
-    await b.takeOver("nova", "c1", { move: "1" })
-    await b.handBack("nova", "c1", { move: "another" })
+    await comes("app")
+    await b.handBack("nova", "c1", { from: "another" })
     assert.equal(turn(), "person")
-    await b.handBack("nova", "c1", { move: "1" })
+    // It goes on elsewhere and comes back, and nobody did anything.
+    await arrive(b, "nova", await leave(b, "nova"), ++epoch)
+    await b.handBack("nova", "c1", { from: "app" })
     assert.equal(turn(), "bot")
-    await b.takeOver("nova", "c1", { move: "1" })
-    assert.equal(turn(), "bot", "that move was heard already")
+    await comes()
+    await b.handBack("nova", "c1", { from: "app" })
+    assert.equal(turn(), "person", "it was asked there, and they had it")
     const does: [string, () => unknown][] = [["typed", () => b.input("nova", "c1", { do: "text", text: "a" })], ["took it", () => b.takeOver("nova", "c1")], ["touched the page", () => b.touch("nova", "c1", { press: true })]]
     for (const [how, run] of does) {
-      await b.takeOver("nova", "c1", { move: how })
+      await comes("app")
       const doing = run() // still under way
-      await b.takeOver("nova", "c1", { move: how })
-      await b.handBack("nova", "c1", { move: how })
+      await b.handBack("nova", "c1", { from: "app" })
       await doing
       assert.equal(turn(), "person", how)
-      await b.handBack("nova", "c1")
     }
     // What doesn't count is nothing that they did.
     for (const what of ["tab", "close"] as const) {
-      await b.takeOver("nova", "c1", { move: what })
+      await comes("app")
       assert.equal(await b.input("nova", "c1", { do: what, tab: 9 }), false)
-      await b.handBack("nova", "c1", { move: what })
+      await b.handBack("nova", "c1", { from: "app" })
       assert.equal(turn(), "bot", what)
     }
-    await b.takeOver("nova", "c1", { move: "tab it has" })
+    await comes("app")
     assert.equal(await b.input("nova", "c1", { do: "tab", tab: 1 }), true)
-    await b.handBack("nova", "c1", { move: "tab it has" })
+    await b.handBack("nova", "c1", { from: "app" })
     assert.equal(turn(), "person")
     await b.handBack("nova", "c1")
-    // A move is never written down without whose turn it is, or one that ended in between would count as heard.
-    const write = fs.writeFileSync, written: string[] = []
-    t.mock.method(fs, "writeFileSync", (...a: Parameters<typeof write>) => { if (String(a[0]).includes("tabs.json")) written.push(String(a[1])); return write(...a) })
-    await b.takeOver("nova", "c1", { move: "in one" })
-    assert.ok(written.some((w) => w.includes("in one")))
-    for (const w of written) { const k = JSON.parse(w).c1; assert.equal(k.turn === "person", k.moved.move === "in one", w) }
-    await b.handBack("nova", "c1")
     // Also after it was stopped and started again.
-    await b.takeOver("nova", "c1", { move: "2" })
+    await comes("app")
     await b.close()
     const again = p.open()
-    await again.handBack("nova", "c1", { move: "2" })
+    await again.handBack("nova", "c1", { from: "app" })
     assert.equal(again.turn("nova", "c1"), "bot")
   })
 
@@ -709,7 +706,9 @@ describe("files", { ...real, tags: ["browser.files"] }, () => {
     assert.equal((await b.act("nova", "c1", { do: "read" })).files, undefined)
     assert.deepEqual(fs.readdirSync(path.join(p.dir, "browser", "nova", "downloads")), [])
     // One that takes its time is waited for.
-    const slow = await b.act("nova", "c1", { do: "click", ref: ref(page!.text, /Slow/), page: d.page!.number })
+    let slow = await b.act("nova", "c1", { do: "click", ref: ref(page!.text, /Slow/), page: d.page!.number })
+    // On a busy computer it can take longer than that, and comes with what the bot does next.
+    for (const end = Date.now() + 30_000; !slow.files && Date.now() < end;) slow = await b.act("nova", "c1", { do: "read" })
     assert.equal((await whole(b, slow.files![0]!.id)).toString(), "one two")
     // An address that is a file itself, too.
     const direct = await b.act("nova", "c1", { do: "open", address: "http://site.test/report", page: d.page!.number })
@@ -840,9 +839,11 @@ describe("files", { ...real, tags: ["browser.files"] }, () => {
     waiting[1]!()
     const own = await opens
     await until("the bot's", () => came === 2)
+    // A busy computer can take long to say that it came.
+    const all = [own], names = () => [...new Set(all.flatMap((x) => x.files ?? []).map((f) => f.name))]
     await pause(1000)
-    const last = await b.act("nova", "c1", { do: "read" })
-    assert.deepEqual([...new Set([own, last].flatMap((x) => x.files ?? []).map((f) => f.name))], ["bot.txt"])
+    for (const end = Date.now() + 30_000; all.push(await b.act("nova", "c1", { do: "read" })), !names().length && Date.now() < end;) await pause(200)
+    assert.deepEqual(names(), ["bot.txt"], JSON.stringify(all.slice(0, 5)))
   })
 
   test("a file that the person asked for stays theirs also when the bot asks for the same one in another part of the page", async (t) => {

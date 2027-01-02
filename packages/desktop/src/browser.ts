@@ -27,13 +27,15 @@ export type Told = { chat: string } & ({ stand: Stand } | { away: true } | { pro
 
 type Shown = { bot: string; chat: string; space: string; pages: Pages; at: Rectangle | null; stand: Stand | undefined; on: { target: string; contents: WebContents } | undefined; /** The page in which the person chooses files themselves. */ chooses: string | undefined; over: AbortController }
 
+/** For how long the connection can be gone before Fenir lets a browser go on elsewhere. */
+const goneMs = 3000
 /** A browser that was given back, which its Fenir hasn't heard yet. `space`: whose it is, since someone else can sign in here. */
 type Back = { at: string; space: string; chat: string }
 
 /** `fenir`: the address of the person's Fenir, and `own`: where they are signed in to it. */
 export function openBotBrowser(o: { folder: string; own: Session; fenir: () => string | undefined; window: () => BrowserWindow | undefined }) {
   const spaces = new Map<string, Promise<{ pages: Pages; close(): Promise<void> }>>()
-  let home: string[] = [], doors: string[] = [], shown: Shown | undefined, asks: { at: string; close(): Promise<void> } | undefined, turn = 0
+  let home: string[] = [], doors: string[] = [], shown: Shown | undefined, asks: { at: string; close(): Promise<void> } | undefined, turn = 0, gone: NodeJS.Timeout | undefined, unsure: NodeJS.Timeout | undefined
   const call = (method: string, at: string, body?: object) => o.own.fetch(`${o.fenir()}${at}`, { method, headers: { origin: o.fenir()! }, ...(body ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(15_000) })
 
   /** One person's pages. Another who signs in here has others, and never gets at these. */
@@ -62,7 +64,10 @@ export function openBotBrowser(o: { folder: string; own: Session; fenir: () => s
     const w = object(what, "what")
     home = list(w.home, "home", (n) => text(n, "network"))
     doors = list(w.doors ?? [] /* an older Fenir names none */, "doors", (d) => text(d, "door"))
-    return doInBrowser((await of(space)).pages.browsers, w, how)
+    const { pages } = await of(space), s = shown
+    // It goes on elsewhere, so what is shown here would only be the old one. The person can bring it back.
+    if (w.do === "leave" && s?.pages === pages && s.bot === w.bot) { hide(); tell({ chat: s.chat, problem: "This browser was opened somewhere else." }) }
+    return doInBrowser(pages.browsers, w, how)
   }
   /** Fenir can ask from now on, for as long as the person is signed in. */
   function connect(anew = false): void {
@@ -72,8 +77,30 @@ export function openBotBrowser(o: { folder: string; own: Session; fenir: () => s
     if (asks?.at === at && !anew) return
     void asks?.close()
     const fetch = ((to: URL, how: RequestInit) => o.own.fetch(String(to), { ...how, headers: { ...how.headers as Record<string, string>, origin: at } })) as typeof globalThis.fetch
-    const a = openAsks({ address: at, at: "/v1/app", fetch, can: { browser: doing } })
-    asks = { at, close: a.close }
+    const mine = asks = { at, close: async () => {} }
+    mine.close = openAsks({ address: at, at: "/v1/app", fetch, can: { browser: doing }, up: (is) => {
+      if (asks !== mine) return
+      clearTimeout(gone)
+      clearTimeout(unsure)
+      if (is) void back()
+      else gone = setTimeout(() => void rest(), goneMs)
+    } }).close
+  }
+
+  /** Without Fenir no bot uses a browser here, and Fenir may let it go on elsewhere. A sign-in that is used in two places at once can end in both. The person goes on in the one that they see. */
+  async function rest(): Promise<void> {
+    for (const opening of spaces.values()) {
+      const open = await opening.catch(() => undefined)
+      for (const bot of open?.pages.browsers.running() ?? []) if (shown?.pages !== open!.pages || shown.bot !== bot) await open!.pages.browsers.rest(bot).catch(() => {})
+    }
+  }
+  /** Fenir is there again. What the person sees is only the newest if the browser didn't go on elsewhere meanwhile. */
+  async function back(): Promise<void> {
+    const s = shown
+    if (!s) return
+    const { browsers } = s.pages, was = browsers.epoch(s.bot), here = await call("PUT", `/v1/bots/${s.bot}/browser/here`).then(async (r) => (r.ok ? (await r.json() as { here?: boolean }).here : r.status < 500 ? false : undefined)).catch(() => undefined)
+    if (shown === s && here === undefined && !closing.signal.aborted) unsure = setTimeout(() => void back(), 3000)
+    if (shown === s && here !== undefined && (!here || browsers.epoch(s.bot) !== was)) void show(s.bot, s.chat)
   }
 
   const keptBacks = openKept<{ backs?: Back[] }>(o.folder, "given-back.json"), backs = () => keptBacks.get().backs ?? [], going = new Set<Back>(), closing = new AbortController()
@@ -138,8 +165,10 @@ export function openBotBrowser(o: { folder: string; own: Session; fenir: () => s
         if (!still()) return
         if (r.ok && said.here) break
         // The connection takes a moment, and the bot may be busy for a while.
-        if (r.ok) tell({ chat, away: true })
-        else if (r.status !== 409 || tries > 20) throw new Error(said.error ?? "Fenir didn’t answer.")
+        if (r.ok) { tell({ chat, away: true }); void spaces.get(space)?.then((x) => x.pages.browsers.rest(bot)).catch(() => {}) } // what was here is old
+        else if (r.status !== 409) throw new Error(said.error ?? "Fenir didn’t answer.")
+        // What is in the way can take long. They hear of it, and it goes on trying, later each time, for as long as they have it open.
+        else if (tries > 20) { if (said.error) tell({ chat, problem: said.error }); await pause(Math.min(500 * 2 ** (tries - 20), 30_000)); continue }
         // Whoever just signed in doesn't wait for its next try.
         else if (tries === 1) connect(true)
         await pause(r.ok ? 3000 : 300)
@@ -209,9 +238,12 @@ export function openBotBrowser(o: { folder: string; own: Session; fenir: () => s
     lay, hide,
     async close(): Promise<void> {
       hide()
+      clearTimeout(gone)
+      clearTimeout(unsure)
       closing.abort()
-      await asks?.close()
+      // Fenir still gets the last copy of each.
       for (const s of spaces.values()) await s.then((x) => x.close(), () => {})
+      await asks?.close()
     },
   }
 }

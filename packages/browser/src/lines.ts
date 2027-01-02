@@ -8,10 +8,12 @@ export type ToBrowsers = { n: number } & (
   | { do: "act"; bot: string; chat: string; act: Act }
   | { do: "input"; bot: string; chat: string; input: Input }
   | { do: "turn" | "watch" | "hold" | "dropChat"; bot: string; chat: string }
+  | { do: "takeOver"; bot: string; chat: string }
+  | { do: "handBack"; bot: string; chat: string; from?: string | undefined }
   | { do: "size"; bot: string; chat: string; size: Size }
-  | { do: "takeOver" | "handBack"; bot: string; chat: string; move?: string | undefined }
   | { do: "rest"; bot: string }
-  | { do: "dropBot"; bot: string }
+  | { do: "dropBot" | "leave" | "epoch"; bot: string }
+  | { do: "bring"; bot: string; epoch: number; size: number; from: number; data: string; secrets: string[]; gone?: string | undefined }
   | { do: "take"; bot: string; chat: string; id: string }
   | { do: "give"; bot: string; chat: string; file: Given; from: number; data: string }
   | { do: "running" | "kept" | "cannot" }
@@ -28,7 +30,7 @@ export type ToBrowsers = { n: number } & (
   | { do: "go" }
 )
 export type FromBrowsers =
-  | { n: number; result: Done | boolean | string | string[] | Kept[] | null }
+  | { n: number; result: Done | boolean | number | string | string[] | Kept[] | null }
   /** No browser, and why, in words that people can be shown. */
   | { n: number; none: string }
   | { n: number; failed: true }

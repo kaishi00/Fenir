@@ -246,7 +246,7 @@ export function serve(server: Server, o: {
   const names = openNames(server), pages: Pages = openPages(chats, long.save, openOutside(openHome({ networks: home }), { names: names.all, also: o.openAt }), o.now, onWeb.draws)
   const appAsks = o.appAsks ?? openAppAsks(server, people)
   const jobs = openJobs(server, chats, commands, runnerAsks, o)
-  const browser = openBrowser(chats, commands, runnerAsks, home, openReaches(server, {
+  const browser = openBrowser(chats, commands, runnerAsks, server.secrets, home, openReaches(server, {
     saved: () => ({ home: "closed", administer: false }), // nobody can open the home yet, and Fenir stays closed to a bot that may administer it too
     port: () => (web.address() as AddressInfo | null)?.port, doors: names.doors,
   }), appAsks, o.now, onWeb.browsers), approvals = openApprovals(chats, o.now, (a, saved) => levelFor(server, pairing, a, saved)), handing = openHanding(chats, o.now), views = openViews({

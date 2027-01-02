@@ -3,12 +3,15 @@
 // what is done in it. Each bot's is in one place at a time. Whose it is comes
 // from the access and the chat, never from who asks.
 import { randomUUID } from "node:crypto"
+import fs from "node:fs"
+import path from "node:path"
 import { setTimeout as pause } from "node:timers/promises"
 import { type BrowserSize, integer, list, object, oneOf, text } from "@fenir/protocol"
 import type { Act, Done, Given, Input, Picture, Shot, Waits } from "@fenir/browser"
 import type { Chats } from "./chats.ts"
 import { Refused, type Commands } from "./commands.ts"
 import { OutcomeUnknown, type RunnerAsks } from "./runner-asks.ts"
+import type { Secrets } from "./secrets.ts"
 import { whoseRights } from "./handing.ts"
 import type { openReaches } from "./browser-reach.ts"
 import { NotFound, type Access } from "./storage.ts"
@@ -22,12 +25,18 @@ const mostText = 1 << 16
 /** With a picture in it. One is mostly a tenth of this. */
 const mostPicture = 1 << 22
 const startMs = 30_000
+/** How long an app that is suddenly gone may take to be back before its browser goes on elsewhere. */
+const backMs = 3000
 /** A bot that did something a moment ago may only be thinking about its next step. */
 const thinksMs = 60_000
 /** How often a computer is asked whether it can run browsers. */
 const againMs = 10 * 60_000
 /** How much of a file goes to the runner at once. */
 const pieceBytes = 1 << 19
+/** No copy of a browser takes the last of the disk, which Fenir itself needs to go on. */
+const leastFree = 1 << 30
+/** How long after the copies of an app's browser ended they begin again. Twice as long each time that one fails, up to five minutes. */
+const followAgainMs = 2000
 
 function parseDone(x: unknown): Done {
   const d = object(x, "done"), page = d.page === undefined ? undefined : object(d.page, "page")
@@ -71,7 +80,7 @@ function parsePicture(x: unknown): Picture {
 
 type What = { do: string; bot?: string; [more: string]: unknown }
 
-export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "runnerOf" | "preparing" | "platform" | "portion">, runnerAsks: Pick<RunnerAsks, "ask" | "connected">, home: () => string[], far: ReturnType<typeof openReaches>, appAsks?: Pick<RunnerAsks, "ask" | "connected" | "of">, now: () => number = Date.now, atOnce: () => number | "auto" | null = () => "auto") {
+export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "runnerOf" | "preparing" | "platform" | "portion">, runnerAsks: Pick<RunnerAsks, "ask" | "connected">, secrets: Secrets, home: () => string[], far: ReturnType<typeof openReaches>, appAsks?: Pick<RunnerAsks, "ask" | "connected" | "of">, now: () => number = Date.now, atOnce: () => number | "auto" | null = () => "auto") {
   /** `home`: what else is home, as the owner says. `atOnce`: how many browsers run at once there, as they say. */
   const send = (a: Access, runner: string, what: What, how: Parameters<RunnerAsks["ask"]>[4]) => runnerAsks.ask(a, runner, "browser", { ...what, home: home(), portion: commands.portion(), ...(atOnce() === "auto" ? {} : { atOnce: atOnce() }), ...(what.bot === undefined ? {} : { reach: { ...far(a, what.bot), run, at: ++sent } }) }, how)
   let sent = 0
@@ -84,7 +93,7 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "ru
     inApp.delete(key)
     // Without one of its own, Fenir takes the one in the person's app.
     const other = isHere(a) ? undefined : appAsks?.of(a.space).at(-1)
-    if (other !== undefined) bring(a, bot, other)
+    if (other !== undefined) choose(a, bot, other)
     return other
   }
   /** Whether Fenir's own computer has browsers for this person. */
@@ -105,10 +114,10 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "ru
   const watched = new Map<string, Set<AbortController>>()
   /** How large people show their bots' pages, by space and chat, while anyone watches there. */
   const shown = new Map<string, { by: number; size?: BrowserSize }>()
-  const moves = (key: string) => { for (const moved of watched.get(key) ?? []) moved.abort() }
-  function bring(a: Access, bot: string, app: string): void {
+  const follow = (key: string) => { for (const moved of watched.get(key) ?? []) moved.abort() }
+  function choose(a: Access, bot: string, app: string): void {
     inApp.set(keyOf(a, bot), app)
-    moves(keyOf(a, bot))
+    follow(keyOf(a, bot))
     void cleanApp(a, app).catch(() => {})
   }
   const toApp = (a: Access, app: string, what: What, how: Parameters<RunnerAsks["ask"]>[4] = {}) => appAsks!.ask(a, app, "browser", { ...what, home: home(), doors: far(a, what.bot ?? "").fenir.doors }, how)
@@ -136,34 +145,145 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "ru
   }
   const known = (a: Access, bot: string) => chats.open(a).prepare("UPDATE bots SET browsed = 1 WHERE browsed = 0 AND id = ?").run(bot)
   const busy = (a: Access, bot: string) => doing.getOrInsertComputed(keyOf(a, bot), () => ({ now: 0, last: 0 }))
-  /** Where the person has the browser of a chat whose bot stopped for them, by space and chat: an app, or Fenir's own computer. */
-  const theirs = new Map<string, string>(), here = "here"
-  /** How it last moved while they had it. The browser it came to knows it by `id`, and whether they did something there since, which Fenir doesn't always hear. */
-  const lastMoves = new Map<string, { id: string; from: string; to: string; done: boolean }>()
-  /** They still have it after it moved. Otherwise the bot would go on although nobody gave it back. */
-  async function keeps(a: Access, what: What & { bot: string }, place: string, to: (what: What) => Promise<unknown>): Promise<void> {
-    if (typeof what.chat !== "string") return
-    const key = `${a.space} ${what.chat}`, was = theirs.get(key)
-    if (was === undefined || was === place) return
-    if (!chats.open(a).prepare("SELECT 1 FROM chats WHERE id = ? AND waits = 1").get(what.chat)) { theirs.delete(key); return }
-    // The same again if nobody knows whether it was heard.
-    let move = lastMoves.get(key)
-    if (!move || move.done || move.from !== was || move.to !== place) lastMoves.set(key, move = { id: randomUUID(), from: was, to: place, done: false })
-    await to({ do: "takeOver", bot: what.bot, chat: what.chat, move: move.id })
-    move.done = true
-    theirs.set(key, place)
+  /** Its app may only have lost the connection for a moment, or Fenir was just started again. */
+  async function awaited(a: Access, bot: string, signal?: AbortSignal): Promise<void> {
+    const key = keyOf(a, bot), holder = inApp.get(key) ?? rowOf(a, bot)?.holder
+    if (holder === undefined || holder === here || !appAsks) return
+    for (const end = Date.now() + backMs; !appAsks.connected(holder); await pause(100)) if (Date.now() > end || signal?.aborted) return
+    if (!inApp.has(key)) choose(a, bot, holder)
   }
   async function ask(a: Access, what: What & { bot: string }, how: Parameters<RunnerAsks["ask"]>[4] = {}): Promise<unknown> {
-    const inIt = async (app: string) => { await keeps(a, what, app, (x) => toApp(a, app, x)); return toApp(a, app, what, how) }
+    await awaited(a, what.bot, how.signal)
+    if (how.signal?.aborted) throw new Refused("This was stopped") // so nothing moves for it
     const app = appOf(a, what.bot)
-    if (app !== undefined) return inIt(app)
+    if (app !== undefined) { await settle(a, what.bot, app); return toApp(a, app, what, how) }
     const runner = await reach(a, how.signal)
     await tidy(a, runner)
     const later = appOf(a, what.bot)
-    if (later !== undefined) return inIt(later) // it moved while that computer started
+    if (later !== undefined) { await settle(a, what.bot, later); return toApp(a, later, what, how) } // it moved while that computer started
     used.add(a.space)
-    await keeps(a, what, here, (x) => send(a, runner, x, {}))
+    await settle(a, what.bot, here)
     return send(a, runner, what, how)
+  }
+
+  // One browser for each bot, wherever it is. It is only ever in one place, and brings along what it held in the last.
+
+  const here = "here"
+  type Row = { epoch: number; holder: string; copy: string | null }
+  /** What the person typed there, which their bot must not read where it goes on. Never written down. */
+  const typed = new Map<string, string[]>()
+  /** By bot: the app that its browser was in, if that was gone when it went on elsewhere. The person may have given it back there without anyone knowing. */
+  const left = new Map<string, string>()
+  /** The places that were asked since they connected whether they have the newest. */
+  const sure = new Map<string, string>(), moves = new Map<string, Promise<void>>(), follows = new Map<string, { at: string; stop: AbortController }>(), failed = new Map<string, number>()
+  const about = (a: Access, bot: string, copy: string, nr: number) => `browser of ${bot} in ${a.space}, ${copy}, ${nr}`
+  const rowOf = (a: Access, bot: string) => chats.open(a).prepare("SELECT epoch, holder, copy FROM browsers WHERE bot = ?").get(bot) as Row | undefined
+  const opened = (a: Access, bot: string, copy: string, nr: number) => Buffer.from(secrets.unseal(String(chats.open(a).prepare("SELECT piece FROM browser_copies WHERE bot = ? AND copy = ? AND nr = ?").get(bot, copy, nr)!.piece), about(a, bot, copy, nr)), "base64")
+  const copyOf = (a: Access, bot: string, r: Row | undefined) => { if (r?.copy) try { opened(a, bot, r.copy, 0); return r.copy } catch { /* sealed with a key that is gone */ } }
+  /** False if the bot is gone. Copies that aren't this one go. */
+  function save(a: Access, bot: string, epoch: number, holder: string, copy: string | undefined): boolean {
+    const db = chats.open(a), is = db.prepare("INSERT INTO browsers (bot, epoch, holder, copy) SELECT id, ?, ?, ? FROM bots WHERE id = ? ON CONFLICT (bot) DO UPDATE SET epoch = excluded.epoch, holder = excluded.holder, copy = excluded.copy").run(epoch, holder, copy ?? null, bot).changes > 0
+    db.prepare("DELETE FROM browser_copies WHERE bot = ? AND copy IS NOT ?").run(bot, copy ?? null)
+    return is
+  }
+  /** Takes one piece by piece, each written down at once, so that its size is only a question of the disk. It counts once it is saved. */
+  function taking(a: Access, bot: string) {
+    const db = chats.open(a), copy = randomUUID(), file = db.location()
+    let nr = 0
+    return {
+      copy,
+      add(piece: string): void {
+        const size = Buffer.byteLength(piece, "base64"), { bavail, bsize } = fs.statfsSync(path.dirname(file!))
+        if (bavail * bsize < leastFree) throw new Error("The disk is almost full")
+        db.prepare("INSERT INTO browser_copies (bot, copy, nr, size, piece) VALUES (?, ?, ?, ?, ?)").run(bot, copy, nr, size, secrets.seal(piece, about(a, bot, copy, nr++)))
+      },
+      drop(): void { db.prepare("DELETE FROM browser_copies WHERE bot = ? AND copy = ?").run(bot, copy) },
+    }
+  }
+  const toPlace = async (a: Access, place: string, what: What, how: Parameters<RunnerAsks["ask"]>[4] = {}) => (place === here ? send(a, await reach(a), what, how) : toApp(a, place, what, how))
+
+  /** Its browser is at this place from then on, with all that it held. One after the other. */
+  function settle(a: Access, bot: string, place: string): Promise<void> {
+    const key = keyOf(a, bot), mine = (moves.get(key) ?? Promise.resolve()).catch(() => {}).then(() => move(a, bot, place))
+    moves.set(key, mine)
+    void mine.catch(() => {}).then(() => { if (moves.get(key) === mine) moves.delete(key) })
+    return mine
+  }
+  async function move(a: Access, bot: string, place: string): Promise<void> {
+    const key = keyOf(a, bot), row = rowOf(a, bot), holder = row?.holder ?? here
+    if (holder === place) {
+      const now = `${place} ${row?.epoch ?? 0}`
+      if (!row || (sure.get(key) === now && (place === here || follows.get(key)?.at === now))) return
+      // It can have lost it, or a move ended in the middle.
+      const copy = copyOf(a, bot, row)
+      if (copy && await toPlace(a, place, { do: "epoch", bot }) !== row.epoch) await bring(a, bot, place, row.epoch, copy)
+      return settled(a, bot, place, row.epoch)
+    }
+    for (const waits of held.get(key) ?? []) waits.abort()
+    let copy = copyOf(a, bot, row)
+    follows.get(key)?.stop.abort()
+    follows.delete(key)
+    const there = holder === here ? isHere(a) : appAsks?.connected(holder)
+    if (there || holder === here) left.delete(key)
+    else left.set(key, holder)
+    if (there) {
+      const now = taking(a, bot)
+      try {
+        // Where the last move never arrived there is something older, or nothing. What was on its way counts.
+        const has = !copy || await toPlace(a, holder, { do: "epoch", bot }) === row!.epoch
+        const words = list(await toPlace(a, holder, { do: "leave", bot }, { most: 1 << 22, part: (p) => now.add(text(object(p, "part").piece, "piece")) }), "secrets", (s) => text(s, "secret"))
+        if (has) { copy = now.copy; typed.set(key, words) }
+      } catch (e) {
+        now.drop()
+        // An app that is gone by now goes on with what it last sent. One that isn't still has the newest, as Fenir's own computer does, so nothing older takes its place.
+        if (holder === here || appAsks?.connected(holder)) throw new Refused("The browser couldn't be moved just now. It is still where it was.", { cause: e })
+      }
+    }
+    const epoch = (row?.epoch ?? 0) + 1
+    // Written down first: if this ends in the middle, the new place doesn't know this number and gets it again.
+    if (!save(a, bot, epoch, place, copy)) throw new NotFound()
+    await bring(a, bot, place, epoch, copy)
+    settled(a, bot, place, epoch)
+    if (place === here) tidied.delete(a.space) // chats can have been deleted since that copy
+  }
+  async function bring(a: Access, bot: string, place: string, epoch: number, copy: string | undefined): Promise<void> {
+    const key = keyOf(a, bot), db = chats.open(a), size = copy === undefined ? 0 : Number(db.prepare("SELECT ifnull(sum(size), 0) AS n FROM browser_copies WHERE bot = ? AND copy = ?").get(bot, copy)!.n)
+    const give = (from: number, data: string) => toPlace(a, place, { do: "bring", bot, epoch, size, from, data, secrets: typed.get(key) ?? [], gone: left.get(key) })
+    if (copy === undefined) { await give(0, ""); return }
+    for (let nr = 0, from = 0; from < size; nr++) {
+      const piece = opened(a, bot, copy, nr)
+      for (let at = 0; at < piece.length; at += pieceBytes) await give(from + at, piece.toString("base64", at, at + pieceBytes))
+      from += piece.length
+    }
+  }
+  /** A computer with the app can be gone at any time. So the newest of what its browser holds is always here too. */
+  function settled(a: Access, bot: string, place: string, epoch: number): void {
+    const key = keyOf(a, bot), at = `${place} ${epoch}`
+    sure.set(key, at)
+    if (place === here) return
+    follows.get(key)?.stop.abort()
+    const stop = new AbortController(), f = { at, stop }
+    follows.set(key, f)
+    let now = taking(a, bot)
+    void toApp(a, place, { do: "follow", bot }, { signal: stop.signal, part: (x) => {
+      const p = object(x, "part")
+      if (follows.get(key) !== f) throw new Error("It moved") // an older one never counts
+      if (p.first) { now.drop(); now = taking(a, bot) } // the one before broke off
+      if (p.piece !== undefined) return now.add(text(p.piece, "piece"))
+      typed.set(key, list(p.secrets, "secrets", (s) => text(s, "secret")))
+      save(a, bot, epoch, place, now.copy)
+      failed.delete(key)
+      now = taking(a, bot)
+    } }).catch(() => {}).finally(async () => {
+      now.drop()
+      if (follows.get(key) !== f) return
+      follows.delete(key)
+      // It can have been one copy that failed. An app that comes back later asks for its browser by itself.
+      const times = failed.get(key) ?? 0
+      failed.set(key, times + 1)
+      await pause(Math.min(followAgainMs * 2 ** times, 300_000), undefined, { ref: false })
+      if (!follows.has(key) && inApp.get(key) === place && appAsks?.connected(place) && rowOf(a, bot)?.epoch === epoch) await settle(a, bot, place)
+    }).catch(() => {})
   }
 
   /** Removes what was kept of bots and chats that were deleted while that computer couldn't be told. */
@@ -184,6 +304,10 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "ru
   /** A bot or a chat of theirs was deleted. `start`: also if the computer that browsers run on has to be started for it. Otherwise, or if it can't be, it is done before the browser is next used. */
   function gone(a: Access, start = false): void {
     tidied.delete(a.space)
+    for (const [key, f] of follows) {
+      const [space, bot] = key.split(" ") as [string, string]
+      if (space === a.space && !chats.open(a).prepare("SELECT 1 FROM bots WHERE id = ?").get(bot)) { f.stop.abort(); follows.delete(key); typed.delete(key); sure.delete(key); left.delete(key) }
+    }
     for (const app of appAsks?.of(a.space) ?? []) cleanApp(a, app).catch(() => {}) // one that isn't is cleaned when it is next used
     void (async () => {
       if (start || used.has(a.space)) await tidy(a, await reach(a))
@@ -192,35 +316,44 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "ru
 
   /** The chats whose bot waits for the person to give its browser back, and what ends that without it. */
   const waiting = new Map<string, AbortController>()
+  /** By bot: what waits for the person like that. When the browser moves it waits on where that goes on, since whose turn it is moves too. */
+  const held = new Map<string, Set<AbortController>>()
   /** Everything that is asked for now, and the space and chat it is for. The runner says only after a moment that something waits for its turn, and until then nobody here knows whether it began. */
   const asked = new Map<AbortController, string>()
   const without = new Error("The person lets the bot go on without its browser")
   /** One act, for as long as it takes. What only waited for the person when the connection broke goes on waiting, and looks again once it can. */
   async function acts(a: Access, bot: string, chat: string, act: Act, signal: AbortSignal | undefined, waits: ((on: Waits | null) => void) | undefined, news: AbortSignal | undefined): Promise<Done & { skipped?: true }> {
-    const key = `${a.space} ${chat}`, go = new AbortController(), end = AbortSignal.any([go.signal, ...(signal ? [signal] : [])]), came = () => go.abort()
-    let person = false, lost = false
+    const key = `${a.space} ${chat}`, its = held.getOrInsertComputed(keyOf(a, bot), () => new Set()), go = new AbortController(), end = AbortSignal.any([go.signal, ...(signal ? [signal] : [])]), came = () => go.abort()
+    /** What became of the act, once it is only looked at again. */
+    let person = false, lost: Pick<Done, "done" | "why"> | undefined, moved = new AbortController()
     const hear = (on: Waits | null) => {
+      if (on === "person") its.add(moved)
       if (on === "person" && !person) { person = true; waiting.set(key, go); if (news?.aborted) came(); else news?.addEventListener("abort", came, { once: true }) }
       if (on !== "person" && person) done()
       waits?.(on)
     }
-    const done = () => { person = false; news?.removeEventListener("abort", came); if (waiting.get(key) === go) waiting.delete(key) }
-    const broke = "The connection to the browser broke while the person had it, so it isn't known whether this took effect before that."
-    const app = appOf(a, bot)
+    const done = () => { person = false; its.delete(moved); news?.removeEventListener("abort", came); if (waiting.get(key) === go) waiting.delete(key) }
+    const broke = "The browser moved, or the connection to it broke, while the person had it, so it isn't known whether this took effect before that."
     asked.set(go, key)
     try {
       for (let what = act; ; what = { do: "read" }) {
         try {
-          const d = parseDone(await ask(a, { do: "act", bot, chat, act: what }, { signal: end, part: (p) => { const on = object(p, "part").waits; hear(on === null ? null : oneOf(on, "waits", ["turn", "person"])) }, most: what.do === "look" ? mostPicture : mostText }))
-          const said = lost ? { ...d, done: "unknown" as const, why: `${broke} Decide again from what the page shows now.` } : d
+          const d = parseDone(await ask(a, { do: "act", bot, chat, act: what }, { signal: AbortSignal.any([end, moved.signal]), part: (p) => { const on = object(p, "part").waits; hear(on === null ? null : oneOf(on, "waits", ["turn", "person"])) }, most: what.do === "look" ? mostPicture : mostText }))
+          // It says that they still have it, and they have it where the browser went.
+          if (moved.signal.aborted && d.waits && !end.aborted) { lost ??= { done: d.done, why: `${(d.why ?? "").replace(/ They still have it\.$/, "")} The browser moved meanwhile.`.trim() }; moved = new AbortController(); continue }
+          const said = lost ? { ...d, done: lost.done, why: `${lost.why} Decide again from what the page shows now.` } : d
           return go.signal.reason === without ? { ...said, skipped: true } : said
         } catch (e) {
-          if (!person || (!(e instanceof OutcomeUnknown) && !(lost && e instanceof Refused)) || signal?.aborted) throw e
-          lost = true
+          if ((!person && !moved.signal.aborted) || (!moved.signal.aborted && !(e instanceof OutcomeUnknown) && !(lost && e instanceof Refused)) || signal?.aborted) throw e
+          lost ??= { done: "unknown", why: broke }
         }
-        // Another place has other pages, and nobody gave this one back.
-        do await pause(500, undefined, { signal: end }).catch(() => {}); while (!end.aborted && app !== undefined && !appAsks?.connected(app))
-        if (end.aborted) return { done: "unknown", waits: true, why: `${broke} They still have it.`, ...(go.signal.reason === without ? { skipped: true } : {}) }
+        its.delete(moved)
+        // Nobody needs it meanwhile, so it stays in an app that is gone until that is back, or until somebody looks at it elsewhere.
+        if (!moved.signal.aborted) its.add(moved)
+        for (let app = inApp.get(keyOf(a, bot)), first = true; !end.aborted && !moved.signal.aborted && (first || (app !== undefined && inApp.get(keyOf(a, bot)) === app && !appAsks?.connected(app))); first = false) await pause(500, undefined, { signal: AbortSignal.any([end, moved.signal]) }).catch(() => {})
+        its.delete(moved)
+        if (moved.signal.aborted) moved = new AbortController()
+        if (end.aborted) return { done: "unknown", waits: true, why: `${lost.why} They still have it.`, ...(go.signal.reason === without ? { skipped: true } : {}) }
       }
     } finally { asked.delete(go); if (person) { done(); waits?.(null) } }
   }
@@ -230,11 +363,7 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "ru
     act: async (a: Access, chat: string, act: Act, signal?: AbortSignal, waits?: (on: Waits | null) => void, news?: AbortSignal): Promise<Done & { skipped?: true }> => {
       const bot = uses(a, chat), d = busy(a, bot)
       d.now++
-      try {
-        const done = await acts(a, bot, chat, act, signal, waits, news)
-        if (done.waits) theirs.set(`${a.space} ${chat}`, appOf(a, bot) ?? here)
-        return done
-      } finally { d.now--; d.last = now() }
+      try { return await acts(a, bot, chat, act, signal, waits, news) } finally { d.now--; d.last = now() }
     },
     /** Whether something waits until the person gives this chat's browser back. */
     waited: (a: Access, chat: string): boolean => waiting.has(`${a.space} ${chat}`),
@@ -252,27 +381,18 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "ru
     async into(a: Access, bot: string, app: string): Promise<boolean> {
       if (!chats.open(a).prepare("SELECT 1 FROM bots WHERE id = ?").get(bot)) throw new NotFound()
       if (!appAsks?.connected(app)) throw new Refused("This app isn't connected")
-      const key = keyOf(a, bot), was = appOf(a, bot), d = doing.get(key)
-      const waits = chats.open(a).prepare("SELECT id FROM chats WHERE bot = ? AND waits = 1").all(bot).map((c) => c.id as string)
-      // The app shows who has it without asking here.
-      const told = async () => { for (const chat of waits) await ask(a, { do: "turn", bot, chat }); return true }
-      if (was === app) return told() // the last try can have ended before that
-      if (d && (d.now > 0 || now() - d.last < thinksMs)) return false
-      for (const chat of waits) theirs.getOrInsertComputed(`${a.space} ${chat}`, () => was ?? here)
-      bring(a, bot, app)
+      const from = inApp.get(keyOf(a, bot)) ?? rowOf(a, bot)?.holder
+      if (from !== undefined && from !== here && from !== app && !appAsks.connected(from)) await awaited(a, bot) // what it holds may be newer than the copy
+      const key = keyOf(a, bot), was = appOf(a, bot), d = doing.get(key), waits = held.get(key)?.size ?? 0
+      if (was === app) { await settle(a, bot, app); return true }
+      if (d && (d.now > waits || (!waits && now() - d.last < thinksMs))) return false
+      choose(a, bot, app)
       known(a, bot) // the person can sign in there without Fenir hearing of it
-      // Where it was it ends, so that there is never more than one.
-      try {
-        if (was !== undefined) await toApp(a, was, { do: "rest", bot })
-        else if (used.has(a.space)) await reach(a).then((runner) => send(a, runner, { do: "rest", bot }, {}))
-      } catch (e) {
-        // It may still run there, so it stays there, and the app asks again. Any other reason says that nothing runs there.
-        if (e instanceof OutcomeUnknown) {
-          if (inApp.get(key) === app) { if (was === undefined) inApp.delete(key); else inApp.set(key, was); moves(key) }
-          return false
-        }
+      try { await settle(a, bot, app) } catch (e) {
+        if (inApp.get(key) === app) { if (was === undefined) inApp.delete(key); else inApp.set(key, was); follow(key) }
+        throw e
       }
-      return told()
+      return true
     },
     /** One that a page offered, whole. It is gone from there afterwards. `secrets`: what the bot must not read, which can be in it too. */
     async take(a: Access, chat: string, file: string, signal?: AbortSignal): Promise<{ data: Buffer; secrets: string[] }> {
@@ -302,15 +422,10 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "ru
     turn: async (a: Access, chat: string): Promise<"bot" | "person"> => oneOf(await ask(a, { do: "turn", bot: botOf(a, chat), chat }), "turn", ["bot", "person"]),
     /** They gave it back in the app `from`, which only tells it here, maybe late. If it moved on from there since, they only still have it where it is now, and give it back there too, unless they did something there. Who has it now. */
     async given(a: Access, chat: string, from: string): Promise<"bot" | "person"> {
-      const key = `${a.space} ${chat}`, bot = botOf(a, chat), who = async () => oneOf(await ask(a, { do: "turn", bot, chat }), "turn", ["bot", "person"])
-      let now = await who()
-      const move = lastMoves.get(key)
-      if (now === "person" && move?.from === from) {
-        await ask(a, { do: "handBack", bot, chat, move: move.id })
-        now = await who()
-      }
-      if (now === "bot") { theirs.delete(key); lastMoves.delete(key) }
-      return now
+      const bot = botOf(a, chat), who = async () => oneOf(await ask(a, { do: "turn", bot, chat }), "turn", ["bot", "person"]), now = await who() // it moves with that, if it has to
+      if (now === "bot") return now
+      await ask(a, { do: "handBack", bot, chat, from })
+      return who()
     },
     /** False if it didn't count, because the person doesn't have the browser. */
     input: async (a: Access, chat: string, input: Input): Promise<boolean> => await ask(a, { do: "input", bot: botOf(a, chat), chat, input }) === true,
