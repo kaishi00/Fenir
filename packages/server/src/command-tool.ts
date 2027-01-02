@@ -216,7 +216,7 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, le
         minutes: { type: "integer", description: `How long it may run, ${usual} if you don't say. With a code: how long to wait, ${again} if you don't say` },
         code: { type: "string", description: "In place of a command: one that you started. Waits until it ends" },
         stop: { type: "boolean", description: "With a code: stops it" },
-        take: { type: "array", items: { type: "string" }, description: "Codes or names of files that the person gave you, of any kind. They are put into that folder before the command runs" },
+        take: { type: "array", items: { type: "string" }, description: "Codes or names of the person's files to put into that folder first" },
         give: { type: "array", items: { type: "string" }, description: "Files from there that the person gets to see, play or save. Also without a command" },
       },
     },
