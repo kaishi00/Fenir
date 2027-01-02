@@ -214,7 +214,7 @@ test("a bot asks for what only its person can do in the browser", { tag: "@brows
 })
 
 test("a bot asks before it changes how Fenir is reached", { tag: "@admin.access" }, async ({ page, open }) => {
-  const s = await switched(page, open), is = { kind: "approval", id: "need-1", of: "access", value: "address https://fenir.example.com/", title: "Kiki wants Fenir to be reached at https://fenir.example.com/", may: ["once"] }
+  const s = await switched(page, open), is = { kind: "approval" as const, id: "need-1", of: "access" as const, value: "address https://fenir.example.com/", title: "Kiki wants Fenir to be reached at https://fenir.example.com/", may: ["once" as const] }
   s.did([{ ...is, answer: "open" }], true)
   const card = page.getByRole("group", { name: "Kiki asks first" })
   await expect(card).toContainText("https://fenir.example.com/")
