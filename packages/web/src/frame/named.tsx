@@ -20,7 +20,7 @@ export function useName(p: Place): string {
   })
 }
 export function Before({ of: p }: { of: Place }) {
-  const bot = useStore(app, (a) => a.data.bots[(p.id === "chat" ? chatIn(a, p.chat)?.bot : p.id === "memory" ? p.bot : p.id === "new" ? p.bot ?? inOrder(a.data.bots)[0]?.id : undefined) ?? ""])
+  const bot = useStore(app, (a) => a.data.bots[(p.id === "chat" ? chatIn(a, p.chat)?.bot : p.id === "memory" ? p.bot : p.id === "new" ? p.bot ?? inOrder(a)[0]?.id : undefined) ?? ""])
   if (p.id === "chat") return <BusyFace bot={bot} chat={p.chat} size="small" />
   if (bot) return <Face bot={bot} size="small" />
   return <Icon name={p.id === "bot" ? "plus" : p.id === "soon" ? "bell" : p.id === "skill" ? "skill" : places.find((x) => x.id === p.id)?.icon ?? "chats"} />

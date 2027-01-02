@@ -99,6 +99,48 @@ test("it finds the person's Fenir, shows their chats, and goes on without its wi
   await expect(page.getByRole("link", { name: "Home" }).first()).toBeVisible()
 })
 
+test("its page goes up to the window's top edge, with nothing to press under the system's buttons", { tags: ["desktop.open"] }, async (t) => {
+  const f = await fenir(t), { app, page } = await start(t, folder(t))
+  if (process.platform !== "darwin") await app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0]!, all: unknown[] = (globalThis as any).marks = [], set = w.setTitleBarOverlay.bind(w); w.setTitleBarOverlay = (o) => { all.push(o.symbolColor); set(o) } })
+  await connect(page, f.at)
+  await signIn(page)
+  await page.getByRole("link", { name: /^New session|^Fenir/ }).first().click()
+  const top = page.locator(".top.its")
+  await expect(top).toBeVisible()
+  const at = await page.evaluate(() => { const e = document.body.appendChild(document.createElement("div")); e.style.height = "env(titlebar-area-height, 0px)"; const over = e.offsetHeight; e.remove(); return { over, top: document.querySelector(".top.its")!.getBoundingClientRect().top, under: [...document.querySelectorAll("a, button, input, textarea")].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 1 && r.bottom > 0 && r.top < over - 1 }).map((e) => e.textContent) } })
+  assert.ok(at.over > 0, "the system's buttons lie in a title bar of their own")
+  assert.equal(at.top, 0)
+  assert.deepEqual(at.under, [])
+  // Dark signs on a bot's pale color, and light ones on the dark page.
+  if (process.platform === "darwin") return
+  await expect.poll(() => app.evaluate(() => (globalThis as any).marks.at(-1))).toBe("#080b14")
+  await page.getByRole("link", { name: "Files" }).first().click()
+  await expect.poll(() => app.evaluate(() => (globalThis as any).marks.at(-1)), { timeout: 15_000 }).toBe(await page.evaluate(() => document.documentElement.dataset.brightness) === "light" ? "#080b14" : "#eef2ff")
+})
+
+test("a Fenir from before that gets a window with a title bar, also at the next start, until it is updated", { tags: ["desktop.open"] }, async (t) => {
+  const f = await fenir(t), at = `http://${f.at}/`, kept = folder(t), asked: string[] = []
+  const before = async (app: ElectronApplication) => app.context().route(at, async (r) => { asked.push(r.request().url()); const a = await r.fetch(); await r.fulfill({ response: a, body: (await a.text()).replace(/<meta name="fenir-top"[^>]*>/, "") }) })
+  /** How high the system's buttons lie over the page, and how many windows there are. */
+  const over = async (app: ElectronApplication): Promise<unknown> => {
+    const all = app.windows(), e = all[0] && await all[0].evaluate(() => { if (location.protocol === "file:" || !document.querySelector("label")) return; const e = document.body.appendChild(document.createElement("div")); e.style.height = "env(titlebar-area-height, 0px)"; const high = e.offsetHeight; e.remove(); return high }).catch(() => undefined)
+    return [all.length, e === undefined ? undefined : e > 0]
+  }
+  const one = await start(t, kept)
+  await before(one.app)
+  await connect(one.page, f.at).catch(() => {}) // its window can be gone by then
+  await expect.poll(() => over(one.app), { timeout: 20_000 }).toEqual([1, false])
+  await expect.poll(() => windows(one.app)).toEqual([true])
+  await quit(one.app)
+  // By now it is updated. The window of this start still has its title bar, and the one after it none.
+  const two = await start(t, kept)
+  await expect.poll(() => over(two.app), { timeout: 20_000 }).toEqual([1, false])
+  await quit(two.app)
+  const three = await start(t, kept)
+  await expect.poll(() => over(three.app), { timeout: 20_000 }).toEqual([1, true])
+  assert.ok(asked.length >= 2)
+})
+
 for (const keeps of [false, true]) test(`when Fenir doesn't answer it says so, and opens by itself once it does${keeps ? ", also where the web app keeps itself" : ""}`, { tags: ["desktop.open"] }, async (t) => {
   const f = await fenir(t), kept = folder(t), one = await start(t, kept)
   await connect(one.page, f.at)

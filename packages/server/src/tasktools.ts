@@ -123,7 +123,7 @@ export function taskTools(chats: Chats, tasks: Tasks, approvals: Approvals, ther
     const on = blockedBy(db, id), all = on.map((b) => (b.task === null ? "- A task that is deleted" : `- "${titleFor(db, b.task, db.prepare("SELECT title FROM chats WHERE id = ?").get(b.task)!.title as string)}" (${codeOf(b.task)}): ${b.came} then, ${b.why === "before" ? "blocked" : b.state} now`))
     return `It never began, since these weren't done:\n${all.join("\n")}\n${canBegin(db, id) ? "They are now, so it can begin: use tell with this code, and it has the newest of what they did." : `${on.some((b) => b.task === null) ? "It doesn't begin by itself." : "Once they are done, you hear that it can begin."} With tell it begins now, with what there is.`}`
   }
-  const others = (a: Access, chat: string) => { const { bot } = chats.get(a, chat); return chats.bots(a).filter((b) => b.id !== bot) }
+  const others = (a: Access, chat: string) => { const { bot } = chats.get(a, chat); return chats.bots(a).filter((b) => b.id !== bot).sort((x, y) => x.created - y.created || (x.id < y.id ? -1 : 1)) /* not in the person's order: moving one would change what every request begins with */ }
   /** The other bot that is meant. One that isn't this person's is like one that doesn't exist. */
   function botCalled(a: Access, chat: string, name: string): string {
     const same = (x: string) => x.normalize("NFC").trim().toLowerCase(), all = others(a, chat), some = all.filter((b) => same(b.name) === same(name))

@@ -96,9 +96,9 @@
 .walker[data-writes] .doing { min-height: 0; }
 .walker[data-writes] .beads, .walker[data-writes] .thing, .walker[data-writes] .all-steps { display: none; }
 /* A letter or a picture of its own goes along with it, as the drawn ones do by themselves: from side to side while it searches, along lines while it reads, quickly while it runs something. */
-.walker:is([data-tool="search_web"], [data-tool="search_memory"]) .own-picture > img, .walker:is([data-tool="search_web"], [data-tool="search_memory"]) .face[data-letter]::before { animation: face-looks 2.2s ease-in-out infinite; }
-.walker:is([data-tool="read"], [data-tool="browser"]) .own-picture > img, .walker:is([data-tool="read"], [data-tool="browser"]) .face[data-letter]::before { animation: face-follows 2.6s linear infinite; }
-.walker[data-tool="run"] .own-picture > img, .walker[data-tool="run"] .face[data-letter]::before { animation-duration: 0.7s; }
+.walker:is([data-tool="search_web"], [data-tool="search_memory"]) .own-picture, .walker:is([data-tool="search_web"], [data-tool="search_memory"]) .face[data-letter]::before { animation: face-looks 2.2s ease-in-out infinite; }
+.walker:is([data-tool="read"], [data-tool="browser"]) .own-picture, .walker:is([data-tool="read"], [data-tool="browser"]) .face[data-letter]::before { animation: face-follows 2.6s linear infinite; }
+.walker[data-tool="run"] .own-picture, .walker[data-tool="run"] .face[data-letter]::before { animation-duration: 0.7s; }
 @keyframes face-looks { 0%, 100% { transform: translateX(-9%); } 45%, 55% { transform: translateX(9%); } }
 @keyframes face-follows { 0%, 100% { transform: translate(-7%, -6%); } 30% { transform: translate(7%, -6%); } 36% { transform: translate(-7%, 0); } 64% { transform: translate(7%, 0); } 70% { transform: translate(-7%, 6%); } 94% { transform: translate(7%, 6%); } }
 .its-words { width: 100%; transition: color 0.4s; }

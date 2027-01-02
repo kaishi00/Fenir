@@ -4,7 +4,7 @@
 // says what an app has missed, so nothing may change any of it without that.
 import { randomUUID } from "node:crypto"
 import type { AnswerStep, Bot, Card, Chat, Choice, Did, Exception, Message, ModelRef, Task, Update, Version } from "@fenir/protocol"
-import { allBots, alterBot, botOf, cells, choiceOf, chosen, deleteBot, dropPicture, mayDelete, findBot, first, insertBot, pictureOf, putPicture, versionsOf, type About, type Chosen, type Was } from "./bots.ts"
+import { allBots, alterBot, botOf, cells, choiceOf, chosen, deleteBot, dropPicture, mayDelete, orderBots, findBot, first, insertBot, pictureOf, putPicture, versionsOf, type About, type Chosen, type Was } from "./bots.ts"
 import { Refused } from "./commands.ts"
 import { zoneNow } from "./days.ts"
 import { worksFor } from "./handing.ts"
@@ -245,6 +245,12 @@ export function openChats(server: Server, now: () => number = Date.now) {
       transaction(db, () => alterBot(db, bot, o, now(), was))
       saved(a.space)
       return this.bot(a, bot)
+    },
+    /** The ones named first, in this order. */
+    orderBots(a: Access, order: string[]): Bot[] {
+      const db = open(a)
+      if (transaction(db, () => orderBots(db, order))) saved(a.space)
+      return this.bots(a)
     },
     /** Whether there is a message with this ID. */
     has: (a: Access, message: string): boolean => open(a).prepare("SELECT 1 FROM messages WHERE id = ?").get(message) !== undefined,
