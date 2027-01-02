@@ -152,7 +152,16 @@ test("an answer whose model can't be asked says why and when it tries again, and
   tell(901, { problem: "Home server answered with an error (503).", until: at + 512_000 })
   await expect(answers(page)).toContainText(/\(503\)\. It tries again at \d+:\d\d [AP]M\./)
   await expect(button(page, "Ask again")).toHaveCount(0)
-  tell(902, {})
+  const pressed: unknown[] = []
+  await page.route("**/v1/chats/chat-2/now", async (r) => {
+    pressed.push(r.request().postDataJSON())
+    await r.fulfill(pressed.length === 1 ? { status: 500, json: { error: "Something went wrong on the server." } } : { json: { message: { id: "a", chat: "chat-2", n: 902, created: at, text: "", from: "model", model: { account: "stand-in", model: "stand-in" }, state: "writing" } } })
+  })
+  await button(page, "Try now").click()
+  await expect(answers(page)).toContainText("Something went wrong on the server.")
+  await button(page, "Try now").click()
+  await expect(button(page, "Try now")).toHaveCount(0)
+  expect(pressed).toEqual([{ message: "a" }, { message: "a" }])
   await expect(answers(page)).not.toContainText("tries again")
   tell(903, { state: "done", text: "Here it is" })
   await expect(answers(page)).toContainText("Here it is")

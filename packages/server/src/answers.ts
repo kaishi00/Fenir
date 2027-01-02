@@ -7,7 +7,7 @@ import { randomUUID } from "node:crypto"
 import { setTimeout as pause } from "node:timers/promises"
 import { callsOf, EngineError, keptAs, runTurn, type Answer, type Request, type Tool as Described, type ToolCall, type Turn, type Wait } from "@fenir/engine"
 import type { Carried, Chat, Choice, How as Way, Message, ModelRef, State, Waiting } from "@fenir/protocol"
-import { addDid, cutOff, cutOften, goalOf, nextN, nextTime as laterThan, owed, readTo, titleOf, touch, type Chats, type DidId } from "./chats.ts"
+import { addDid, brokeOften, cutOff, goalOf, nextN, nextTime as laterThan, owed, readTo, titleOf, touch, type Chats, type DidId } from "./chats.ts"
 import { Later, Refused } from "./commands.ts"
 import { added, besideTexts, contextOf, offIn, roomIn, fromFenir, sentOn, unfinished, type Fit, type For } from "./context.ts"
 import { dayIn, zoneNow } from "./days.ts"
@@ -58,8 +58,6 @@ async function orStopped<T>(what: Promise<T>, signal: AbortSignal): Promise<T> {
 }
 /** A step that took this long, as one that waited for the person's yes, says what time it is after it. */
 const longStep = 5 * 60_000
-/** An answer that was under way each time when the server started, this often in a row without anything new in between, can be what stops it. So the person says whether it goes on. */
-const startsMost = 3
 /** What of a text that was cut off can stay: up to the end of its last whole paragraph, and never half of a block of code. */
 export function wholeOf(text: string): string {
   let at = 0, end = 0, fence = "", deep = 0 // how far in its block of code begins, which can be in a list
@@ -131,22 +129,27 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
 
   // Whatever was being written when the server stopped is as far as it got, also if that was in a tool or between two requests. No tool runs again.
   // A task goes on in a new answer. One in a chat is the same answer still, and its model hears what nobody knows the end of.
-  chats.onOpen((db, space) => transaction(db, () => {
+  chats.onOpen((db, space, broke) => transaction(db, () => {
     for (const { id, message, purpose } of db.prepare("SELECT id, message, purpose FROM requests WHERE state = 'sent'").all() as { id: string; message: string | null; purpose: string }[]) {
       const m = purpose === "chat" && message !== null ? db.prepare("SELECT text FROM messages WHERE id = ?").get(message) : undefined
       settled(db, id, m ? addedTo(joined(turnsOf(db, message!)), m.text as string) : "", { state: "lost", ended: now() })
     }
     const waited: { message: string; chat: string; forgot: number; began: number }[] = []
     for (const { id, chat, text, until, began } of db.prepare("SELECT id, chat, text, until, began FROM messages WHERE state = 'writing'").all() as { id: string; chat: string; text: string; until: number | null; began: number | null }[]) {
-      const often = began !== null && !tasks.is(db, chat) && until === null && !asksStill(db, id) && !waitsForBrowser(db, id) && Number(db.prepare("UPDATE messages SET starts = iif(?, 0, starts + 1) WHERE id = ? RETURNING starts").get(Number(wroteMore(db, chat, id, text, began)), id)!.starts) > startsMost
-      if (began !== null && !often && !tasks.is(db, chat)) {
+      if (began !== null && !tasks.is(db, chat)) {
+        if (until === null && !asksStill(db, id) && !waitsForBrowser(db, id)) { // one that only waited broke nothing
+          const often = Number(db.prepare("UPDATE messages SET starts = iif(?, 0, starts + ?) WHERE id = ? RETURNING starts").get(Number(wroteMore(db, chat, id, text, began)), Number(broke), id)!.starts), wait = broke ? tasks.waitAfter(often) : 0
+          if (wait) db.prepare("UPDATE messages SET n = ?, problem = ?, until = ? WHERE id = ?").run(nextN(db), brokeOften, now() + wait, id)
+          if (broke && often === quietly + 1) unread(db, id, true, now()) // it takes longer than a moment
+        }
         forgetMade(db, id)
         cutSteps(db, id)
         waited.push({ message: id, chat, forgot: changesIn(db, chat), began })
         touch(db, chat)
         continue
       }
-      close(db, id, { text, state: "interrupted", problem: often ? cutOften : cutOff })
+      if (broke && !db.prepare("SELECT 1 FROM tasks WHERE chat = ? AND state = 'waiting'").get(chat)) db.prepare("UPDATE messages SET starts = 1 WHERE id = ?").run(id) // for a task, whose next answer is another one. One that only waited broke nothing
+      close(db, id, { text, state: "interrupted", problem: cutOff })
       forgetEnded(db, id)
       forgetMade(db, id)
       if (!tasks.is(db, chat)) note(db, id, "interrupted", now())
@@ -471,13 +474,13 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
   const elsewhere = (a: Access, chat: string, b: Begun): Choice | undefined => { const c = chats.modelOf(a, chat); return c && (c.account !== b.ref.account || c.model !== b.ref.model) ? c : undefined }
   /** Waits until an answer can ask again, or the person wrote something or chose another model. Since before a start it can also wait for their answer to what it asked. */
   async function pauses(db: Db, a: Access, chat: string, b: Begun, r: { news: AbortController; pauses: boolean }, signal: AbortSignal): Promise<void> {
-    const until = b.until ?? Number(db.prepare("SELECT until FROM messages WHERE id = ?").get(b.message)?.until ?? 0)
+    const until = () => Number(db.prepare("SELECT until FROM messages WHERE id = ?").get(b.message)?.until ?? 0) // the person can end it
     // Only what it can take in ends the wait. It looks by itself too, since a model can also change with the chat's bot, or once a summary is there.
     r.pauses = true
     try {
-      for (let asks; !readyToSteer(db, chat).length && ((asks = asksStill(db, b.message)) || ((waitsForBrowser(db, b.message) || (until > now() && !elsewhere(a, chat, b))) && !tasks.pause(db, chat, b.message, undefined)));) {
+      for (let asks; !readyToSteer(db, chat).length && ((asks = asksStill(db, b.message)) || ((waitsForBrowser(db, b.message) || (until() > now() && !elsewhere(a, chat, b))) && !tasks.pause(db, chat, b.message, undefined)));) {
         r.news = new AbortController()
-        await pause(asks || until <= now() ? lookEveryMs : Math.min(until - now(), lookEveryMs), undefined, { signal: AbortSignal.any([signal, r.news.signal]) }).catch(() => signal.throwIfAborted())
+        await pause(asks || until() <= now() ? lookEveryMs : Math.min(Math.max(until() - now(), 0), lookEveryMs), undefined, { signal: AbortSignal.any([signal, r.news.signal]) }).catch(() => signal.throwIfAborted())
       }
     } finally { r.pauses = false }
     signal.throwIfAborted()
@@ -920,6 +923,17 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
       const db = open(a), m = chats.message(a, chat, message)
       if (m.from !== "model") throw new Refused("Only an answer can be stopped.")
       if (running.get(key(a.space, chat))?.writing?.message === message) halt(db, a, chat)
+      return chats.message(a, chat, message)
+    },
+    /** An answer that waits to go on, because its model can't be asked or the server broke down in it, does so now. One that waits for nothing of that stays as it is. */
+    goOnNow(a: Access, chat: string, message: string): Message {
+      const db = open(a), m = chats.message(a, chat, message), r = running.get(key(a.space, chat))
+      if (m.from !== "model") throw new Refused("Only an answer can go on.")
+      if (r?.writing?.message === message && Number(db.prepare("UPDATE messages SET n = ?, problem = NULL, until = NULL WHERE id = ? AND state = 'writing' AND until IS NOT NULL").run(nextN(db), message).changes)) {
+        unread(db, message, false, now()) // what it waited for is no news any more
+        if (r.pauses) r.news.abort("said")
+        chats.saved(a.space)
+      }
       return chats.message(a, chat, message)
     },
     /**

@@ -202,3 +202,12 @@ export function follow(base: string, d: Device, o: { after?: string; state?: App
   })()
   return f
 }
+
+/** As after a crash or a power cut, and started again: nothing says that it was stopped on purpose. */
+export async function crash(a: App, d: Device): Promise<void> {
+  await a.stop()
+  const server = openServer(a.dir)
+  server.space(server.access(d.person, d.space)).exec("UPDATE starts SET ended = NULL")
+  server.close()
+  await a.start()
+}
