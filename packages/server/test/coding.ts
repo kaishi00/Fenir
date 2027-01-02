@@ -64,6 +64,9 @@ export async function home(t: TestContext, o: { level?: Bot["commands"]; role?: 
     changes: async (task: string): Promise<Changes> => (await a.ok(ana, "GET", `/v1/tasks/${task}/changes`)).changes,
     hand: async (task: string, how: string, now: string | null) => a.call(ana, "POST", `/v1/tasks/${task}/changes`, { how, now }),
     work: (task: string) => path.join(at, "jobs", ana.space, task, "work"),
+    /** Fenir's own computer goes away. */
+    async off() { await stop() },
+    on() { runs() },
     async restart() { await a.stop(); await a.start(); await stop(); runs() },
   }
   return h

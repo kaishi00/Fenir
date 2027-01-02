@@ -254,13 +254,14 @@ A Mac or a PC that someone in the household pairs, for work that Fenir's own com
 ### Rules
 
 - **Everyone can pair their own,** and only their own bots use it. Nobody else hears of it, and a member's or guest's bots stay in the box there too.
-- **The bot's setting counts there as it does here.** With "Ask first" it asks with the computer's name. "Always" ends when the computer is removed.
+- **The bot's setting counts there as it does here.** With "Ask first" it asks about each command, with the computer's name. "Always" is for exactly this command there and what it reaches, and ends when the computer is removed.
 - **A name is one computer's.** Two computers or machines of one person never have the same.
 - **A command for a computer that is away waits** and says so. It starts once, when that computer is back.
 - **A task's work goes along by Git:** its commits and what isn't committed yet. What Git ignores stays where it is, and the bot is told.
 - **Files that the owner listed for a repository go there too,** such as `.env` (Eric, 2027-01-01). They come from the owner's folder when a task's first command begins there, as they do for its copy here, and only to that person's own computers. What is changed in them stays there. They pass through the server, which keeps none of it.
-- **What changed there comes back into the task's copy.** A place that changed here meanwhile isn't overwritten. The bot is told which, and that version stays there.
+- **What changed there comes back into the task's copy.** A file whose same places changed here meanwhile isn't overwritten. The other version comes along as a commit in the task's copy. The bot is told which files and how to see them, and the next command there has what is here.
 - **Several commands of a task can run there at once,** such as an app and the tests that try it. They share their files there. What the others changed comes here before a new one begins, and only files that differ change under them.
+- **What can pass ends no trip,** such as a lost connection to either computer, or another command that keeps changing the same files. Fenir tries again, later each time and at most a minute apart, and says what it waits for. The person or the bot can stop it.
 - **A trip goes on after a restart of Fenir** from the step it had reached. The command itself is started once, as everywhere.
 - **Fenir there reaches the server only over https.** The page asks for that address if it was opened without encryption.
 

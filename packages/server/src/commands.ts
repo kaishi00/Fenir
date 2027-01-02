@@ -72,6 +72,8 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
   const wholeOf = (space: Db, row: Row, output?: Output): Whole | null =>
     row.chat === null || !output ? null : forgotIn(space, row.chat) !== row.forgot ? "lost" : Buffer.byteLength(output.head + output.tail) === output.bytes ? "shown" : "coming"
   const become = (space: Db, id: string, whole: Whole) => { if (space.prepare("UPDATE commands SET whole = ? WHERE id = ? AND whole = 'coming'").run(whole, id).changes) showAgain(space, id); got.delete(id) }
+  /** By a command's ID: why its files take long. After a restart it is found out again. */
+  const slow = new Map<string, string>()
   /** By a command's ID: who waits for it to change. */
   const watching = new Map<string, Set<() => void>>()
   /** After it is saved. What the chat shows was marked in the same transaction, see `settle`. */
@@ -213,7 +215,7 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
         ...(row.output ? { output: JSON.parse(row.output) } : {}),
         ...(whole ? { whole } : {}), ...(row.chat === null ? {} : { code: codeOf(id) }),
         ...(away && row.stop ? { stopping: true as const } : {}),
-        ...(machine !== undefined && c === "connected" ? { waiting: away === "left" ? `${machine} couldn't end it yet. Fenir goes on trying.` : `${machine} is out of reach. ${row.stop ? "It is stopped there as soon as it is back." : away === "before" ? "It begins there as soon as it is back." : "It goes on there, and Fenir gets the result when it is back."}` } : row.state === "settled" || c === "connected" ? {}
+        ...(machine !== undefined && c === "connected" ? { waiting: away === "left" ? `${machine} couldn't end it yet. Fenir goes on trying.` : `${machine} is out of reach. ${row.stop ? "It is stopped there as soon as it is back." : away === "before" ? "It begins there as soon as it is back." : "It goes on there, and Fenir gets the result when it is back."}` } : slow.has(id) && c === "connected" ? { waiting: slow.get(id)! } : row.state === "settled" || c === "connected" ? {}
           : { waiting: isOff(row.runner) ? `${withoutLocal}.` : started && c === "disconnected" ? `${kind === "remote" ? name : "The computer"} is out of reach. This may still be running.` : kind === "household" ? says() ?? "This starts in a moment." : `${kind === "remote" ? name : "The computer"} is asleep or away. This starts when it is back.` }),
       }
     },
@@ -232,6 +234,12 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
       const s = server.space(a)
       transaction(s, () => { if (find(s, id)?.state === "queued") settle(s, id, { kind: "refused", why }) })
       changed(a.space, [id])
+    },
+    /** Says why its files take long, or without `why` that they don't any more. */
+    slowed(a: Access, id: string, why?: string): void {
+      if (slow.get(id) === why) return
+      if (why === undefined) slow.delete(id); else slow.set(id, why)
+      if (find(server.space(a), id)) this.tell(a, id)
     },
     /** Whoever waits for it looks again. */
     tell(a: Access, id: string): void { transaction(server.space(a), () => showAgain(server.space(a), id)); changed(a.space, [id]) },

@@ -57,17 +57,27 @@ describe("a second computer", { skip }, () => {
     assert.match((await h.a.answered(h.ana, h.chat)).text, /There is no machine of this name/)
   })
 
-  test("with \"Ask first\" it is asked about by its name, and a yes for always ends when it is removed", { tags: ["computers.run"], timeout: 60_000 }, async (t) => {
+  test("with \"Ask first\" each command there is asked about, and a yes for always is for that one and ends when it is removed", { tags: ["computers.run"], timeout: 60_000 }, async (t) => {
     const h = await home(t, { level: "ask" }), c = await other(t, h)
     await connected(h, c.runner)
     h.a.ai.next.push(run("echo one", "Studio"))
     await h.a.send(h.ana, h.chat, "Go on")
     const q = await h.open(h.chat)
-    assert.deepEqual([q.of, q.value, q.title.endsWith("wants to run a command on Studio."), q.command], ["machine", "Studio", true, "echo one"])
+    assert.deepEqual([q.of, q.value, q.title.endsWith("wants to run a command on Studio.")], ["command", "echo one\n\nOn Studio.", true])
     await h.say(q, "always")
     assert.match((await h.a.answered(h.ana, h.chat)).text, /one/)
     const bot = (await h.a.bots(h.ana))[0]!.id, allowed = async () => (await h.a.ok(h.ana, "GET", `/v1/bots/${bot}/allowed`)).allowed.length
     assert.equal(await allowed(), 1)
+    h.a.ai.next.push(run("echo one", "Studio"))
+    await h.a.send(h.ana, h.chat, "Go on")
+    assert.match((await h.a.answered(h.ana, h.chat)).text, /one/)
+    assert.equal((await h.cards("approval", h.chat)).length, 1, "it was allowed for good")
+    for (const [command, machine] of [["echo two", "Studio"], ["echo one", undefined]] as const) {
+      h.a.ai.next.push(run(command, machine))
+      await h.a.send(h.ana, h.chat, "Go on")
+      await h.say(await h.open(h.chat), "declined")
+      await h.a.answered(h.ana, h.chat)
+    }
     await h.a.ok(h.ana, "DELETE", `/v1/runners/${c.runner}`)
     assert.equal(await allowed(), 0)
   })
@@ -93,6 +103,17 @@ describe("a task's command on a second computer", { skip }, () => {
     await until("its copy to go there too", () => !fs.existsSync(c.work(task)))
   })
 
+  test("goes back to an earlier state there too, when the task's own changes were undone", { tags: ["computers.files"], timeout: 60_000 }, async (t) => {
+    const h = await home(t), c = await other(t, h)
+    await h.add()
+    await connected(h, c.runner)
+    const task = await h.task(write("new.txt", "new\n"), run("cat new.txt", "Studio"), run("rm new.txt"), run("ls", "Studio"))
+    await h.ended(task)
+    const all = h.results(task)
+    assert.match(all[1]!, /exit 0\n<outside>\nnew/)
+    assert.match(all[3]!, /exit 0\n<outside>\ntea\.txt\s*<\/outside>/)
+  })
+
   test("waits while the computer is away, also over a restart, and can be given up", { tags: ["computers.away"], timeout: 90_000 }, async (t) => {
     const h = await home(t), c = await other(t, h)
     await h.add()
@@ -115,6 +136,27 @@ describe("a task's command on a second computer", { skip }, () => {
     c.on()
     await h.ended(task)
     assert.ok(!fs.existsSync(path.join(c.work(task), "no.txt")))
+  })
+
+  test("brings back what it changed, however often Fenir's own computer was away meanwhile", { tags: ["computers.files"], timeout: 90_000 }, async (t) => {
+    const h = await home(t), c = await other(t, h), { now } = Date
+    let ahead = 0
+    t.mock.method(Date, "now", () => now() + ahead)
+    await h.add()
+    await connected(h, c.runner)
+    const task = await h.task(run("while [ ! -f go ]; do sleep 0.1; done; rm go; echo built > out.txt", "Studio")), card = async () => (await h.cards("command", task))[0]
+    await until("it", async () => (await card())?.state === "running")
+    await h.off()
+    fs.writeFileSync(path.join(c.work(task), "go"), "")
+    await until("its end", async () => (await card())!.state === "ended")
+    // Each time it is waited for, that takes a minute.
+    for (let n = 0; n < 16; n++) { ahead += 61_000; await new Promise((f) => setTimeout(f, 250)) }
+    await until("what it waits for", async () => /didn't get through so far/.test((await card())!.why ?? ""))
+    assert.ok(!fs.existsSync(path.join(h.work(task), "out.txt")))
+    h.on()
+    for (let n = 0; n < 100 && !fs.existsSync(path.join(h.work(task), "out.txt")); n++) { ahead += 10_000; await new Promise((f) => setTimeout(f, 250)) }
+    await h.ended(task)
+    assert.match(h.results(task)[0]!, /now in your copy too: out\.txt\.\nexit 0/)
   })
 
   test("keeps its task from ending until what it changed is back", { tags: ["computers.files"], timeout: 60_000 }, async (t) => {
@@ -171,12 +213,15 @@ describe("a task's command on a second computer", { skip }, () => {
     const h = await home(t, { level: "contained" }), c = await other(t, h), go = path.join(c.at, "jobs")
     await h.add()
     await connected(h, c.runner)
-    const task = await h.task(run("while [ ! -f go ]; do sleep 0.1; done; rm go; echo there > tea.txt", "Studio"))
+    const task = await h.task(run("while [ ! -f go ]; do sleep 0.1; done; rm go; echo there > tea.txt; echo new > other.txt", "Studio"), run("cat tea.txt other.txt", "Studio"))
     await until("it to run there", async () => (await h.cards("command", task))[0]?.state === "running")
     fs.writeFileSync(path.join(h.work(task), "tea.txt"), "here\n")
     fs.writeFileSync(path.join(go, h.ana.space, task, "work", "go"), "")
     await h.ended(task)
-    assert.match(h.results(task)[0]!, /What it changed in files didn't come back\. The same places were changed here meanwhile\. It is still there/)
+    const [first, second] = h.results(task), commit = /now in your copy too: other\.txt\. The same places were changed here meanwhile, so these weren't written over: tea\.txt\. The other version is in your copy as the commit ([0-9a-f]{12})\./.exec(first!)?.[1]
+    assert.ok(commit, first)
+    assert.match(second!, /exit 0\n<outside>\nhere\nnew/, "the next one there has what is here")
+    assert.equal(g(h.work(task), "show", `${commit}:tea.txt`), "there", "and nothing that the first one did is lost")
     assert.equal(fs.readFileSync(path.join(h.work(task), "tea.txt"), "utf8"), "here\n")
   })
 })

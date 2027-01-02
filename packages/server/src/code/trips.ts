@@ -7,17 +7,19 @@ import { setTimeout as pause } from "node:timers/promises"
 import { list, object, text } from "@fenir/protocol"
 import type { Chats } from "../chats.ts"
 import { Refused, type Commands } from "../commands.ts"
-import { OutcomeUnknown, type RunnerAsks } from "../runner-asks.ts"
+import { Away, OutcomeUnknown, type RunnerAsks } from "../runner-asks.ts"
 import { whatFailed } from "../log.ts"
 import type { Access, Db, Server } from "../storage.ts"
 import type { Work } from "./work.ts"
 
 /** `start`: the state that goes there. */
 export type Trip = { command: string; chat: string; runner: string; start: string; state: "going" | "there" | "back" | "done"; note: string }
-const lookMs = 1000, mostTries = 5, brought = "Changed there, and now in your copy too:"
+/** What keeps its files from going over can pass, so it is tried again, later each time. It ends once they are there, or the person stops it. */
+const lookMs = 1000, longestMs = 60_000, later = (tries: number) => Math.min(longestMs, lookMs * 2 ** Math.min(tries, 10))
+const changing = "Its files wait, because another command keeps changing the same ones.", failing = "Its files didn't get through so far. Fenir goes on trying.", brought = "Changed there, and now in your copy too:"
 const gone = "The computer was removed from Fenir, so what this changed in files stays there."
 
-export function openTrips(server: Server, chats: Chats, commands: Pick<Commands, "wait" | "release" | "refuse" | "tell">, runnerAsks: Pick<RunnerAsks, "ask" | "connected">, work: Pick<Work, "here" | "of">) {
+export function openTrips(server: Server, chats: Chats, commands: Pick<Commands, "wait" | "release" | "refuse" | "tell" | "slowed">, runnerAsks: Pick<RunnerAsks, "ask" | "connected">, work: Pick<Work, "here" | "of">) {
   const closing = new AbortController(), under = new Map<string, Promise<void>>()
   /** By the task and the computer. */
   const last = new Map<string, Promise<void>>()
@@ -46,6 +48,12 @@ export function openTrips(server: Server, chats: Chats, commands: Pick<Commands,
     return list(object(await ask({ do: "give" }, { signal: closing.signal, part: async (x) => { await to({ do: "given", ...object(x, "part") }) } }), "answer").files, "files", (f) => text(f, "file"))
   }
 
+  /** Once more after a while, unless nobody wants it any more. */
+  async function again(a: Access, db: Db, t: Trip, tries: number, why: string): Promise<boolean> {
+    if (tries > 1) commands.slowed(a, t.command, why)
+    for (const end = Date.now() + later(tries); Date.now() < end; await pause(Math.min(lookMs, Math.max(1, end - Date.now())), undefined, { signal: closing.signal })) if (find(db, t.command)?.state !== t.state) return false
+    return find(db, t.command)?.state === t.state
+  }
   const stateIn = (x: unknown) => text(object(x, "saved").now, "now")
   /** Others of the task that are on that computer now. They work on the same files there, and `start` is the same for all: what both sides had last. */
   const beside = (db: Db, t: Trip) => db.prepare("SELECT * FROM trips WHERE chat = ? AND runner = ? AND command <> ? AND state IN ('there', 'back')").all(t.chat, t.runner, t.command) as Trip[]
@@ -66,8 +74,7 @@ export function openTrips(server: Server, chats: Chats, commands: Pick<Commands,
         const told = [files.length ? `These came along, though they aren't in Git: ${files.join(", ")}.` : "", r.setup ? `The repository's set-up command hasn't run on that computer: ${r.setup}` : ""].filter(Boolean)
         return commands.release(a, t.command, fresh === true && told.length ? `This was the first command of this task there. ${told.join(" ")}` : "")
       }
-      if (tries === mostTries) throw new Refused("Another command of this task keeps changing the same files there")
-      await pause(lookMs, undefined, { signal: closing.signal })
+      if (!await again(a, db, t, tries, changing)) return
     }
   }
   /** What was changed there since `start` comes into the task's copy. Gives the state there, and what the bot has to know. */
@@ -78,8 +85,15 @@ export function openTrips(server: Server, chats: Chats, commands: Pick<Commands,
     const now = stateIn(saved)
     // Over the other computer's connection, so the parts are handed on as they come.
     await runnerAsks.ask(a, t.runner, "code", { do: "pack", repository: { id: r.id, base: r.base, files: [], address: "https://localhost/" }, chat: t.chat, commit: now, known: known(await ask({ do: "known" }, { signal: closing.signal })) }, { signal: closing.signal, part: async (x) => { await ask({ do: "part", trip: t.command, ...object(x, "part") }, { signal: closing.signal }) } })
-    const came = object(await ask({ do: "take", trip: t.command, start: t.start, commit: now }, { signal: closing.signal }), "answer"), files = list(came.files, "files", (f) => text(f, "file")), more = Number(came.more)
-    return { now, words: files.length ? `${brought} ${files.join(", ")}${more ? ` and ${more} more` : ""}.` : "" }
+    const some = (x: unknown, what: string) => list(x, what, (f) => text(f, "file"))
+    for (let tries = 0; ; tries++) {
+      const came = object(await ask({ do: "take", trip: t.command, start: t.start, commit: now }, { signal: closing.signal }), "answer")
+      if (came.late === true) { if (await again(a, chats.open(a), t, tries, changing)) continue; return undefined }
+      const files = some(came.files, "files"), more = Number(came.more), apart = some(came.apart, "apart"), rest = Number(came.restApart)
+      const words = [files.length ? `${brought} ${files.join(", ")}${more ? ` and ${more} more` : ""}.` : "",
+        apart.length ? `The same places were changed here meanwhile, so these weren't written over: ${apart.join(", ")}${rest ? ` and ${rest} more` : ""}. The other version is in your copy as the commit ${now.slice(0, 12)}. See one with git show ${now.slice(0, 12)}:${apart[0]}, and put together what both are for.` : ""].filter(Boolean).join(" ")
+      return { now, words }
+    }
   }
   async function bring(a: Access, db: Db, t: Trip): Promise<string> {
     const came = await fetched(a, t)
@@ -113,13 +127,13 @@ export function openTrips(server: Server, chats: Chats, commands: Pick<Commands,
           else end(now, await bring(a, db, now))
         })
         tries = 0
+        commands.slowed(a, id)
       } catch (e) {
         closing.signal.throwIfAborted()
-        const lost = e instanceof OutcomeUnknown || (e instanceof Refused && !runnerAsks.connected(t.runner))
-        // A lost connection is no reason to give up. Something that fails each time is.
-        if (lost && (!runnerAsks.connected(t.runner) || ++tries < mostTries)) { await pause(lookMs, undefined, { signal: closing.signal }); continue }
-        const why = e instanceof Refused ? e.message.replace(/\.?$/, ".") : "It failed each time."
-        if (!(e instanceof Refused) && !(e instanceof OutcomeUnknown)) console.error(`A command's files didn't arrive: ${whatFailed(e)}`)
+        // A lost connection is no reason to give up, whichever of the two computers it was to.
+        if (e instanceof OutcomeUnknown || e instanceof Away) { await again(a, db, t, tries++, failing); continue }
+        const why = e instanceof Refused ? e.message.replace(/\.?$/, ".") : "It failed."
+        if (!(e instanceof Refused)) console.error(`A command's files didn't arrive: ${whatFailed(e)}`)
         if (t.state === "going") { end(t, ""); commands.refuse(a, id, `The task's files couldn't be brought there. ${why}`) } else end(t, `What it changed in files didn't come back. ${why} It is still there, until the next command of this task on that computer.`)
       }
     }
@@ -128,7 +142,7 @@ export function openTrips(server: Server, chats: Chats, commands: Pick<Commands,
   function start(a: Access, id: string): void {
     const at = `${a.space}/${id}`
     if (under.has(at) || closing.signal.aborted) return
-    under.set(at, run(a, id).catch((e) => { if (!closing.signal.aborted) console.error(`A command's trip ended: ${whatFailed(e)}`) }).finally(() => under.delete(at)))
+    under.set(at, run(a, id).finally(() => { under.delete(at); commands.slowed(a, id) }).catch((e) => { if (!closing.signal.aborted) console.error(`A command's trip ended: ${whatFailed(e)}`) }))
   }
   return {
     start,

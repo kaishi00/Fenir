@@ -192,9 +192,9 @@ const does: Record<string, (x: Asked) => unknown> = {
   },
   /** What was changed on another computer, if those files are still as they `was`. Others may change meanwhile, as under a command that runs. Only files change, nothing is committed. */
   async take(x) {
-    await fetched(x.file)
-    const { now } = await does.save!({ file: `${x.file}.now`, known: [x.was], words: "What wasn't committed yet" }) as { now: string }
-    fs.rmSync(path.join(temporary, `${x.file}.now`), { force: true })
+    if (x.file) await fetched(x.file)
+    const own = `take-${process.pid}`, { now } = await does.save!({ file: `${own}.now`, known: [x.was], words: "What wasn't committed yet" }) as { now: string }
+    fs.rmSync(path.join(temporary, `${own}.now`), { force: true })
     const all = (await git(["diff", "--name-status", "--no-renames", "-z", String(x.was), String(x.now)])).split("\0"), files: string[] = [], come: string[] = []
     const meanwhile = (await git(["diff", "--name-only", "--no-renames", "-z", String(x.was), now])).split("\0").filter(Boolean)
     // A folder there can be a file here by now, so what lies in one counts too.
@@ -204,7 +204,7 @@ const does: Record<string, (x: Asked) => unknown> = {
       if (all[i] === "D") fs.rmSync(path.join(work, all[i + 1]!), { force: true })
       else come.push(all[i + 1]!)
     }
-    const names = path.join(temporary, `${x.file}.names`)
+    const names = path.join(temporary, `${own}.names`)
     if (come.length) try { fs.writeFileSync(names, come.join("\0")); await git(["--literal-pathspecs", "restore", `--source=${x.now}`, "--worktree", `--pathspec-from-file=${names}`, "--pathspec-file-nul"]) } finally { fs.rmSync(names, { force: true }) }
     return { files: files.slice(0, 20), more: Math.max(0, files.length - 20) }
   },

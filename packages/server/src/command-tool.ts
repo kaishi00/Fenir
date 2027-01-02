@@ -21,7 +21,7 @@ import type { Tasks } from "./tasks.ts"
 import type { Work } from "./code/work.ts"
 import { carriesIn } from "./web/carries.ts"
 import type { Trips } from "./code/trips.ts"
-import type { Computers } from "./computers.ts"
+import { onComputer, type Computers } from "./computers.ts"
 import type { Machines } from "./machines.ts"
 import { mayUseWeb, writingIn } from "./web/pages.ts"
 
@@ -186,7 +186,7 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, le
   async function told(a: Access, chat: string, id: string, v: View, wait: (enough: (v: View) => boolean, ms: number) => Promise<View>, news?: AbortSignal): Promise<{ text: string; failed?: true }> {
     const code = codeOf(id), end = v.outcome, c = JSON.parse(chats.open(a).prepare("SELECT command FROM commands WHERE id = ?").get(id)!.command as string) as Command, boxed = c.level === "contained"
     if (!end) return { text: `${v.waiting ? `It hasn't ended. ${v.waiting}` : v.state === "running" ? "It still runs." : "It is about to start."} Its code is ${code}. Call this with the code to wait for it, or to stop it. ${news?.reason === "asked" ? "Another task asks you something. Answer that first. The command goes on." : news?.aborted ? "Something new was said to you meanwhile. End your answer now, so that you can read it. The command goes on." : "Until then you can do something else."}` }
-    if (v.trip && v.trip.state !== "done") return { text: `It is over, and what it changed in files is on its way back from ${v.on}${v.connection === "connected" ? "" : ", which is asleep or away"}. Call this with the code ${code} to wait for that. To go on without it, stop it with the code.` }
+    if (v.trip && v.trip.state !== "done") return { text: `It is over, and what it changed in files is on its way back from ${v.on}${v.connection === "connected" ? "" : ", which is asleep or away"}. ${v.waiting ? `${v.waiting} ` : ""}Call this with the code ${code} to wait for that. To go on without it, stop it with the code.` }
     if (end.kind === "refused") return { text: `It didn't run. ${end.why}`, failed: true }
     const how = (v.trip?.note ? `${v.trip.note}\n` : "") + (boxed && !c.web && c.command && mayUseWeb(chats.open(a), chat) && carriesIn(chats.open(a), chat, c.command) ? `${heldBack(c.hosts)}\n` : "") + (end.kind === "ended" ? `exit ${end.exitCode}` : end.kind === "stopped" ? (end.by === "timeout" ? "Stopped, because its time was over. What it had done stays." : end.by === "disk" ? "Stopped, because there was no room left for its files. What it had done stays." : "Stopped. What it had done stays.")
       : `Nobody knows how it ended, because ${lostBy[end.why]}.${!boxed ? "" : c.web || c.hosts.length ? ` On ${v.on ?? "this computer"} it could change nothing but the folder of this chat. But it may have sent something to a site, so look there and in the folder before you run anything again.` : " It could change nothing but the folder of this chat, so look there before you run anything again."}`)
@@ -282,7 +282,7 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, le
         const may: Question["may"] = ["once", "chat", "always"], giver = worksFor(db, chat)?.giver, whose = giver ? `For ${chats.bot(a, giver).name}, ${bot.name}` : bot.name // "always" is for these two then
         const all = [...wants, ...(x.web ? ["any public site"] : [])].join(", ")
         const q: Question | undefined = there ? (level === "trusted" ? undefined : { of: "machine", value: there.at.name, title: `${whose} wants to run a command on ${there.at.name}.`, may, later })
-          : mustAsk(a, chat) && computer ? { of: "machine", value: computer.name, title: `${whose} wants to run a command on ${computer.name}${all ? ` that reaches ${all}` : ""}.`, may, later }
+          : mustAsk(a, chat) && computer ? { of: "command", value: onComputer(command, computer.name, all), title: `${whose} wants to run a command on ${computer.name}${all ? ` that reaches ${all}` : ""}.`, may, later }
           : mustAsk(a, chat) ? { of: "command", value: all ? `${command}\n\nIt reaches ${all}.` : command, title: `${whose} wants to run a command on Fenir’s computer${all ? ` that reaches ${all}` : ""}.`, may, later }
           : open.length ? { of: "site", value: open.join(" "), title: `${whose} wants to run a command that reaches ${open.length === 1 ? open[0] : `${open.length} sites`}${x.web ? " and can reach any public site" : ""}.`, may, later } : undefined
         id = x.id

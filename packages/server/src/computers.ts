@@ -8,9 +8,11 @@ import { Refused, type Commands } from "./commands.ts"
 import type { Pairing } from "./pairing.ts"
 import { NotFound, transaction, type Access, type Server } from "./storage.ts"
 
+/** What a yes to a command there is for: exactly this one, on that computer. */
+export const onComputer = (command: string, name: string, reaches = ""): string => `${command}\n\nOn ${name}${reaches ? `, it reaches ${reaches}` : ""}.`
 export type Computer = { id: string; name: string; platform: string }
 
-export function openComputers(server: Server, chats: Chats, commands: Pick<Commands, "removeRunner">, pairing: Pick<Pairing, "newCode" | "own">, machines: Pick<Machines, "names">, approvals: Pick<Approvals, "forget">, o: { changed(person: string): void }) {
+export function openComputers(server: Server, chats: Chats, commands: Pick<Commands, "removeRunner">, pairing: Pick<Pairing, "newCode" | "own">, machines: Pick<Machines, "names">, approvals: Pick<Approvals, "forgetAt">, o: { changed(person: string): void }) {
   const list = (a: Access): Computer[] => (server.personalSpace(a.person) === a.space
     ? server.db.prepare("SELECT id, name, platform FROM runners WHERE person = ? AND kind = 'remote' AND fingerprint IS NOT NULL ORDER BY name COLLATE NOCASE").all(a.person) as Computer[] : [])
   const same = (x: string, y: string) => fold(x) === fold(y)
@@ -37,7 +39,7 @@ export function openComputers(server: Server, chats: Chats, commands: Pick<Comma
       commands.removeRunner(id) // or it is refused: Fenir's own can't be
       if (!x) throw new NotFound()
       const db = chats.open(a)
-      transaction(db, () => approvals.forget(db, "machine", x.name))
+      transaction(db, () => approvals.forgetAt(db, x.name))
       o.changed(a.person)
       chats.saved(a.space)
     },

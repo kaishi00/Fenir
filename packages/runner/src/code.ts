@@ -586,15 +586,16 @@ export function openCode(o: { dir: string; shared?: boolean; idleMs?: number; pa
     if (!await has(at, commit, how)) throw new CantDo("What was sent didn't arrive whole")
     return at
   }
-  /** One state as a file in the box of a copy, which has `known`. */
-  async function handIn(at: string, space: string, chat: string, commit: string, known: string[], how: Signal): Promise<string> {
+  /** One state as a file in the box of a copy, which has `known`. None if it is all in there, such as an earlier state. */
+  async function handIn(at: string, space: string, chat: string, commit: string, known: string[], how: Signal): Promise<{ file?: string }> {
+    if (known.length && !(await git(["-C", at, "rev-list", "-1", commit, "--not", ...known], how)).trim()) return {}
     const file = `in-${randomBytes(6).toString("hex")}`, ref = `refs/out/${file}`, bundle = path.join(path.dirname(at), file)
     try {
       await git(["-C", at, "update-ref", ref, commit], how)
       await git(["-C", at, "bundle", "create", "-q", bundle, ref, ...(known.length ? ["--not", ...known] : [])], how)
       const fd = fs.openSync(bundle, "r"), some = Buffer.alloc(1 << 20)
       try { for (let n; (n = fs.readSync(fd, some, 0, some.length, null)) > 0;) await desks.ask(space, chat, { do: "add", file, bytes: some.subarray(0, n).toString("base64") }, how.signal) } finally { fs.closeSync(fd) }
-      return file
+      return { file }
     } finally { fs.rmSync(bundle, { force: true }); await maybe(git(["-C", at, "update-ref", "-d", ref], { signal: closing.signal })).catch(() => {}) }
   }
   /**
@@ -606,7 +607,7 @@ export function openCode(o: { dir: string; shared?: boolean; idleMs?: number; pa
     await git(["-C", at, "update-ref", "--stdin"], { ...how, input: `update refs/tasks/${chat}/head ${commit}\nupdate refs/tasks/${chat}/now ${commit}\n` })
     if (before && w.was !== undefined) {
       const was = commitOf(w.was)
-      if (was !== commit) try { await desks.ask(space, chat, { do: "take", was, now: commit, file: await handIn(at, space, chat, commit, [was], how) }, how.signal) } catch (e) {
+      if (was !== commit) try { await desks.ask(space, chat, { do: "take", was, now: commit, ...await handIn(at, space, chat, commit, [was], how) }, how.signal) } catch (e) {
         if (e instanceof CantDo && /just now/.test(e.message)) return { late: true }
         throw e
       }
@@ -614,7 +615,7 @@ export function openCode(o: { dir: string; shared?: boolean; idleMs?: number; pa
     }
     if (before) {
       const same = before.head === commit
-      await desks.ask(space, chat, { do: "lay", commit, ...(same ? {} : { file: await handIn(at, space, chat, commit, [before.head], how) }) }, how.signal)
+      await desks.ask(space, chat, { do: "lay", commit, ...(same ? {} : await handIn(at, space, chat, commit, [before.head], how)) }, how.signal)
     } else {
       await desks.end(space, chat)
       fs.mkdirSync(job, { recursive: true, mode: 0o700 })
@@ -633,24 +634,38 @@ export function openCode(o: { dir: string; shared?: boolean; idleMs?: number; pa
     for (const name of fs.readdirSync(job)) if (/^listed-/.test(name)) fs.rmSync(path.join(job, name), { force: true })
     return { fresh: !before }
   }
-  /** Here again: what a command changed there since `start` comes into the task's copy, beside what was done in it meanwhile. */
+  /** Here again: what a command changed there since `start` comes into the task's copy, beside what was done in it meanwhile. What was changed in the same places here stays as it is, and the other version is there as a commit. `late`: it changes all the time just now. */
   async function bringBack(space: string, r: Repository, chat: string, w: Fields, how: Signal): Promise<object> {
     const at = await arrived(space, r, w, chat, how), start = commitOf(w.start), now = commitOf(w.commit)
     if (!there(space, chat)) throw new CantDo("The task's copy was cleared meanwhile")
     const same = async (a: string, b: string) => (await git(["-C", at, "rev-parse", `${a}^{tree}`], how)).trim() === (await git(["-C", at, "rev-parse", `${b}^{tree}`], how)).trim()
     // As two that began from there, whatever was committed since.
     const since = async (c: string) => (await git(["-C", at, "commit-tree", `${c}^{tree}`, "-p", start, "-m", "Since then"], { ...how, set: nobody })).trim()
-    if (await same(start, now)) return { files: [], more: 0 }
+    const none = { files: [], more: 0, apart: [], restApart: 0 }, paths = (out: string) => out.split("\0").filter(Boolean)
+    if (await same(start, now)) return none
+    /** All that came, without the files that don't go together. By file, so that a name has one meaning on both sides. */
+    const without = async (mine: string): Promise<{ tree: string; apart: string[] }> => {
+      const changed = async (to: string) => paths(await git(["-C", at, "diff", "--name-only", "--no-renames", "-z", start, to], how)), ours = await changed(mine), theirs = await changed(now)
+      const said = (await git(["-C", at, "merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", "-X", "no-renames", await since(mine), await since(now)], how).catch((e) => { if (e instanceof Failed && e.code === 1 && e.out) return e.out; throw e })), [merged, ...clash] = paths(said)
+      const meets = (x: string, y: string) => x.startsWith(`${y}/`) || y.startsWith(`${x}/`), apart = theirs.filter((f) => clash.some((c) => c === f || meets(c, f)) || ours.some((o) => meets(o, f)))
+      const index = path.join(at, `index-${randomBytes(6).toString("hex")}`), env = { GIT_INDEX_FILE: index }, good = theirs.filter((f) => !apart.includes(f))
+      try {
+        await git(["-C", at, "read-tree", mine], { ...how, env })
+        const there = new Map(paths(await git(["-C", at, "ls-tree", "-r", "-z", merged!], { ...how, most: 256 << 20 })).map((l) => [l.slice(l.indexOf("\t") + 1), l.slice(0, l.indexOf("\t")).split(" ")] as const)), zero = "0".repeat(now.length)
+        await git(["-C", at, "update-index", "-z", "--index-info"], { ...how, env, input: good.map((f) => { const e = there.get(f); return `${e ? `${e[0]} ${e[2]}` : `0 ${zero}`}\t${f}\0` }).join("") })
+        return { tree: (await git(["-C", at, "write-tree"], { ...how, env })).trim(), apart }
+      } finally { fs.rmSync(index, { force: true }); fs.rmSync(`${index}.lock`, { force: true }) }
+    }
     for (let tries = 0; ; tries++) {
       const mine = (await save(space, r, chat, how))!.now
-      const tree = (await git(["-C", at, "merge-tree", "--write-tree", "--name-only", "--no-messages", await since(mine), await since(now)], how).catch((e) => {
-        if (e instanceof Failed && e.code === 1) throw new CantDo("The same places were changed here meanwhile")
-        throw e
-      })).trim().split("\n")[0]!
-      const to = (await git(["-C", at, "commit-tree", tree, "-p", mine, "-m", "From the other computer"], { ...how, set: nobody })).trim()
-      if (await same(mine, to)) return { files: [], more: 0 }
-      try { return await desks.ask(space, chat, { do: "take", was: mine, now: to, file: await handIn(at, space, chat, to, [mine], how) }, how.signal) as object } catch (e) {
-        if (!(e instanceof CantDo) || tries >= 4) throw e // it was changed just then, so once more
+      const clean = await git(["-C", at, "merge-tree", "--write-tree", "--name-only", "--no-messages", await since(mine), await since(now)], how).catch((e) => { if (e instanceof Failed && e.code === 1) return undefined; throw e })
+      const { tree, apart } = clean === undefined ? await without(mine) : { tree: clean.trim().split("\n")[0]!, apart: [] }
+      // With the other version behind it, so that this comes into the copy too.
+      const to = (await git(["-C", at, "commit-tree", tree, "-p", mine, ...(apart.length ? ["-p", now] : []), "-m", "From the other computer"], { ...how, set: nobody })).trim()
+      if (!apart.length && await same(mine, to)) return none
+      try { return { ...(await desks.ask(space, chat, { do: "take", was: mine, now: to, ...await handIn(at, space, chat, to, [mine], how) }, how.signal) as object), apart: apart.slice(0, 20), restApart: Math.max(0, apart.length - 20) } } catch (e) {
+        if (!(e instanceof CantDo) || !/just now/.test(e.message)) throw e
+        if (tries >= 4) return { late: true } // whoever asked tries again later
       }
     }
   }

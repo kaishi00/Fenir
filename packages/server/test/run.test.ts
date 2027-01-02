@@ -10,6 +10,7 @@ import { openRecords } from "../../runner/src/records.ts"
 import { homeFolder, lines, node, tally, until, windows } from "../../runner/test/helpers.ts"
 import { openPairing } from "../src/pairing.ts"
 import type { Role } from "../src/storage.ts"
+import { onComputer } from "../src/computers.ts"
 import { app, model } from "./app.ts"
 
 type Card<K extends Did["kind"]> = Extract<Did, { kind: K }>
@@ -332,10 +333,11 @@ describe("a task that asks before a command", { tags: ["commands.ask"] }, () => 
 
 describe("commands in work that another bot handed over", { tags: ["bot.hand-over"] }, () => {
   /** Nova does it for Ana's first bot. `first` and `second`: what each may do. `web`: whether each may use the web. */
-  async function handed(t: TestContext, first: Bot["commands"], second: Bot["commands"], allowed: boolean, more: object = {}, web = [false, false]) {
+  async function handed(t: TestContext, first: Bot["commands"], second: Bot["commands"], allowed: boolean, more: object = {}, web = [false, false], before: (h: Awaited<ReturnType<typeof home>>, nova: string) => void = () => {}) {
     const h = await home(t, "trusted"), { a, ana, bot } = h, nova = (await a.ok(ana, "POST", "/v1/bots", { id: randomUUID(), name: "Nova", model })).bot as Bot
     const may = (id: string, level: Bot["commands"]) => { a.db(ana).prepare("UPDATE bots SET commands = ? WHERE id = ?").run(level, id) }
     may(nova.id, second)
+    before(h, nova.id)
     for (const [n, id] of [bot.id, nova.id].entries()) a.db(ana).prepare("UPDATE bots SET web = ? WHERE id = ?").run(Number(web[n]), id)
     const { handing } = allowed ? await a.ok(ana, "POST", "/v1/handing", { giver: bot.id, doer: nova.id, of: "commands" }) : { handing: undefined }
     // Without an exception, a bot that may do nothing for a task can't start one, so then it could until just now.
@@ -371,6 +373,17 @@ describe("commands in work that another bot handed over", { tags: ["bot.hand-ove
     assert.deepEqual([q.of, q.command, q.boxed, q.title], ["command", tally(h.tally), true, "For Fenir, Nova wants to run a command on Fenir’s computer that reaches one.test, two.test."])
     const other = await handed(t, "ask", "trusted", false)
     assert.equal((await other.open(other.id)).boxed, undefined)
+  })
+
+  test("always on another computer is for exactly that command and what it reaches there", { tags: ["commands.ask", "commands.box", "computers.run"] }, async (t) => {
+    const runner = randomUUID(), before = (h: Awaited<ReturnType<typeof home>>, nova: string) => {
+      h.a.server.db.prepare("INSERT INTO runners (id, person, name, platform, fingerprint) VALUES (?, ?, 'Studio', 'linux', 'x')").run(runner, h.ana.person)
+      for (const bot of [h.bot.id, nova]) h.a.db(h.ana).prepare("INSERT INTO allowed (bot, chat, of, value, title, at) VALUES (?, NULL, 'command', ?, 'x', 1)").run(bot, onComputer(tally(h.tally), "Studio", "any public site"))
+    }
+    const h = await handed(t, "ask", "contained", false, { machine: "Studio", sites: ["192.168.1.5"] }, [true, true], before), q = await h.open(h.id)
+    assert.deepEqual([q.of, q.value, (await h.cards("command", h.id)).length], ["command", onComputer(tally(h.tally), "Studio", "192.168.1.5, any public site"), 0])
+    await h.say(q, "once")
+    await until("the command", async () => (await h.cards("command", h.id)).length === 1)
   })
 
   test("its box reaches public sites only while both may use the web, and a question about it says so", { tags: ["commands.ask", "commands.box"] }, async (t) => {

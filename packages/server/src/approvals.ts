@@ -200,6 +200,11 @@ export function openApprovals(chats: Chats, now: () => number = Date.now, level:
       const bots = db.prepare("DELETE FROM allowed WHERE of = ? AND value = ? RETURNING bot").all(of, value)
       for (const bot of new Set(bots.map((r) => r.bot as string))) news(db, bot)
     },
+    /** The same for every command on this computer of the person's. */
+    forgetAt(db: Db, name: string): void {
+      const all = db.prepare("SELECT value FROM allowed WHERE of = 'command' UNION SELECT value FROM approvals WHERE of = 'command' AND answer IS NULL").all() as { value: string }[]
+      for (const { value } of all) if (value.includes(`\n\nOn ${name}.`) || value.includes(`\n\nOn ${name}, it reaches `)) this.forget(db, "command", value)
+    },
     /** Also where it was said for one chat only. */
     takeBack(a: Access, bot: string, of: string, value: string, giver: string | null = null): void {
       chats.bot(a, bot)
