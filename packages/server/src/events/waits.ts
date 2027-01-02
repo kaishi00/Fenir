@@ -52,6 +52,8 @@ export function dropTexts(db: Db): boolean {
 }
 /** The chat waits for nothing any more, and hears nothing of that. */
 export const dropWaits = (db: Db, chat: string, now: number): void => { db.prepare("UPDATE event_waits SET over = ?, how = 'dropped' WHERE chat = ? AND over IS NULL").run(now, chat); db.prepare("UPDATE event_waits SET heard = 1 WHERE chat = ? AND heard = 0").run(chat) }
-/** Tasks that sleep, though something that they waited for is over. */
-export const toWake = (db: Db): string[] => db.prepare("SELECT t.chat FROM tasks t WHERE t.state = 'waiting' AND t.why = 'event' AND EXISTS (SELECT 1 FROM event_waits WHERE chat = t.chat AND heard = 0) ORDER BY t.nr").all().map((r) => r.chat as string)
+/** Tasks that sleep, though something that they waited for is over, or all their helpers have ended and they haven't read that. */
+export const toWake = (db: Db): string[] => db.prepare(`SELECT t.chat FROM tasks t WHERE t.state = 'waiting' AND t.why = 'event' AND (EXISTS (SELECT 1 FROM event_waits WHERE chat = t.chat AND heard = 0)
+  OR (EXISTS (SELECT 1 FROM messages WHERE chat = t.chat AND wakes = 2 AND card ->> 'helper' = 1 AND created > (SELECT max(created) FROM messages WHERE chat = t.chat AND sender = 'model'))
+    AND NOT EXISTS (SELECT 1 FROM tasks h JOIN chats c ON c.id = h.chat WHERE c.parent = t.chat AND h.state IN ('queued', 'running', 'waiting')))) ORDER BY t.nr`).all().map((r) => r.chat as string)
 export const woken = (db: Db, chat: string): void => { db.prepare("UPDATE event_waits SET heard = 1 WHERE chat = ? AND heard = 0").run(chat) }

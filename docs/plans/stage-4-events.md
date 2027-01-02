@@ -46,7 +46,8 @@ It is another trigger for tasks as they are, not a system beside them.
   GitHub sends them. A service connected by the person can take this over later.
 - **The states of tasks.** `waiting` with the reason `event`. What the person writes and what
   other tasks ask comes first, and the wait stays. A task that has other reasons to wait
-  isn't woken, and reads it when it goes on. A stopped one is never woken.
+  isn't woken, and reads it when it goes on. A stopped one is never woken. One with helpers goes on with
+  whatever is first, the event or the end of all its helpers.
 - **Rights.** A bot wakes with the tools and permissions that it has then, and with all of
   them. What an event says is marked as from outside and allows nothing.
 - **What is kept.** That something came, from where, of which kind and about what, for 30

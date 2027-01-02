@@ -178,8 +178,8 @@ describe("asking GitHub", { tags: ["event.look"] }, () => {
 describe("a source that Fenir asks", { tags: ["event.look"] }, () => {
   const review: Call = { name: "wait_for", input: { from: "GitHub", what: "a review of PR 12", kind: "review", about: "kai/shop#12" } }, end: Call = { name: "end_task", input: { how: "done" } }
   const shed: Tool = { name: "shed", description: "Opens the shed.", input: { type: "object", properties: {} }, work: true, async run() { return { text: "open" } } } // tasks are only there for work
-  async function home(t: TestContext, asks: boolean, o: { hidden?: true; plan?: (Call | Call[] | string)[] } = {}) {
-    const h = await hub(t), start = Date.now(), time = { now: start }, g = await group(t, { now: () => time.now, github: h.at, ...(o.hidden ? { look: openStanding({ at: h.at, now: () => time.now, isOwner: () => false, signed: async () => undefined }) } : {}), tools: (_l, _a, own) => [shed, ...own.filter((x) => x.name === "wait_for")] })
+  async function home(t: TestContext, asks: boolean, o: { hidden?: true; helpers?: Record<string, (Call | string)[]>; plan?: (Call | Call[] | string)[] } = {}) {
+    const goes = new Map<string, () => void>(), h = await hub(t), start = Date.now(), time = { now: start }, g = await group(t, { now: () => time.now, github: h.at, ...(o.hidden ? { look: openStanding({ at: h.at, now: () => time.now, isOwner: () => false, signed: async () => undefined }) } : {}), tools: (_l, _a, own) => [shed, ...(o.helpers ? [{ ...shed, name: "note", async run(_a: unknown, _c: unknown, i: Json) { await new Promise<void>((r) => goes.set(i.text, r)); return { text: "noted" } } }] : []), ...own.filter((x) => x.name === "wait_for" || x.name === "start_helper")] })
     if (!o.hidden) h.has.set(`${pull}/reviews`, [])
     h.now.date = start
     const { source } = await g.a.ok(g.ana, "POST", "/v1/events/sources", { id: randomUUID(), name: "GitHub", kind: "github", asks })
@@ -189,6 +189,7 @@ describe("a source that Fenir asks", { tags: ["event.look"] }, () => {
       const r = await fetch(`${g.a.base}/v1/events/in/${source.address}`, { method: "POST", body, headers: { connection: "close", "x-github-event": event, "x-github-delivery": randomUUID(), "x-hub-signature-256": `sha256=${createHmac("sha256", source.secret).update(body).digest("hex")}` } })
       assert.equal(r.status, 200)
     }
+    for (const [title, plan] of Object.entries(o.helpers ?? {})) g.a.ai.plans.set(title, plan)
     g.a.ai.plans.set("Ship", o.plan ?? [review, [end], "say Done"])
     const Ship = (await g.starts({ title: "Ship", goal: "follow Ship", then: "Tell them" })).get("Ship")!
     const is = (task: string, why: string) => until(why, async () => (await g.get(task)).task.why === why)
@@ -196,7 +197,9 @@ describe("a source that Fenir asks", { tags: ["event.look"] }, () => {
     /** The minute is over, here and there. */
     const look = (here: number, there = here) => { time.now = start + here; h.now.date = start + there; return g.a.ok(g.ana, "PATCH", `/v1/events/sources/${source.id}`, { asks: true }) }
     const heard = async () => (await g.a.messages(g.ana, Ship)).flatMap((m: any) => (m.from === "fenir" && m.card?.kind === "event" ? [m.text as string] : []))
-    return { ...g, h, later, source, Ship, is, send, look, heard, start, time }
+    /** Lets a helper go on. */
+    const go = async (text: string) => { await until(`the step ${text}`, () => goes.has(text)); goes.get(text)!() }
+    return { ...g, go, h, later, source, Ship, is, send, look, heard, start, time }
   }
   const good = (at: number) => [{ state: "APPROVED", body: "Good", submitted_at: new Date(at).toISOString(), user: { login: "mia" } }]
   test("wakes a task that nothing from outside reaches, without a model until then", async (t) => {
@@ -227,6 +230,32 @@ describe("a source that Fenir asks", { tags: ["event.look"] }, () => {
     await until("its end", async () => (await s.get(s.Ship)).task.state === "done")
     assert.deepEqual((await s.heard()).map((x) => /Sent/.test(x)), [true])
     assert.match(JSON.stringify(s.a.ai.asked), /isn't public.*You wait all the same/)
+  })
+  const helper = (title: string): Call => ({ name: "start_helper", input: { title, goal: `follow ${title}` } }), note = (text: string): Call => ({ name: "note", input: { text } })
+  for (const hidden of [true, false]) test(`goes on with what comes first, the event or the end of its helpers, ${hidden ? "also where it can't be seen" : "where it can"}`, async (t) => {
+    const waits = hidden ? [review, "forgets I wait"] : [review]
+    const s = await home(t, true, { ...(hidden ? { hidden } : {}), helpers: { One: [note("one"), "say One is done"], Two: [note("two"), "say Two is done"] }, plan: [helper("One"), helper("Two"), ...waits, ...waits, "forgets I still wait", [end], "say Done"] })
+    const heard = async () => (await s.a.messages(s.ana, s.Ship)).flatMap((m: any) => (m.from === "fenir" && ["event", "task"].includes(m.card?.kind) ? [m.card.title ?? m.text.split("\n").at(-1)] : []))
+    /** It has given that many answers, heard of that many things, and sleeps. */
+    const asleep = (answers: number, things: number, why: string) => until(why, async () => { const m = (await s.a.messages(s.ana, s.Ship)).filter((x: any) => x.from === "model"); return m.length === answers && m.every((x: any) => x.state !== "writing") && (await heard()).length === things && (await s.get(s.Ship)).task.why === "event" })
+    await asleep(1, 0, "its sleep")
+    await s.send("pull_request_review", sends(review1(s.start, 1, "First")))
+    await asleep(2, 1, "the event, while both helpers work")
+    await s.go("one")
+    await asleep(2, 2, "the first helper, which doesn't wake it while the other one works")
+    await s.go("two")
+    await asleep(3, 3, "the last helper, while it waits for an event too")
+    await s.send("pull_request_review", sends(review1(s.start, 2, "Second")))
+    await until("its end", async () => (await s.get(s.Ship)).task.state === "done")
+    assert.deepEqual(await heard(), ["First", "One", "Two", "Second"])
+  })
+  test("goes on once its helper was stopped, though it waits for an event", async (t) => {
+    const s = await home(t, true, { helpers: { One: [note("one")] }, plan: [helper("One"), review, { name: "wait_for", input: { stop: true } }, [end], "say Done"] })
+    await s.is(s.Ship, "event")
+    const one = () => s.a.db(s.ana).prepare("SELECT c.id, m.id AS message FROM chats c JOIN messages m ON m.chat = c.id WHERE c.title = 'One' AND m.state = 'writing'").get()
+    await until("the helper", async () => one() !== undefined)
+    await s.a.ok(s.ana, "POST", `/v1/chats/${one()!.id}/stop`, { message: one()!.message })
+    await until("its end", async () => (await s.get(s.Ship)).task.state === "done")
   })
   test("stops if its bot finds that it waited for the wrong thing", async (t) => {
     const s = await home(t, true, { hidden: true, plan: [review, { name: "wait_for", input: { stop: true } }, [end], "say Done"] })
