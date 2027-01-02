@@ -2,7 +2,7 @@
 // The addresses are in routes/, one file per area.
 import http from "node:http"
 import type { AddressInfo } from "node:net"
-import { EngineError, type Asker, type Provider } from "@fenir/engine"
+import { EngineError, type Asker, type PlanId, type Provider } from "@fenir/engine"
 import { Told } from "@fenir/protocol"
 import { openAccounts, type Accounts } from "./accounts.ts"
 import { asksOf, openAnswers, type Answers, type Tool } from "./answers.ts"
@@ -17,7 +17,6 @@ import { openBrowser, type BrowserOf } from "./browser.ts"
 import { browserTool } from "./browser-tool.ts"
 import { roomIn } from "./context.ts"
 import { openChats, type Chats } from "./chats.ts"
-import { openChatGPT, type ChatGPT } from "./chatgpt.ts"
 import { openClaude, type Claude } from "./claude.ts"
 import { openChecks } from "./checks.ts"
 import { openPlaces } from "./code/adding.ts"
@@ -48,6 +47,7 @@ import { openPeople, TooSoon, Unsuitable, WrongPassword, type People, type Sessi
 import { openPairing, WrongCode, type Pairing } from "./pairing.ts"
 import { type Access, NotFound, type Server } from "./storage.ts"
 import { openPins, type Pins } from "./pins.ts"
+import { openPlan, type Plan } from "./plans.ts"
 import { openProfile, type Profile } from "./profile.ts"
 import { openReader, type Reader } from "./reader/run.ts"
 import { openJobs, type Jobs } from "./jobs.ts"
@@ -93,7 +93,7 @@ export const onlyToSave = { "cache-control": "no-store", "x-content-type-options
 class OtherSite extends Error {}
 
 export type Context = {
-  server: Server; people: People; commands: Commands; runnerAsks: RunnerAsks; appAsks: RunnerAsks; jobs: Jobs; browser: BrowserOf; work: Work; machines: Machines; views: Views; pairing: Pairing; chatgpt: ChatGPT; claude: Claude
+  server: Server; people: People; commands: Commands; runnerAsks: RunnerAsks; appAsks: RunnerAsks; jobs: Jobs; browser: BrowserOf; work: Work; machines: Machines; views: Views; pairing: Pairing; plans: Record<PlanId, Plan>; claude: Claude
   chats: Chats; accounts: Accounts; shares: Shares; models: Models; pins: Pins; profile: Profile; updates: Updates; answers: Answers; tasks: Tasks; handing: HandingOf; schedules: Schedules; events: Events; follows: FollowUps; wakes: Pick<OpenWakes, "choose"> & { changed(a: Access): void }; reader: Reader; memory: Boundary; asks: AsksOpen; approvals: Approvals; kept: Kept; hearing: Hearing; long: Long; skills: Skills; saves: SkillSaves; meaning: Meaning; notices: Notices; push: WebPush; phones: Phones; web: WebSettings; pages: Pages; admin: Admin; newer: Keeper | undefined; away: AwayOpen
   params: Record<string, string>; query: URLSearchParams; body: unknown; gone: AbortSignal; now: () => number
   /** Where a browser was in the list of updates when it lost the connection. */
@@ -171,7 +171,7 @@ async function read(req: http.IncomingMessage, { largest, as, arrives }: Route, 
 export function serve(server: Server, o: { words?: string; goneAfterMs?: number; newestAgainMs?: number; web?: string; people?: People; vm?: Pick<Vm, "onSay">; runnerAsks?: RunnerAsks; appAsks?: RunnerAsks; standin?: Asker; lookAgainMs?: number; providers?: Partial<Record<Provider, string>>; tryAgainMs?: number[]; claude?: string[]; lookEveryMs?: number; mostMissed?: number; lookUpEveryMs?: number; transports?: Transport[]; pushAt?: string[]; relayAt?: string[]; settleMs?: number; sendsMs?: number; againMs?: number; jobsAgainMs?: number; clockEveryMs?: number; readEveryMs?: number; sweepEveryMs?: number; now?: () => number; tools?: (own: Tool[], long: Long, approvals: Approvals, tasks: Tasks) => Tool[]; meaning?: MeaningOptions; hearing?: HearingOptions; otherMemory?: (a: Access) => OtherMemory | undefined; skills?: Tried; own?: () => string[]; openAt?: { address: string; port: number }; parallelAt?: string; searchMs?: number; atFirstMs?: number; newer?: Keeper; away?: AwayOptions; log?: Pick<Log, "read" | "gone">; look?: Look; lookTriesMs?: number[] } = {}): http.Server {
   const words = openWords(o.words)
   const people = o.people ?? openPeople(server, o.now)
-  const pairing = openPairing(server), commands = openCommands(server, { ...o, save: (a, x) => long.save(a, x), home: () => home(), key: (a, c, chat) => admin.keyFor(a, c, chat), far: (a, c, chat) => machines.refuses(a, c.machine!, levelOf(a, chat), () => approvals.allowed(a, chat, "machine", c.machine!.name) !== undefined || approvals.saidYesTo(a, c.id)), changed: (space) => chats.saved(space) }), runnerAsks = o.runnerAsks ?? openRunnerAsks(server), chatgpt = openChatGPT(server), claude = openClaude(server, o.claude)
+  const pairing = openPairing(server), commands = openCommands(server, { ...o, save: (a, x) => long.save(a, x), home: () => home(), key: (a, c, chat) => admin.keyFor(a, c, chat), far: (a, c, chat) => machines.refuses(a, c.machine!, levelOf(a, chat), () => approvals.allowed(a, chat, "machine", c.machine!.name) !== undefined || approvals.saidYesTo(a, c.id)), changed: (space) => chats.saved(space) }), runnerAsks = o.runnerAsks ?? openRunnerAsks(server), plans = { chatgpt: openPlan("chatgpt", server), grok: openPlan("grok", server) }, claude = openClaude(server, o.claude)
   o.vm?.onSay(commands.sayWhy)
   const chats = openChats(server, o.now), updates = openUpdates(server, people, chats, o)
   const shares = openShares(server, o.now)
@@ -180,7 +180,7 @@ export function serve(server: Server, o: { words?: string; goneAfterMs?: number;
     changed: (a, id) => models.changed(a, id),
   })
   const profile = openProfile(chats, (person) => updates.tell("profile", person), o.now)
-  const models: Models = openModels(server, accounts, shares, chatgpt, claude, (person) => updates.tell("models", person), o)
+  const models: Models = openModels(server, accounts, shares, plans, claude, (person) => updates.tell("models", person), o)
   const remembers = (person: string, itsSkills = false) => { const a = server.access(person, server.personalSpace(person)); updates.tell("memory", person); if (itsSkills) { updates.tell("skills", person); use.changed(a) } reader.remembered(a); changedFor(() => a) }, meaning = openMeaning(server, o.meaning, () => updates.tell("models")), memory = openBoundary(openMemory(server, chats, o.now, remembers, meaning), chats, remembers, o.now, o.otherMemory)
   const onWeb = openWeb(server, { ...o, changed: () => { updates.tell("web"); updates.tell("skills") } }) // what a skill needs may be there now, or no more
   const home = () => [...onWeb.home(), ...o.own?.() ?? []]
@@ -260,7 +260,7 @@ export function serve(server: Server, o: { words?: string; goneAfterMs?: number;
         }
         if (phone && !beforeSignIn.has(r.name)) session()
         const c: Omit<Context, "body"> = {
-          server, people, commands, runnerAsks, appAsks, jobs, browser, work, machines, views, pairing, chatgpt, claude, chats, accounts, shares, models, pins, profile, updates, answers, tasks, handing, schedules, events, follows, wakes: { choose: wakes.choose, changed: (a) => changedFor(() => a) }, reader, memory, asks, approvals, kept, hearing, long, skills, saves, meaning, notices, push, phones, web: onWeb, pages, newer: o.newer, admin, bearer, away, phone, params, query, gone, now: o.now ?? Date.now, arrived, cookie, ownSite, session,
+          server, people, commands, runnerAsks, appAsks, jobs, browser, work, machines, views, pairing, plans, claude, chats, accounts, shares, models, pins, profile, updates, answers, tasks, handing, schedules, events, follows, wakes: { choose: wakes.choose, changed: (a) => changedFor(() => a) }, reader, memory, asks, approvals, kept, hearing, long, skills, saves, meaning, notices, push, phones, web: onWeb, pages, newer: o.newer, admin, bearer, away, phone, params, query, gone, now: o.now ?? Date.now, arrived, cookie, ownSite, session,
           lastEventId: req.headers["last-event-id"] as string | undefined, range: req.headers.range,
           header: (name) => { const h = req.headers[name]; return typeof h === "string" ? h : undefined },
           person: () => session().person,
@@ -312,6 +312,6 @@ export function serve(server: Server, o: { words?: string; goneAfterMs?: number;
   far.emit("listening") // it never does, and only then looks at what takes too long
   const lookUps = openLookUps(server, chats, models, { ...o, counted: tasks.next })
   web.on("listening", () => { void away.start(); void notices.start(); void schedules.start(); void tasks.resume((a) => answers.goOn(a)); void events.resume(); void reader.start(); void kept.start(); void work.start() })
-  web.on("close", () => { void away.close(); far.close(); views.close(); work.close(); runnerAsks.close(); appAsks.close(); schedules.close(); wakes.close(); clearTimeout(soon); notices.close(); lookUps.close(); events.close(); tasks.close(); kept.close(); void hearing.close(); answers.close(); reader.close(); updates.close(); accounts.close(); models.close(); chatgpt.close(); claude.close(); void memory.close(); void long.close(); void meaning.close() })
+  web.on("close", () => { void away.close(); far.close(); views.close(); work.close(); runnerAsks.close(); appAsks.close(); schedules.close(); wakes.close(); clearTimeout(soon); notices.close(); lookUps.close(); events.close(); tasks.close(); kept.close(); void hearing.close(); answers.close(); reader.close(); updates.close(); accounts.close(); models.close(); plans.chatgpt.close(); plans.grok.close(); claude.close(); void memory.close(); void long.close(); void meaning.close() })
   return web
 }
