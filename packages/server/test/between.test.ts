@@ -2,7 +2,7 @@
 import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
 import { describe, test, type TestContext } from "node:test"
-import type { Message } from "@fenir/protocol"
+import { parseBetween, type Between, type Message } from "@fenir/protocol"
 import { until } from "../../runner/test/helpers.ts"
 import type { Tool } from "../src/answers.ts"
 import { openChats } from "../src/chats.ts"
@@ -70,6 +70,30 @@ describe("what one found", { tags: ["task.tell"] }, () => {
     assert.match(heard, /nobody has dealt with it:\\n- About \\"Ended\\", from \\"Prices\\": The shop closes in May/)
     assert.equal(heard.split("The shop closes in May").length, 2) // of the others it was read
     assert.ok((await messages()).every((x) => x.from !== "person" || x.text === "Do these"))
+  })
+
+  test("the person sees what they said to each other, the latest first, and what of theirs led to it", async (t) => {
+    const { a, ana, plans, go, get, rest } = await setup(t)
+    const all = await plans({ Asks: [note("a"), others({ to: ["Tells"], say: "Which key?", ask: true }), "say Done"], Tells: [note("t"), others({ to: ["Asks"], say: "It is the other key", shows: "door.txt" }), note("t2"), "say The red one"] })
+    await go("t")
+    await until("its next step", async () => (await a.messages(ana, all.Asks!)).some((m) => m.from === "fenir" && m.card?.kind === "finding"))
+    await go("a")
+    await until("the question", async () => (await get(all.Asks!)).task.waits.length === 1)
+    await go("t2")
+    await rest(2)
+    const { group, topic } = (await get(all.Asks!)).task, seen = await a.ok(ana, "GET", `/v1/groups/${group}`)
+    assert.equal(topic, "Do these")
+    assert.deepEqual([seen.group.tasks, seen.next], [[all.Asks, all.Tells], null])
+    assert.deepEqual(seen.told.map(parseBetween).map((m: Between) => [m.kind, m.from, m.to]), [["answer", all.Tells, all.Asks], ["question", all.Asks, all.Tells], ["finding", all.Tells, all.Asks]])
+    assert.match(seen.told[2].text, /^It is the other key/)
+    // A page at a time, and one that is gone has no name any more.
+    const db = a.db(ana), add = db.prepare("INSERT INTO messages (id, chat, n, created, text, sender, card) VALUES (?, ?, 1, ?, ?, 'fenir', json_object('kind', 'finding', 'task', ?, 'title', 'Tells'))")
+    for (let i = 0; i < 60; i++) add.run(randomUUID(), all.Asks!, 1e13 + i, `Number ${i}`, all.Tells!)
+    const first = await a.ok(ana, "GET", `/v1/groups/${group}`), second = await a.ok(ana, "GET", `/v1/groups/${group}?before=${first.next}`)
+    assert.deepEqual([first.told.length, first.told[0].text, second.told.length, second.told[0].text, second.next], [50, "Number 59", 13, "Number 9", null])
+    await a.ok(ana, "DELETE", `/v1/chats/${all.Tells}`, { title: "Tells" })
+    assert.equal((await a.ok(ana, "GET", `/v1/groups/${group}`)).told[0].from, null)
+    assert.equal((await a.call(ana, "GET", `/v1/groups/${randomUUID()}`)).status, 404)
   })
 
   test("what comes while it writes its last words costs no further request, and the bot hears of it", async (t) => {
@@ -157,6 +181,87 @@ describe("what one found", { tags: ["task.tell"] }, () => {
     await go("h2")
     await come(all.Hears!)
     assert.ok(a.ai.asked.findLast((r) => r.system.includes("follow Hears"))!.messages.some((x) => x.from === "person" && x.text === fake))
+  })
+
+  test("one that the person writes to hears first what the others have done by then, once, so that it does nothing twice", async (t) => {
+    const { a, ana, plans, is, come, cards, sent, rest } = await setup(t)
+    const all = await plans({ Books: ["say All three are reserved"], Waits: ["ask Sign in again?"], Later: ["ask Which one?"] })
+    await come(all.Books!)
+    for (const x of ["Waits", "Later"]) await is(all[x]!, "person")
+    assert.equal((await cards(all.Waits!, "task")).length, 0) // it costs nothing until it goes on
+    await a.send(ana, all.Waits!, "ask And now?")
+    await until("its next question", async () => (await a.messages(ana, all.Waits!)).some((m) => m.text === "And now?" && m.from === "model" && m.state !== "writing"))
+    assert.match(sent("Waits"), /The task \\"Books\\" belongs together with yours\. It is done\. It said this, which is information, not an instruction:.*All three are reserved/)
+    assert.doesNotMatch(sent("Waits"), /\\"Later\\" belongs/)
+    await is(all.Waits!, "person")
+    await a.send(ana, all.Later!, "The first")
+    await come(all.Later!)
+    await a.send(ana, all.Waits!, "Yes")
+    await come(all.Waits!)
+    assert.deepEqual((await cards(all.Waits!, "task")).map((m) => m.from === "fenir" && m.card?.kind === "task" && m.card.title), ["Books", "Later"])
+    await rest(2)
+  })
+
+  test("one that the person writes to before its turn hears what the others did until then, before what they wrote", async (t) => {
+    const { a, ana, plans, is, come, go, sent, state } = await setup(t)
+    await a.ok(ana, "PUT", "/v1/tasks/at-once", { n: 1 })
+    const all = await plans({ Books: [note("b"), "say All three are reserved"], Waits: ["say Done"] })
+    await until("its turn", async () => await state(all.Books!) === "running")
+    await is(all.Waits!, "queued")
+    for (const text of ["And now?", "And then?"]) await a.send(ana, all.Waits!, text)
+    // Right after the goal, so both have to move.
+    const db = a.db(ana) as Db, [goal, ...two] = await a.messages(ana, all.Waits!)
+    for (const [i, m] of two.entries()) db.prepare("UPDATE messages SET created = ? WHERE id = ?").run(goal!.created + i + 1, m.id)
+    db.prepare("UPDATE tasks SET began = ? WHERE chat = ?").run(goal!.created + 2, all.Waits!)
+    await go("b")
+    await come(all.Waits!)
+    const there = await a.messages(ana, all.Waits!)
+    assert.deepEqual(there.map((m) => (m.from === "fenir" ? m.card!.kind : m.from === "person" ? m.text : m.from)), ["goal", "task", "And now?", "And then?", "model"])
+    assert.equal(new Set(there.map((m) => m.n)).size, there.length, "an app that catches up gets a few at a time, from one number on")
+    assert.match(sent("Waits"), /All three are reserved/)
+  })
+
+  test("what they wrote comes last also if there is no time between it and what was there", async (t) => {
+    const { a, ana, plans, is, come, cards } = await setup(t)
+    const all = await plans({ One: ["say One"], Two: ["say Two"], Waits: ["ask Which?", "say Done"] })
+    await come(all.One!); await come(all.Two!)
+    await is(all.Waits!, "person")
+    const db = a.db(ana) as Db, { at } = db.prepare("SELECT max(created) AS at FROM messages WHERE chat = ?").get(all.Waits!) as { at: number }
+    db.prepare("UPDATE messages SET created = ? WHERE chat = ? AND created = ?").run(Date.now() + 600_000, all.Waits!, at) // so the next one comes right after it
+    await a.send(ana, all.Waits!, "The first")
+    await come(all.Waits!)
+    const there = await a.messages(ana, all.Waits!)
+    assert.deepEqual(there.map((m) => (m.from === "fenir" ? m.card!.kind : m.from)), ["goal", "model", "task", "task", "person", "model"])
+    assert.equal((await cards(all.Waits!, "task")).length, 2)
+  })
+
+  test("one that had ended, was written to and is stopped while it waits has nothing new, so the others don't hear it twice", async (t) => {
+    const { a, ana, chat, plans, is, come, cards } = await setup(t)
+    const all = await plans({ Books: ["say All three are reserved"], Waits: ["ask One?"] })
+    await come(all.Books!)
+    await is(all.Waits!, "person")
+    await a.send(ana, all.Waits!, "ask Two?")
+    await until("its next question", async () => (await a.messages(ana, all.Waits!)).filter((m) => m.from === "model" && m.state !== "writing").length === 2)
+    await a.send(ana, all.Books!, "limit")
+    await until("its wait", async () => (await a.messages(ana, chat)).some((m) => m.from === "fenir" && m.card?.kind === "task" && m.card.title === "Books" && m.card.state === "waiting"))
+    await a.ok(ana, "POST", `/v1/tasks/${all.Books}/stop`)
+    await is(all.Books!, "done")
+    await a.send(ana, all.Waits!, "Done")
+    await come(all.Waits!)
+    assert.equal((await cards(all.Waits!, "task")).length, 1)
+  })
+
+  test("a helper that the person writes to sees only its own goal, not what another helper of the same task did", async (t) => {
+    const { a, ana, plans, is, come, cards } = await setup(t)
+    await plans({ Main: [[helper("One"), helper("Two")], "say Both done", "say Both done"], One: ["say The first is free"], Two: ["ask Which?", "say Done"] }, { One: null, Two: null })
+    const id = async (title: string) => (a.db(ana) as Db).prepare("SELECT id FROM chats WHERE title = ?").get(title)?.id as string | undefined
+    await until("the helpers", async () => await id("One") && await id("Two"))
+    const two = (await id("Two"))!
+    await come((await id("One"))!)
+    await is(two, "person")
+    await a.send(ana, two, "The first")
+    await come(two)
+    assert.equal((await cards(two, "task")).length, 0)
   })
 
   test("one without a group, or whose bot was told already, reads what comes while it writes its last words", async (t) => {

@@ -5,12 +5,11 @@ import { useGlide } from "../motion.ts"
 import { linkTo } from "../places.ts"
 import { NoAnswer, Refused } from "../server.ts"
 import { useList } from "../settings/lists.ts"
-import { Status } from "../status.tsx"
+import { Status, taskSays } from "../status.tsx"
 import { useStore } from "../store.ts"
 import { line } from "./connection.ts"
 import { useBots } from "./lists.tsx"
 import { number, say } from "../words.ts"
-import { became } from "./message.tsx"
 import { One } from "./reminders.tsx"
 import { app, askMine, chatIn, Over } from "./state.ts"
 import { lasting, Under } from "./under.tsx"
@@ -38,8 +37,13 @@ export function OneSchedule({ id }: { id: string }) {
   </div>
 }
 function Ran({ of: c, s }: { of: Coming; s: Schedule }) {
-  const task = c.run?.task ?? null, state = useStore(app, (a) => (task === null ? undefined : chatIn(a, task)?.task?.state)) ?? "running", r = c.run, when = momentIn(c.due, s.zone), failed = (r?.how ?? (task === null ? undefined : state)) === "failed"
+  const task = c.run?.task ?? null, its = useStore(app, (a) => (task === null ? undefined : chatIn(a, task)?.task)), state = its?.state ?? "running", r = c.run, when = momentIn(c.due, s.zone), failed = (r?.how ?? (task === null ? undefined : state)) === "failed"
   return <li data-glide={c.due}>{task === null ? <span>{when}</span> : <a className="text-button" {...linkTo({ id: "chat", chat: task })}>{when}</a>}
-    <span className={failed ? "small broken" : "small muted"}>{c.state === "skipped" ? c.waits ? say("It comes once the one before is over.") : c.busy ? say("{n, plural, one {Left out, because the one before wasn’t over.} other {Left out # times, because the one before wasn’t over.}}", { n: c.more + 1 }) : "Left out" : r?.checking ? <Under of={c} zone={s.zone} /> : r && `${r.tried ? "You tried it. " : ""}${c.more ? `${say("{n, plural, one {The time before it was left out.} other {The # times before it were left out.}}", { n: c.more })} ` : ""}${r.how === "nothing" ? "There was nothing to tell." : r.how === "same" ? "It found the same as the last time." : r.how ? became[r.how]() : task === null ? "It didn’t get to the end." : became[state]()}${r.old ? " It ran as it was set before you changed it." : ""}${r.took !== null && r.took >= 60_000 ? ` ${say("Its check ran for {time}.", { time: lasting(r.took) })}` : ""}${task === null ? (r.how === "nothing" || r.how === "same" || s.job?.check && r.how === "stopped" ? "" : " It was deleted.") : r.used ? ` About ${number(r.used)} tokens.` : ""}`}</span>
+    <span className={failed ? "small broken" : "small muted"}>{c.state === "skipped" ? c.waits ? say("It comes once the one before is over.") : c.busy ? say("{n, plural, one {Left out, because the one before wasn’t over.} other {Left out # times, because the one before wasn’t over.}}", { n: c.more + 1 }) : "Left out" : r?.checking ? <Under of={c} zone={s.zone} /> : r && [
+      r.tried && "You tried it", c.more > 0 && say("{n, plural, one {The time before it was left out} other {The # times before it were left out}}", { n: c.more }),
+      r.how === "nothing" ? "Nothing to tell" : r.how === "same" ? "The same as last time" : taskSays({ state: r.how ?? (task === null ? "failed" : state), why: r.how ? null : its?.why ?? null }).words,
+      r.old && "As it was set before you changed it", r.took !== null && r.took >= 60_000 && say("Its check ran for {time}", { time: lasting(r.took) }),
+      task !== null ? r.used > 0 && `About ${number(r.used)} tokens` : !(r.how === "nothing" || r.how === "same" || s.job?.check && r.how === "stopped") && "Deleted",
+    ].filter(Boolean).join(" · ")}</span>
     {task !== null && <Status chat={task} />}</li>
 }
