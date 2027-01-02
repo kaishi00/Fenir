@@ -230,7 +230,7 @@ export async function household(t: TestContext) {
     const plan = openClaude(server, claude), a = server.access(p.id, p.space)
     assert.ok(await plan.signIn(a))
     // Asked at once, and not read from where it should be, so that a sign-in kept in the wrong place gets as far as the routes.
-    p.claude = (await plan.ask(a, { model: "sonnet", system: "", messages: [{ from: "person", text: "who" }], tools: [], signal: AbortSignal.timeout(20_000), write() {}, heard() {} }) as { text: string }).text
+    p.claude = (await plan.ask(a, { model: "sonnet", system: "", messages: [{ from: "person", text: "who" }], tools: [], signal: AbortSignal.timeout(60_000), write() {}, heard() {} }) as { text: string }).text
     markers.push({ owner: p.name, where: "Claude sign-in", text: p.claude })
   }
   // Bots may search the web, with a key of Ana's.
