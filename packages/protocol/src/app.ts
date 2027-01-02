@@ -205,15 +205,19 @@ export type Message = { id: string; chat: string; n: number; created: number; te
  * the model showed of its thinking took. `ms`: from the beginning to the end of the last step. `now`: the step that is under way. All steps one by one: "/steps".
  */
 export type Work = { tools: { tool: string; times: number }[]; thought?: number; ms: number; now?: { tool: string | null; of: string | null; started: number } }
+/** What is known of a command whose wait a restart of Fenir ended. */
+const cuts = ["goes-on", "begins", "stopping", "over", "refused", "unknown"] as const
+export type Cut = (typeof cuts)[number]
 /**
  * One step of an answer. `started` and `ms` are left out for one from before they were kept, and `ms` for one that hasn't ended.
  * "thought": what the model showed of its thinking. "said": what it told the person before it went on, as a part of the message's text.
  * "tool": `of`: what exactly it was for, such as the command, the address or the words of a search, null if there is nothing to show. `command`: the one that this ran, by its ID in `did`.
+ * `cut`: it waited for `command`, which can be of an earlier answer, and a restart of Fenir ended only that wait. It says what was known of the command when the steps were asked for.
  */
 export type AnswerStep = { started?: number; ms?: number } & (
   | { kind: "thought"; text: string }
   | { kind: "said"; start: number; length: number }
-  | { kind: "tool"; tool: string; of: string | null; failed?: true; command?: string }
+  | { kind: "tool"; tool: string; of: string | null; failed?: true; command?: string; cut?: Cut }
 )
 /**
  * How far a file is. "stalled": nothing of it came for a while, so it is still on the device it comes from. "reading": it is here, and Fenir
@@ -575,7 +579,7 @@ export const parseSteps = (x: unknown): AnswerStep[] => list(object(x, "answer")
   if (s.kind === "thought") return { ...all, kind: s.kind, text: text(s.text, "text") }
   if (s.kind === "said") return { ...all, kind: s.kind, start: integer(s.start, "start"), length: integer(s.length, "length") }
   if (s.kind !== "tool") return undefined
-  return { ...all, kind: s.kind, tool: text(s.tool, "tool"), of: s.of === null ? null : text(s.of, "of"), ...(s.failed === true ? { failed: true as const } : {}), ...(s.command === undefined ? {} : { command: id(s.command, "command") }) }
+  return { ...all, kind: s.kind, tool: text(s.tool, "tool"), of: s.of === null ? null : text(s.of, "of"), ...(s.failed === true ? { failed: true as const } : {}), ...(s.command === undefined ? {} : { command: id(s.command, "command") }), ...(cuts.includes(s.cut as Cut) ? { cut: s.cut as Cut } : {}) }
 }).filter((s) => s !== undefined)
 
 const updates = ["start", "start-over", "far-behind", "bot", "bot-gone", "chat", "message", "text", "gone", "pins", "changed"] as const
