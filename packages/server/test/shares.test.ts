@@ -126,7 +126,7 @@ describe("a shared model", { tags: ["models.shared"] }, () => {
     const { a, ana, ben, at } = await house(t, (ben) => [{ person: ben.person, tokens: 100, days: 1 }]), shares = openShares(a.server)
     const [his] = shares.others(a.server.access(ben.person, ben.space))
     // By itself it would come to this much. Nothing is counted for a request that is taken back.
-    const goes = (tokens: number, beside: boolean) => { const id = randomUUID(); try { shares.begin(his!, ben.person, id, tokens, beside).done(); shares.counted(id, undefined); return true } catch (e) { assert.match((e as Error).message, /kept for chats and tasks/); return false } }
+    const goes = (tokens: number, beside: boolean, work = "summary one") => { const id = randomUUID(); try { shares.begin(his!, ben.person, id, tokens, beside ? work : undefined).done(); shares.counted(id, undefined); return true } catch (e) { assert.match((e as Error).message, /kept for chats and tasks/); return false } }
     assert.deepEqual([goes(80, true), goes(81, true), goes(81, false)], [true, false, true])
     await a.ok(ana, "PUT", `${at}/share`, { kept: 50 })
     assert.deepEqual([goes(50, true), goes(51, true)], [true, false])
@@ -145,8 +145,13 @@ describe("a shared model", { tags: ["models.shared"] }, () => {
     await a.ok(ana, "PUT", `${at}/share`, { kept: 99 })
     assert.deepEqual(await stuck(), [{ person: ben.person, needs: 3600 }], "and too much kept doesn't")
     a.server.db.prepare("DELETE FROM uses").run()
+    assert.ok(goes(52, true, "notice another"))
+    assert.deepEqual(await stuck(), [{ person: ben.person, needs: 3600 }], "other work that goes doesn't hide it")
     assert.ok(goes(52, true))
-    assert.equal(await stuck(), undefined, "something went")
+    assert.equal(await stuck(), undefined, "it went")
+    assert.ok(!goes(3600, true))
+    a.server.db.prepare("UPDATE stuck SET at = 0").run()
+    assert.equal(await stuck(), undefined, "it isn't tried any more")
     await a.ok(ana, "PUT", `${at}/share`, { kept: 0, limits: [{ person: ben.person, tokens: 100, days: 1 }] })
     assert.deepEqual([goes(100, true), goes(101, true)], [true, true])
     assert.deepEqual(parseAccounts(await a.ok(ana, "GET", "/v1/accounts"))[0]!.share, { limits: [{ person: ben.person, tokens: 100, days: 1 }], fast: false, kept: 0 })

@@ -96,11 +96,11 @@ export function openModels(server: Server, accounts: Accounts, shares: Shares, o
   /** Someone else's account. What is wrong with it is said to nobody but its owner. */
   /** A summary has at most 2,000 tokens, and a model may write some more. */
   const mostWritten = 3000
-  async function askShared(a: Access, s: Shared, id: string, r: AskRequest, beside: boolean): Promise<Answer | Wait> {
+  async function askShared(a: Access, s: Shared, id: string, r: AskRequest, beside: string | undefined): Promise<Answer | Wait> {
     // The owner shares what is on their list, though the address may have more.
     if (!savedList(server.space(s.owner), s.account)?.some((m) => m.id === r.model)) throw new EngineError("unknown-model", "This model isn't there any more. Choose another one.")
-    const estimate = server.space(a).prepare("SELECT estimate FROM requests WHERE id = ?").get(id)!.estimate as number
-    const { signal, done } = shares.begin(s, a.person, id, beside ? estimate + mostWritten : estimate, beside)
+    const { estimate, purpose } = server.space(a).prepare("SELECT estimate, purpose FROM requests WHERE id = ?").get(id) as { estimate: number; purpose: string }
+    const { signal, done } = shares.begin(s, a.person, id, beside ? estimate + mostWritten : estimate, beside && `${purpose} ${beside}`)
     const off = Promise.withResolvers<never>()
     signal.addEventListener("abort", () => off.reject(signal.reason), { once: true })
     try {
@@ -204,7 +204,7 @@ export function openModels(server: Server, accounts: Accounts, shares: Shares, o
         if (ref.account === "claude") return await claude.ask(a, request)
         if (ref.account === "stand-in" && o.standin) return await o.standin.ask(request)
         const s = sharedWith(a, ref.account)
-        return await (s ? askShared(a, s, id, request, beside) : askAccount(a, ref.account, request))
+        return await (s ? askShared(a, s, id, request, beside ? about : undefined) : askAccount(a, ref.account, request))
       } catch (e) {
         // Perhaps the model lost what was chosen, or what it did by itself. Then the next message goes without it.
         const s = (effort || fast || m?.effort) && e instanceof EngineError && e.reason === "refused" ? sources(a).find((s) => s.account === ref.account) : undefined

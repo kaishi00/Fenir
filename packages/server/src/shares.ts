@@ -13,8 +13,8 @@ export interface Shares {
   forget(a: Access, account: string): void
   /** What someone else shares with the person of `a`, with the access it is used by. */
   others(a: Access): Shared[]
-  /** Saves that a request is about to be sent. Throws if the person has reached their limit. The one that crosses it still goes. `beside`: nobody asked for it, so it leaves alone what the owner keeps of a limit. `signal` ends when it isn't shared any more. */
-  begin(s: Shared, person: string, request: string, estimate: number, beside?: boolean): { signal: AbortSignal; done: () => void }
+  /** Saves that a request is about to be sent. Throws if the person has reached their limit. The one that crosses it still goes. `beside`: which work it is for that nobody asked for, so it leaves alone what the owner keeps of a limit. `signal` ends when it isn't shared any more. */
+  begin(s: Shared, person: string, request: string, estimate: number, beside?: string): { signal: AbortSignal; done: () => void }
   /** What a request came to, now or when it was looked up later. Without a count it cost nothing. */
   counted(request: string, count: Count | undefined): void
   /** `since`: or the last 30 days. `zone`: whose days, such as Europe/Berlin. */
@@ -45,7 +45,7 @@ export function openShares(server: Server, now: () => number = Date.now): Shares
     of(a, account) {
       const row = db.prepare("SELECT shared, fast, kept FROM shares WHERE space = ? AND account = ?").get(a.space, account)
       if (!row?.shared) return null
-      const stuck = db.prepare("SELECT person, needs FROM limits WHERE space = ? AND account = ? AND needs * 100 > (100 - ?) * tokens ORDER BY rowid").all(a.space, account, row.kept!) as { person: string; needs: number }[]
+      const stuck = db.prepare("SELECT l.person, max(s.needs) AS needs FROM stuck s JOIN limits l USING (space, account, person) WHERE space = ? AND account = ? AND s.needs * 100 > (100 - ?) * l.tokens AND s.at > ? GROUP BY l.person ORDER BY l.rowid").all(a.space, account, row.kept!, now() - 2 * day) as { person: string; needs: number }[]
       return { ...(row.kept && stuck.length ? { stuck } : {}), fast: !!row.fast, kept: row.kept as number, limits: db.prepare("SELECT person, tokens, days FROM limits WHERE space = ? AND account = ? ORDER BY rowid").all(a.space, account) as Limit[] }
     },
     set(a, account, on, { limits, fast, kept } = {}) {
@@ -64,13 +64,13 @@ export function openShares(server: Server, now: () => number = Date.now): Shares
         if (fast !== undefined) db.prepare("UPDATE shares SET fast = ? WHERE space = ? AND account = ?").run(Number(fast), a.space, account)
         if (kept !== undefined) db.prepare("UPDATE shares SET kept = ? WHERE space = ? AND account = ?").run(kept, a.space, account)
         if (!limits) return
-        const needs = new Map(db.prepare("DELETE FROM limits WHERE space = ? AND account = ? RETURNING person, needs").all(a.space, account).map((r) => [r.person, r.needs]))
-        for (const l of limits) db.prepare("INSERT INTO limits (space, account, person, tokens, days, needs) VALUES (?, ?, ?, ?, ?, ?)").run(a.space, account, l.person, l.tokens, l.days, needs.get(l.person) ?? null)
+        db.prepare("DELETE FROM limits WHERE space = ? AND account = ?").run(a.space, account)
+        for (const l of limits) db.prepare("INSERT INTO limits (space, account, person, tokens, days) VALUES (?, ?, ?, ?, ?)").run(a.space, account, l.person, l.tokens, l.days)
       })
       if (on === false) end(a, account)
     },
     forget(a, account) {
-      transaction(db, () => { for (const table of ["shares", "limits", "uses"]) db.prepare(`DELETE FROM ${table} WHERE space = ? AND account = ?`).run(a.space, account) })
+      transaction(db, () => { for (const table of ["shares", "limits", "uses", "stuck"]) db.prepare(`DELETE FROM ${table} WHERE space = ? AND account = ?`).run(a.space, account) })
       end(a, account)
     },
     others(a) {
@@ -86,17 +86,17 @@ export function openShares(server: Server, now: () => number = Date.now): Shares
           const uses = db.prepare(`SELECT started, ${spent} AS tokens FROM uses WHERE space = ? AND account = ? AND person = ? AND started > ? ORDER BY started`).all(owner.space, account, person, at - window) as { started: number; tokens: number }[]
           let left = uses.reduce((n, u) => n + u.tokens, 0)
           const kept = beside ? db.prepare("SELECT kept FROM shares WHERE space = ? AND account = ?").get(owner.space, account)!.kept as number : 0
-          const most = (100 - kept) * limit.tokens, needs = (n: number | null) => db.prepare("UPDATE limits SET needs = ? WHERE space = ? AND account = ? AND person = ? AND needs IS NOT ?").run(n, owner.space, account, person, n)
+          const most = (100 - kept) * limit.tokens
           // It is tried again later. One that no waiting helps is shown to the owner, who can change that.
-          if (kept && estimate * 100 > most) needs(estimate)
+          if (beside && kept && estimate * 100 > most) db.prepare("INSERT INTO stuck (space, account, person, work, needs, at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET needs = excluded.needs, at = excluded.at").run(owner.space, account, person, beside, estimate, at)
           if (kept && (left + estimate) * 100 > most) return new Refused("Part of the limit on this model is kept for chats and tasks, and this would have used some of it.")
           if (left >= limit.tokens) {
             // It opens once enough of them are too long ago to count.
             const last = uses.find((u) => (left -= u.tokens) < limit.tokens)!
             throw new Later(`You have reached the limit that ${from} set for you on this model. It opens again in about ${wait(last.started + window - at)}.`, last.started + window)
           }
-          if (beside) needs(null)
         }
+        if (beside) db.prepare("DELETE FROM stuck WHERE space = ? AND account = ? AND person = ? AND (work = ? OR at < ?)").run(owner.space, account, person, beside, at - 2 * day)
         db.prepare("INSERT INTO uses (request, space, account, person, started, counted, estimate) VALUES (?, ?, ?, ?, ?, 'unknown', ?)").run(request, owner.space, account, person, at, Math.max(1, estimate))
         return undefined
       })
