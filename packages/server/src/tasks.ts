@@ -267,11 +267,11 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
    * each has a moment of its own before its time is up, as far as can be from those of the others, and never sooner than it had waited the last time.
    */
   function waitAfter(broke: number): number {
-    const wait = afterBreaks(broke), from = now(), parts = 256
+    const wait = afterBreaks(broke), least = Math.max(wait / 4, afterBreaks(Math.min(broke - 1, 6))), from = now(), parts = 256 // after six it had waited as long as it can below an hour
     if (!wait) return 0
     let best = wait, most = -1
-    for (let i = parts; i >= parts / 4; i--) {
-      const at = wait * i / parts, far = Math.min(...apart.map((x) => Math.abs(x - from - at)))
+    for (let i = 0; i <= parts; i++) {
+      const at = Math.round(wait - (wait - least) * i / parts), far = Math.min(...apart.map((x) => Math.abs(x - from - at)))
       if (far > most) [best, most] = [at, far]
     }
     apart.push(from + best)

@@ -1098,12 +1098,14 @@ describe("a stop of the server", { tags: ["task.recover"] }, () => {
   test("no two of them go on at the same moment, also if one broke down more often, and none waits longer for the others", (t) => {
     const server = openServer(folder(t))
     t.after(() => server.close())
-    const { waitAfter } = openTasks(server, openChats(server), () => 0), all = [3, 2, 2, 2, 2, 2].map(waitAfter), least = (x: number[]) => Math.min(...x.toSorted((a, b) => a - b).map((n, i, a) => (i ? n - a[i - 1]! : Infinity)))
+    let time = 0
+    const { waitAfter } = openTasks(server, openChats(server), () => (time += 20)), all = [3, 2, 2, 2, 2, 2].map(waitAfter), least = (x: number[]) => Math.min(...x.toSorted((a, b) => a - b).map((n, i, a) => (i ? n - a[i - 1]! : Infinity)))
     assert.equal(waitAfter(1), 0)
     assert.deepEqual(all.slice(0, 2), [32_000, 2000])
     assert.ok(all.slice(1).every((x) => x >= 2000 && x <= 8000) && least(all) >= 700, String(all))
     const more = Array.from({ length: 100 }, () => waitAfter(9))
-    assert.ok(more.every((x) => x >= 900_000 && x <= 3600_000) && least(more) >= 10_000, String(more))
+    assert.ok(more.every((x) => x >= 2048_000 && x <= 3600_000) && least(more) >= 5000, String(more))
+    assert.ok([...all, ...more].every(Number.isInteger), "the database takes no other")
   })
 
   test("restarts on purpose never hold up a task", async (t) => {
