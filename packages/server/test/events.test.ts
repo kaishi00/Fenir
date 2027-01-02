@@ -2,7 +2,7 @@
 import assert from "node:assert/strict"
 import { createHmac, randomUUID } from "node:crypto"
 import { describe, test, type TestContext } from "node:test"
-import type { EventSource, Message } from "@fenir/protocol"
+import { parseOutside, type EventSource, type Message } from "@fenir/protocol"
 import { until } from "../../runner/test/helpers.ts"
 import type { Tool } from "../src/answers.ts"
 import { aboutOf, isSigned, readGitHub } from "../src/events/github.ts"
@@ -178,6 +178,22 @@ describe("a restart", { tags: ["event.recover"] }, () => {
     await s.send(reviewed("Good"))
     await s.come(Ship!)
   })
+})
+
+test("what is connected, what came from it and what is waited for is there to see, and each can be ended", { tags: ["event.connect"] }, async (t) => {
+  const s = await setup(t), shop = await s.source(s.ana, "Shop", "other", { signed: false }), { Ship } = await s.plans({ Ship: [review(), [end()], "say Done"] }), all = async () => parseOutside(await s.list())
+  await s.is(Ship!, "event")
+  assert.deepEqual((await all()).sources.map((x) => [x.name, x.kind]), [["GitHub", "github"], ["Shop", "other"]])
+  assert.deepEqual((await all()).events, [], "nothing got here yet")
+  assert.equal((await s.post(shop.address, "An order", {})).status, 200)
+  const now = await all()
+  assert.deepEqual([now.events.map((e) => [e.source, e.woke]), now.waits.map((w) => w.chat)], [[[shop.id, 0]], [Ship]])
+  assert.doesNotMatch(JSON.stringify(now), /An order/, "nothing of what was in it")
+  await s.a.ok(s.ana, "DELETE", `/v1/events/waits/${now.waits[0]!.id}`)
+  await until("its end", async () => (await s.get(Ship!)).task.state === "done")
+  await s.a.ok(s.ana, "DELETE", `/v1/events/sources/${shop.id}`)
+  assert.equal((await s.post(shop.address, "Another", {})).status, 404)
+  assert.deepEqual([(await all()).sources.map((x) => x.name), (await all()).waits], [["GitHub"], []])
 })
 
 describe("no longer waiting", { tags: ["event.end"] }, () => {
