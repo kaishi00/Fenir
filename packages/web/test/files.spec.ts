@@ -254,7 +254,7 @@ test("the owner sets how much room each person has for files", async ({ page, op
   await expect(added(page).getByRole("alert")).toHaveText("It is too large. Only sound and video can have more than 100 MB.")
   // And how large one sound or video can be.
   await page.goto(new URL("/settings/people", page.url()).href)
-  await expect(page.getByText("Up to 500 MB, for everyone")).toBeVisible()
+  await expect(page.getByText("As large as there is space for", { exact: true })).toBeVisible()
   const now = { people: [], largest: { file: 100 * 2 ** 20, media: 500 * 2 ** 20 as number | null }, memory: 4 * 2 ** 30 as number | null }, asked: unknown[] = []
   await page.route("**/v1/space", (r) => {
     if (r.request().method() !== "PUT") return r.fallback()
