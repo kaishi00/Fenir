@@ -4,7 +4,7 @@ import { dateIn, momentOf } from "../schedules/times.ts"
 
 export const hourMs = 3_600_000, dayMs = 24 * hourMs
 /** What has only a day comes up then. */
-const morning = 9
+export const morning = 9
 /** Without a date it is looked at after so many days, each counted from the look before. */
 const rests = [3, 7, 30]
 
@@ -20,7 +20,7 @@ export function timesOf({ at, until }: { at?: string | undefined; until?: string
 }
 
 /** In the morning, so many days from then as a calendar counts them. */
-const morningOf = (ms: number, zone: string, days = 0) => momentOf(Temporal.PlainDate.from(dateIn(ms, zone)).add({ days }).toString(), zone, morning)
+export const morningOf = (ms: number, zone: string, days = 0) => momentOf(Temporal.PlainDate.from(dateIn(ms, zone)).add({ days }).toString(), zone, morning)
 /** In the morning of its last day, or of the one before if it stops to help earlier than that. Once. */
 function lastLook(latest: number | null, zone: string, now: number): number | null {
   if (latest === null) return null

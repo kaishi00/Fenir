@@ -612,6 +612,9 @@
 
 /* Scheduled tasks and Inbox. */
 .does-what { white-space: pre-wrap; overflow-wrap: anywhere; }
+.found { margin: 0; max-height: 24rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.found:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.found, textarea.command { font: 0.8125rem/1.7 ui-monospace, "Cascadia Mono", Menlo, monospace; }
 .reminder summary, .suggested summary { cursor: pointer; color: var(--muted); width: max-content; }
 .as-label { font-size: 0.875rem; font-weight: 600; color: var(--muted); }
 .buttons a.text-button, .label-row a.text-button { display: inline-flex; align-items: center; text-decoration: none; }

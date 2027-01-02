@@ -118,7 +118,7 @@ export function Chat({ id, beside = false }: { id: string; beside?: boolean }) {
 }
 
 /** What Fenir says in between answers nothing. These are there for the bot, and are answered as a person is, so nothing before them can be asked again. */
-const forBot = (card: Card | null) => card !== null && card.kind !== "reminder" && card.kind !== "task" && card.kind !== "limit"
+const forBot = (card: Card | null) => card !== null && card.kind !== "reminder" && card.kind !== "followed" && card.kind !== "task" && card.kind !== "limit" && card.kind !== "found" && card.kind !== "long"
 
 function Gone({ id, unsent, bot, beside }: { id: string; beside: boolean; unsent: Unsent[]; bot: string | undefined }) {
   const from = pathOf({ id: "chat", chat: id }), text = [...unsent.map((u) => u.text), draft(from)].filter((t) => t.trim()).join("\n\n")

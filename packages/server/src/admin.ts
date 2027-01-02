@@ -304,9 +304,9 @@ export function openAdmin(server: Server, chats: Chats, has: { commands: Pick<Co
     tool, run,
     /** What there is to ask for, for whoever reads it there. */
     help: () => Object.fromEntries(Object.entries(does).map(([name, { says, takes }]) => [name, { says, takes }])),
-    /** The same each time it is sent. The key of a command that is about to be sent to the runner for Fenir's owner on Fenir's own computer. None if it is in a box, or its bot, or the one that it works for, may not administer Fenir. */
-    keyFor(a: Access, c: Pick<Command, "id" | "level">, chat: string | null): string | undefined {
-      if (c.level === "contained" || chat === null || !mayIn(server, a, chat)) return undefined
+    /** The same each time it is sent. The key of a command that is about to be sent to the runner for Fenir's owner on Fenir's own computer. None if it is in a box or goes to another machine, or its bot, or the one that it works for, may not administer Fenir. */
+    keyFor(a: Access, c: Pick<Command, "id" | "level" | "machine">, chat: string | null): string | undefined {
+      if (c.level === "contained" || c.machine || chat === null || !mayIn(server, a, chat)) return undefined
       return `${a.space}.${c.id}.${server.secrets.sign(`${a.space}.${c.id}`, aboutKey)}`
     },
     /** Whose command brought this key. Undefined if it is none, the command doesn't run, or the runner that started it isn't heard of, which is how the server would know that it ended. */

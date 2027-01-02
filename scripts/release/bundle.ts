@@ -52,6 +52,9 @@ export async function bundle(system: string, version: string, into: string): Pro
 
   // All in one folder, without pnpm's links.
   execFileSync("pnpm", ["install", "--prod", "--frozen-lockfile", "--ignore-scripts", "--config.node-linker=hoisted", `--os=${its.os}`, `--cpu=${its.cpu}`, "--filter", "!@fenir/web"], { cwd: to, stdio: ["ignore", "ignore", "inherit"], shell: process.platform === "win32" })
+  // pnpm goes on without one it couldn't download, and then no phone would find this Fenir from outside.
+  const iroh = Object.keys(JSON.parse(fs.readFileSync(path.join(root, "packages/server/package.json"), "utf8")).optionalDependencies).filter((n) => n.startsWith(`@number0/iroh-${its.os}-${its.cpu}`))
+  if (!iroh.length || !iroh.every((n) => fs.existsSync(path.join(to, "node_modules", n)))) throw new Error(`Iroh for ${system} is missing`)
   for (const f of ["node_modules/.bin", "node_modules/@fenir", ...fs.readdirSync(path.join(to, "packages")).map((p) => `packages/${p}/node_modules`)]) fs.rmSync(path.join(to, f), { recursive: true, force: true })
   // Only for people who write programs with them.
   for (const f of fs.readdirSync(path.join(to, "node_modules"), { recursive: true, withFileTypes: true })) {

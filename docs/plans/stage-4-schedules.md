@@ -89,7 +89,7 @@ A schedule with a `job` starts a task each time, and its `words` are what the ta
 ### Rules
 
 - **A run is its bot's own work.** Unlike a task from a chat it has the bot's personality and instructions, what the person wrote about themselves, and `search_memory`. Its parent is the Bot Chat, so it stays when the chat it was asked for in goes.
-- **One at a time.** While a run of a schedule is open, also while it waits for the person, the next time is left out and counts as `skipped`. So is one whose words were forgotten.
+- **One at a time.** While a run of a schedule is open, also while it waits for the person, the next time waits for it. Once it is over, the newest that came up meanwhile is done once, or none if `missed` is `skip`, as with what Fenir misses while it is off. Until then it counts as `skipped`. One whose words were forgotten stays that.
 - **Where it goes:** Inbox by default, the chat it was asked for in, the Bot Chat, or only its history, where it isn't news. One that failed or waits is in Inbox whatever was set. What the person has a run do later, in its own chat, stays there.
 - **Report only asks no model.** With `act`, a card `result` in the Bot Chat wakes the bot, once. It holds what was agreed, and in `for` the bot that did the run, which the server writes. The report has the outside mark 2 for good.
 - **That answer goes on with the work.** It sets, changes and cancels schedules and starts tasks for what was agreed, without asking (Eric, 2027-01-01). What it is for comes from what the person set or agreed to, `covers` in `follow.ts`, however many follow-ups lie between, and never from the result. What only the result wants is refused, without a card. A change on a result keeps in `agreed` what the person had agreed to, so the bot's own words never widen it. Once the person pauses or cancels it (`ended`), takes `act` away or has it forgotten, nothing follows any more from it or from what was set for it, also from an answer that is under way, and only they turn it on again or have the same set for the same moment again. Canceling it cancels what was set for it, and taking back a bot's cancel brings both back. What the person set by themselves is never changed on a result: a card asks them if it is about the same thing, and it is refused if not. Where several results came before one answer, each follow-up belongs to the one that says the most of it, and its result goes where that one's goes. `parent` is the one whose result led to it, and its settings count unless the bot says otherwise, its model included. The person changing it makes it theirs. Whoever builds handing work to another bot adds `mayRun` with `for`, and only then can another bot be picked. If the person writes meanwhile, the next answer is theirs, with its normal rights.
@@ -127,6 +127,39 @@ The tool `reminder` has `task` for it, and is at most 430 tokens.
 ## 7. Checks without a model
 
 A script on the same clock, as a run without a model. A bot is only asked when the check finds something. It uses commands from stage-4-tasks.md, and nothing of its own to start or stop them.
+
+### Rules
+
+- **Its command comes first, and no model.** Nothing printed and code 0 means that all is well: it stays with its schedule and nobody hears of it. Everything else is something found, also a code other than 0 with nothing printed.
+- **The same as last time isn't told again,** unless the person chose each time. All of a long output counts, also the middle that isn't shown. What can't be compared, and what the bot failed at the last time, counts as new, and a try by hand changes nothing.
+- **What it found goes where the result goes,** as its own kind of message, `found`, never as something that a bot or the person said. Without words for a bot no model is asked, and the person can go on with it as with any result.
+- **With words for a bot,** the bot gets them as the task and what was found as information.
+- **The yes is for this command, there.** One that the person sets or changes counts as allowed for its schedule, with its sites. A yes that was given while the bot's commands were in a box is none for one without a box. If its bot is set to ask first later, it doesn't run until the person sets it again. If it is set to never ask, it runs as all of that bot's commands do. One that a bot sets or changes asks first wherever the bot's commands would ask, with the command in view. A bot that may not run commands has none.
+- **One that couldn't run, or nobody knows how it ended,** is in Inbox and counts as failed, toward the number in a row that the person set for a pause. So does a bot's run on what it found, if that fails.
+- **A bot that may do less now** starts nothing that was still waiting for its computer. What can never run there, such as one that may take longer than that person's commands can, is refused when it is set.
+- **Checks that a bot repeats by the minute keep their times,** also while they find the same, since they ask no model.
+- **Changed or paused while it runs,** its command ends as it was set and nothing follows. Canceled, it is stopped.
+- **A restart** waits for the same command, by the ID of its time.
+- **It takes as long as it needs** (Eric, 2027-01-01). A limit is optional, for each schedule, and as long as one likes. Only one that the owner set for the household's commands also counts for a member's.
+- **One that isn't over is watched, not ended.** Its schedule says for how long it has been going, whether it waits for its computer, and whether that is out of reach. The person is told once, in the Bot Chat and as a notice, when it has run three times as long as the longest of the last ten and at least 10 minutes, or an hour if there was none before, or when it couldn't start for an hour. It goes on.
+- **No two of a schedule at a time.** The newest that comes due meanwhile is done once it is over, or left out if `missed` is `skip`. Its page says which, one line for all that follow each other. One that comes only once stays in the list of `GET /v1/schedules`, as `over`, for as long as its check runs, so that it can be stopped.
+- **The person can stop a run at any time.** That is no failure, and the schedule goes on.
+- **What surely went wrong is no matter of time.** A runner that lost it, or was removed, ends it as unknown. The whole of a long output is waited for as long as more of it comes. Once nothing new came for 10 minutes, what there is counts.
+- **A follow-up that a bot sets for a result** has the same command, and the yes for it, unless the bot says otherwise. Another command asks first only where the bot's commands would ask.
+
+| | |
+| --- | --- |
+| `job.check` in `POST` and `PATCH /v1/schedules` | `command`, `sites`, `minutes` (null or left out: no limit). `words` may be empty then |
+| `run.how` in `GET /v1/schedules/:schedule` | Also `same`. `run.task` is null when there is no conversation. `run.checking` is there while the command runs or waits for its computer, with `away`, `late` and `stopping`. `run.began` and `run.took` are about the command. `busy`: left out because the one before wasn't over, and with `waits` only until that is |
+| `now` in a schedule | The run that isn't over |
+| `POST /v1/schedules/:schedule/turn` | Also `stop`, which ends that run. With `due`, only if it is still the one from then |
+| `checks` in `GET /v1/schedules` | The bots that can run a command first |
+
+### On screen
+
+Coming up has Add a check where a bot may run commands. It starts as every day, told only what is new, with no bot looking into it. Its page shows the command, the sites and how each time went.
+
+### The command
 
 `packages/server/src/checks.ts` is the command side. `run` takes whose it is, the bot, the schedule, the command and an ID made of the time that is due, and says how it ended.
 

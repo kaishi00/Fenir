@@ -87,6 +87,15 @@ test("a command is stopped at its time limit", async (t) => {
   assert.deepEqual(records.outcome("c1")!.outcome, { kind: "stopped", by: "timeout" })
 })
 
+test("without a limit, or with one longer than a timer can wait, a command ends by itself", async (t) => {
+  for (const change of [{ timeoutMs: undefined as never }, { timeoutMs: 2 ** 31 + 5 }]) {
+    const { records, at } = received(folder(t), "c1", pause(1), change)
+    startHolder(at)
+    await until("the end", () => records.stage("c1") === "ended", 30_000)
+    assert.deepEqual(records.outcome("c1")!.outcome, { kind: "ended", exitCode: 0 })
+  }
+})
+
 test("a command stopped before its holder claims it never runs", async (t) => {
   const dir = folder(t)
   const file = path.join(dir, "tally")
