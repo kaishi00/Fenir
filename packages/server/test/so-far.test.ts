@@ -14,7 +14,7 @@ import { plain as cleaned } from "../../runner/src/output.ts"
 import { openSoFar } from "../../runner/src/so-far.ts"
 import { homeFolder, speaker, until } from "../../runner/test/helpers.ts"
 import { openCommands } from "../src/commands.ts"
-import { restIn } from "../src/long/rest.ts"
+import { longerBy, restIn } from "../src/long/rest.ts"
 import { openPairing } from "../src/pairing.ts"
 import { openSoFar as openAtServer } from "../src/so-far.ts"
 import { openRunnerAsks } from "../src/runner-asks.ts"
@@ -149,8 +149,23 @@ describe("a bot looks at a command that still runs", { tags: ["commands.look"] }
     if (what !== "more than is kept") assert.equal(last, wide - 1)
   })
 
+  test("no letter of Unicode gets longer in the normal form than what is counted for it", () => {
+    const marks = ["", "\u0323", "\u0301", "\u0327", "\u093c", "\u3099", "\u0345", "\u11a8"]
+    let longer = 0
+    for (let c = 0; c < 0x110000; c++) {
+      if (c >= 0xd800 && c < 0xe000) continue
+      const one = String.fromCodePoint(c)
+      if (one.normalize("NFD") === one) continue
+      for (const a of marks) for (const b of marks) {
+        const as = (one + a + b).normalize("NFC"), by = Buffer.byteLength(as) - Buffer.byteLength(one + a + b)
+        if (by > 0) { longer++; assert.ok(by <= longerBy(as), `${c.toString(16)} became ${by} longer`) }
+      }
+    }
+    assert.ok(longer > 90)
+  })
+
   test("wherever it goes on in a saved output, nothing is left out, whatever saving changed", () => {
-    const odd = ["\x1b[31m", "\x1b[0m", "\u0344", "\u0958", "\ufb2c", "\u{1d160}", "e\u0301", "\u2126", "50 %\r", "\n", "\n", "ü", "🫖", "\xff"], bytes = (x: string) => (x === "\xff" ? Buffer.from([0xff]) : Buffer.from(x))
+    const odd = ["\x1b[31m", "\x1b[0m", "\u0344", "\u0958", "\ufb2c", "\u{1d160}", "\ufa6c", "e\u0301", "\u2126", "50 %\r", "\n", "\n", "ü", "🫖", "\xff"], bytes = (x: string) => (x === "\xff" ? Buffer.from([0xff]) : Buffer.from(x))
     let seed = 7
     const any = (n: number) => (seed = (seed * 48271) % 2147483647) % n
     const saved = (raw: Buffer) => cleaned(raw.toString("utf8")).normalize("NFC")
