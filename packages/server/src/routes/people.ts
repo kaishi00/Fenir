@@ -21,7 +21,7 @@ async function signsIn(c: Context, f: (b: Fields) => Promise<SignedIn>) {
   return { person: session.person, session: session.id }
 }
 
-route("house", "GET", "/v1/house", (c) => ({ setUp: c.people.setUpCode() === undefined }))
+route("house", "GET", "/v1/house", (c) => ({ setUp: c.people.setUpCode() === undefined, ...c.away.here() }))
 route("set-up", "POST", "/v1/set-up", async (c) => {
   const answer = await signsIn(c, (b) => c.people.setUp(text(b.code, "code"), text(b.name, "name"), text(b.password, "password"), text(b.device, "device"), c.phone))
   c.updates.tell("people")

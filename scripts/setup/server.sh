@@ -361,5 +361,7 @@ if [ -n "${got:-}" ]; then
   unset PLAYWRIGHT_SKIP_BROWSER_GC
   get "$app" || true # it is there, so this only takes the older ones away
 fi
+# One that the person looks after by another program stays as it is, and a failure here doesn't keep Fenir from running.
+sh "$app/scripts/setup/firewall.sh" open "$app/node" || echo "This computer's firewall couldn't be changed, so other devices may not reach Fenir." >&2
 echo "Fenir runs at $at"
 log | grep "Set-up code: " | tail -n 1
