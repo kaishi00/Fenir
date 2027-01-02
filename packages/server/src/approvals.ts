@@ -5,6 +5,7 @@
 // question back. Whoever carries it out checks for itself what was allowed. One that says
 // what is done after a yes stays open when the server stops, and can be answered later.
 import { randomUUID } from "node:crypto"
+import { hasPublicName } from "@fenir/home"
 import type { Bot, Did } from "@fenir/protocol"
 import { addDid, nextN, showAgain, titleFor, touch, type Chats } from "./chats.ts"
 import { whoseRights, worksFor } from "./handing.ts"
@@ -60,11 +61,13 @@ export function openApprovals(chats: Chats, now: () => number = Date.now, level:
   /** The bot that the work is for, if that is another one: a yes for good is then for these two alone. */
   const giverOf = (db: Db, r: Row): { giver?: string } => { const giver = r.of === "resume" || r.of === "doubt" || r.of === "at-browser" || r.of === "access" ? null : worksFor(db, r.chat)?.giver; return giver ? { giver } : {} }
   const each = (of: Shown["of"], value: string) => (of === "site" ? value.split(" ") : [value])
+  /** A site is the same from everywhere. What a name in a home means depends on the computer that asks for it. */
+  const targetIn = (of: Shown["of"], value: string, target: string | null) => (of === "site" && hasPublicName(value) ? null : target)
   chats.showsDid("approval", (a, id) => { const r = find(chats.open(a), id); return r && shown(a, r) })
 
   /** Looked up each time, so that taking it back counts at once. */
   function allowed(a: Access, chat: string, of: Shown["of"], value: string, target?: string | null): "chat" | "always" | undefined {
-    const [first, ...rest] = each(of, value).map((v) => one(a, chat, of, v, target ?? null))
+    const [first, ...rest] = each(of, value).map((v) => one(a, chat, of, v, targetIn(of, v, target ?? null)))
     return rest.reduce((all, x) => (all && x ? (x === "chat" ? x : all) : undefined), first)
   }
   function one(a: Access, chat: string, of: Shown["of"], value: string, target: string | null): "chat" | "always" | undefined {
@@ -88,7 +91,7 @@ export function openApprovals(chats: Chats, now: () => number = Date.now, level:
     db.prepare("UPDATE approvals SET answer = ?, at = ? WHERE id = ?").run(said, now(), id)
     if (said === "chat" || said === "always") {
       const giver = said === "always" ? giverOf(db, r).giver ?? null : null
-      for (const v of each(r.of, r.value)) db.prepare("INSERT OR IGNORE INTO allowed (bot, chat, of, value, target, title, at, giver) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run(r.bot, said === "chat" ? r.chat : null, r.of, v, r.target, r.title, now(), giver)
+      for (const v of each(r.of, r.value)) db.prepare("INSERT OR IGNORE INTO allowed (bot, chat, of, value, target, title, at, giver) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run(r.bot, said === "chat" ? r.chat : null, r.of, v, targetIn(r.of, v, r.target), r.title, now(), giver)
       news(db, r.bot)
     }
     unread(db, r.message, false, now())
@@ -207,8 +210,8 @@ export function openApprovals(chats: Chats, now: () => number = Date.now, level:
     },
     /** The same for every command on this computer of the person's. */
     forgetAt(db: Db, runner: string): void {
-      db.prepare("UPDATE approvals SET goes = 1 WHERE of = 'command' AND target ->> 'runner' = ? AND answer IS NULL").run(runner)
-      const bots = db.prepare("DELETE FROM allowed WHERE of = 'command' AND target ->> 'runner' = ? RETURNING bot").all(runner)
+      db.prepare("UPDATE approvals SET goes = 1 WHERE of IN ('command', 'site') AND target ->> 'runner' = ? AND answer IS NULL").run(runner)
+      const bots = db.prepare("DELETE FROM allowed WHERE of IN ('command', 'site') AND target ->> 'runner' = ? RETURNING bot").all(runner)
       for (const bot of new Set(bots.map((r) => r.bot as string))) news(db, bot)
     },
     /** Also where it was said for one chat only. */
