@@ -19,6 +19,7 @@ import { LookPage } from "./look.tsx"
 import { Machines } from "./machines.tsx"
 import { ModelsPage } from "./models.tsx"
 import { Notify } from "./notify.tsx"
+import { OutsidePage } from "./outside.tsx"
 import { People } from "./people.tsx"
 import { Repositories } from "./repositories.tsx"
 import { lastDays, TokensPage } from "./tokens.tsx"
@@ -28,7 +29,7 @@ import { WebPage } from "./web.tsx"
 
 const tabs = places.find((p) => p.id === "settings")!.tabs
 type Id = (typeof tabs)[number]["id"]
-const pages: Record<Id, (p: { me: Me }) => ReactNode> = { about: AboutYou, account: Account, notify: Notify, look: LookPage, keys: KeysPage, writing: Writing, models: ModelsPage, web: WebPage, repositories: Repositories, between: BetweenPage, tokens: TokensPage, machines: Machines, people: People, away: AwayPage, updates: UpdatesPage }
+const pages: Record<Id, (p: { me: Me }) => ReactNode> = { about: AboutYou, account: Account, notify: Notify, look: LookPage, keys: KeysPage, writing: Writing, models: ModelsPage, web: WebPage, repositories: Repositories, between: BetweenPage, tokens: TokensPage, machines: Machines, outside: OutsidePage, people: People, away: AwayPage, updates: UpdatesPage }
 
 /** Whether only one of the two fits, which the styles decide at the same width. */
 function useNarrow(of: React.RefObject<HTMLElement | null>): boolean {
@@ -103,6 +104,7 @@ const values: Partial<Record<Id, () => ReactNode>> = {
   updates: () => { const s = useList("newer"); return s && (s.owner?.newest ? say("{version} is ready", { version: s.owner.newest }) : s.version) },
   people: () => { const all = useList("people"); return all && (all.length > 4 ? all.length : <i className="initials">{all.map((p) => <span key={p.id} className="person" data-letter={[...p.name][0]} />)}</i>) },
   away: () => { const a = useList("away"); return a && shortly(a) },
+  outside: () => useList("events")?.sources.length,
 }
 const services: Record<Web["service"], string> = { parallel: "Parallel", searxng: "SearXNG" }
 

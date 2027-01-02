@@ -463,3 +463,12 @@ test("a scheduled task's page says where else what follows may work, and the for
   await expect(main).toContainText("What follows may also work in garden.")
   expect(sent.map((j) => j.also)).toEqual([[garden.id]])
 })
+
+test("its pages stand still: nothing on them pulses without end", async ({ page, open }) => {
+  await open("scheduled", { signedIn: true, after: "POST /v1/chats/chat-2/messages", path: "/coming-up" })
+  for (const path of ["/coming-up", "/coming-up/schedule-1", "/inbox"]) {
+    await page.goto(new URL(path, page.url()).href)
+    await expect(page.locator("main .coming")).toBeVisible()
+    expect(await page.locator("main .coming").evaluate((e) => e.getAnimations().filter((a) => a.effect?.getTiming().iterations === Infinity).length)).toBe(0)
+  }
+})
