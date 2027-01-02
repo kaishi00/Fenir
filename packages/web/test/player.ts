@@ -24,7 +24,7 @@ export type Player = {
   /** How long an answer takes. */
   slowMs: number
   /** The same for the app's own files. */
-  slowFilesMs: number; /** Whether there is a newer version of the app. */ newer?: boolean; /** A language that Fenir doesn't offer, by its file. */ words?: Record<string, Record<string, string>>
+  slowFilesMs: number; /** Whether there is a newer version of the app. */ newer?: boolean; /** What gets its answer only then. A request that leaves while keep.js has just taken over never comes by `page.route`. */ holds?: { ask: string; until: Promise<void> }; /** A language that Fenir doesn't offer, by its file. */ words?: Record<string, Record<string, string>>
   /** Nobody answers, and what was open breaks. */
   down: boolean
   /** Not even the app's own files come. */
@@ -252,6 +252,7 @@ export async function play(from: string | Recording, o: { after?: string; signed
     let text = ""
     try { for await (const part of req) text += part } catch { return } // the page closed while it still sent
     if (p.slowMs) await new Promise((go) => setTimeout(go, p.slowMs))
+    if (p.holds?.ask === `${req.method} ${req.url}`) await p.holds.until
     if (p.down) return res.destroy()
     const url = new URL(req.url!, "http://fenir")
     if (url.pathname === "/v1/updates" && signedIn) { p.asked.push("GET /v1/updates"); return listen(res, url.searchParams.get("after")) }

@@ -31,7 +31,7 @@ export function actOf(input: Record<string, unknown>): Act {
   }
   const number = (k: string): number => {
     const v = typeof input[k] === "string" && /^\d{1,9}$/.test(input[k]) ? Number(input[k]) : input[k]
-    if (!Number.isSafeInteger(v) || (v as number) < 0) throw new Refused(`\`${input.do}\` needs \`${k}\`, a number.`)
+    if (!Number.isSafeInteger(v) || (v as number) < 0) throw new Refused(k === "tab" ? `\`${input.do}\` needs \`tab\`: 1 for the first, and so on, as the page lists them if there are several.` : `\`${input.do}\` needs \`${k}\`, a number.`)
     return v as number
   }
   const given = (k: string) => input[k] !== undefined && input[k] !== null && input[k] !== ""
@@ -156,7 +156,7 @@ export function browserTool(chats: Chats, browser: Pick<BrowserOf, "act" | "take
         enter: { type: "boolean", description: "Press Enter after typing" },
         address: { type: "string" },
         new_tab: { type: "boolean" },
-        tab: { type: "integer" },
+        tab: { type: "integer", description: "For tab and close, from 1" },
         from: { type: "integer", description: "The line to read on from" },
       },
     },

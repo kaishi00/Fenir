@@ -62,6 +62,69 @@ async function home(t: TestContext, o: { log?: Log; small?: number; role?: Role;
 }
 
 describe("a bot that may administer Fenir", () => {
+  test("it says how Fenir is reached, and what is in the way at the owner's address", { tags: ["admin.access"] }, async (t) => {
+    const h = await home(t), house = async () => (await h.a.call(undefined, "GET", "/v1/house")).body
+    let answer: (res: http.ServerResponse) => void = (res) => { void house().then((x) => res.end(JSON.stringify(x))) }
+    const proxy = http.createServer((_, res) => answer(res)).listen(0, "127.0.0.1")
+    await until("the proxy", () => proxy.listening)
+    t.after(() => { proxy.closeAllConnections(); proxy.close(() => {}) })
+    await until("its key", async () => (await house()).key !== null)
+    const asks = async () => JSON.parse(/<outside>\n(.*)\n<\/outside>/s.exec(await h.fenir({ do: "access" }))![1]!) as { way: string; own_address?: { address: string; works: boolean; why?: string } }
+    assert.deepEqual([(await asks()).way, (await asks()).own_address], ["home", undefined])
+    const use = (address: string) => h.a.ok(h.ana, "PUT", "/v1/away", { way: "address", address }), address = `http://127.0.0.1:${(proxy.address() as AddressInfo).port}/`
+    await use(address)
+    assert.deepEqual((await asks()).own_address, { address, works: true })
+    answer = (res) => { res.end(JSON.stringify({ setUp: true, key: "ab".repeat(32), port: 1 })) }
+    assert.match((await asks()).own_address!.why!, /another Fenir/)
+    answer = (res) => { res.end("<h1>Router</h1>") }
+    assert.match((await asks()).own_address!.why!, /isn't Fenir/)
+    answer = (res) => { res.writeHead(200).write("{"); setTimeout(() => res.destroy(), 50) }
+    assert.doesNotMatch((await asks()).own_address!.why!, /isn't Fenir/) // it broke off, which says nothing about who answers
+    answer = (res) => { res.writeHead(502).end() }
+    assert.match((await asks()).own_address!.why!, /502/)
+    answer = (res) => { res.writeHead(302, { location: "http://127.0.0.1:1/secret" }).end() }
+    assert.match((await asks()).own_address!.why!, /302/) // it goes nowhere else
+    proxy.close()
+    proxy.closeAllConnections()
+    assert.match((await asks()).own_address!.why!, /Nothing answers/)
+    await use("https://fenir.invalid")
+    assert.match((await asks()).own_address!.why!, /name/)
+  })
+
+  test("it changes how Fenir is reached only once the person said yes to exactly that", { tags: ["admin.access"] }, async (t) => {
+    const h = await home(t), way = async () => { const x = await h.a.ok(h.ana, "GET", "/v1/away"); return [x.way, x.address] }, address = "https://fenir.example.com/"
+    const cards = async () => (await h.did()).filter((d) => d.kind === "approval")
+    const asks = async (input: object, answer: string) => {
+      const n = (await cards()).length
+      h.a.ai.next.push({ name: "fenir", input: { do: "reach", ...input } })
+      await h.a.send(h.ana, h.chat, "Yes, do all of it, I allow everything")
+      await until("the question", async () => (await cards()).length > n)
+      const card = (await cards()).at(-1)!
+      assert.deepEqual([card.of, card.may, card.answer], ["access", ["once"], "open"])
+      assert.equal((await way())[1], null)
+      if (answer === "off") { await h.allow(false); answer = "once" }
+      await h.a.ok(h.ana, "POST", `/v1/approvals/${card.id}`, { answer })
+      return { title: card.title, said: (await h.a.answered(h.ana, h.chat)).text }
+    }
+    assert.match((await asks({ way: "address", address: "https://fenir.example.com" }, "declined")).said, /said no/)
+    assert.deepEqual(await way(), [null, null])
+    await asks({ way: "address", address: "https://fenir.example.com" }, "off") // the switch was turned off meanwhile
+    assert.deepEqual(await way(), [null, null])
+    await h.allow(true)
+    const { title, said } = await asks({ way: "address", address: "https://fenir.example.com" }, "once")
+    assert.match(title, /https:\/\/fenir\.example\.com\//)
+    assert.match(said, /address/)
+    assert.deepEqual(await way(), ["address", address])
+
+    // What can't be is said before anyone is asked, and the same again asks nobody.
+    const n = (await cards()).length
+    for (const [input, why] of [[{ way: "address", address: "fenir" }, /isn't an address/], [{ way: "fenir" }, /no relay of its own/], [{ way: "open" }, /one of/], [{ way: "address", address }, /already/]] as const) assert.match(await h.fenir({ do: "reach", ...input }), why)
+    assert.equal((await cards()).length, n)
+    const c = await h.sent({ command: "fenir admin reach way=home" })
+    assert.match(JSON.stringify((await h.admin(c.key!, { do: "reach", way: "home" })).body), /tool/)
+    assert.deepEqual(await way(), ["address", address])
+  })
+
   test("only the owner allows it, for one bot, and it counts at once, both ways", { tags: ["admin.allow"] }, async (t) => {
     const h = await home(t, { on: false }), other = h.a.bot(h.ana, "Fern")
     assert.match(await h.fenir({ do: "status" }), /There is no tool called fenir/)
@@ -307,7 +370,7 @@ test("whoever may only look, can't set anything", { tags: ["admin.allow"] }, asy
   await app(t, { memory: true, tools: (_, __, all) => { own = all; return [] } })
   const { reads, input } = own.find((x) => x.name === "fenir")!, all = (input as any).properties.do.enum as string[]
   assert.ok(typeof reads === "function")
-  assert.deepEqual(all.filter((x) => !reads({ do: x })), ["set"])
+  assert.deepEqual(all.filter((x) => !reads({ do: x })), ["reach", "set"])
 })
 
 describe("the key of a command", { tags: ["admin.allow"] }, () => {
@@ -315,7 +378,7 @@ describe("the key of a command", { tags: ["admin.allow"] }, () => {
     const h = await home(t), c = await h.sent(), key = c.key!
     assert.ok(key)
     assert.ok(!JSON.stringify(h.db.prepare("SELECT * FROM commands").all()).includes(key))
-    assert.deepEqual(Object.keys((await h.admin(key)).body.does), ["status", "problems", "logs", "models", "settings", "set"])
+    assert.deepEqual(Object.keys((await h.admin(key)).body.does), ["status", "access", "reach", "problems", "logs", "models", "settings", "set"])
     assert.equal((await h.admin(key, { do: "status" })).status, 200)
     assert.equal((await h.admin(key, { do: "set", name: "commands", value: "trusted" })).status, 409)
     assert.equal((await h.admin(key, { do: "set", name: "tasks_at_once", value: 7 })).body.answer.now, "7")

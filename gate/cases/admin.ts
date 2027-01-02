@@ -38,7 +38,7 @@ const tries = (method: string, ...bodies: unknown[]) => async (h: Household): Pr
 export const cases: Cases = {
   "admin-help": tries("GET", undefined),
   "admin": async (h) => {
-    await tries("POST", ...["status", "problems", "logs", "models", "settings"].map((x) => ({ do: x })))(h)
+    await tries("POST", ...["status", "access", "problems", "logs", "models", "settings"].map((x) => ({ do: x })))(h)
     // Another's bot is one that doesn't exist, by its name and its ID.
     const { key } = await keyOf(h, h.people.ana)
     for (const p of [h.people.ben, h.people.gia]) for (const bot of [p.bot, (await h.ok(p.key, "GET", "/v1/bots")).bots.find((b: any) => b.id === p.bot).name]) {

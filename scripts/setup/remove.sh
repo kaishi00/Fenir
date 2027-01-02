@@ -39,6 +39,7 @@ gone() {
     for _ in 1 2 3 4 5; do pgrep "$@" >/dev/null || return 0; sleep 1; done
   done
 }
+if [ -f "$app/scripts/setup/firewall.sh" ]; then sh "$app/scripts/setup/firewall.sh" close "$app/node" || echo "This computer's firewall may still let the home network reach port 8420." >&2; fi
 gone -f "^$app/node "
 for user in "$account" ${others:+fenir-home}; do if id -u "$user" >/dev/null 2>&1; then gone -U "$user"; fi; done
 rm -rf "$app" "$app.new" "$app.before" "$app-update" /opt/fenir-browsers

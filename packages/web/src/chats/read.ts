@@ -42,8 +42,10 @@ export function useReading(flow: RefObject<HTMLElement | null>, id: string): voi
       const from = readUpTo(a, c), { top, bottom, left, right } = area.getBoundingClientRect()
       // Of several pages, this one can be out of sight to the side, or under the panel.
       if (!area.parentElement!.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2))) return
-      const m = messagesIn(a, id).findLast((m) => {
-        if (m.from === "person" || (m.from === "model" && m.state === "writing") || m.created <= from || refused.has(m.id)) return false
+      // What came after an answer began counts with that answer, or its end would count as read before it is there.
+      const all = messagesIn(a, id), writing = all.find((m) => m.from === "model" && m.state === "writing")?.created ?? Infinity
+      const m = all.findLast((m) => {
+        if (m.created >= writing || m.from === "person" || m.created <= from || refused.has(m.id)) return false
         const row = area.querySelector(`[data-row="${CSS.escape(m.id)}"]`)?.getBoundingClientRect()
         return !!row && row.bottom > top && row.top < bottom
       })

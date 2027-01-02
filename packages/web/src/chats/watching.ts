@@ -20,7 +20,7 @@ export async function turn(chat: string, to: "bot" | "person"): Promise<void> {
 }
 
 export function useWatching(chat: string) {
-  const [now, set] = useState<Watching>({ lost: false }), [again, setAgain] = useState(0), [doing] = useState(() => ({ view: "", queue: [] as BrowserInput[], going: undefined as Promise<void> | undefined, drawn: "", lost: false, asks: false, asked: false }))
+  const [now, set] = useState<Watching>({ lost: false }), [again, setAgain] = useState(0), [doing] = useState(() => ({ view: "", queue: [] as BrowserInput[], going: undefined as Promise<void> | undefined, drawn: "", size: "", lost: false, asks: false, asked: false }))
   useEffect(() => {
     let from: EventSource | undefined
     const open = () => {
@@ -29,7 +29,7 @@ export function useWatching(chat: string) {
       e.onmessage = ({ data }) => {
         const v = parseBrowserView(JSON.parse(data as string))
         if ("problem" in v) { shut(); set((w) => ({ ...w, problem: v.problem })); return }
-        if ("view" in v) { doing.view = v.view; doing.drawn = ""; return }
+        if ("view" in v) { doing.view = v.view; doing.drawn = ""; fits(); return }
         const p = v.picture
         mine(chat, p.turn === "person")
         // Without a picture of its own it doesn't show what is there now, unless there is no page. One that asks draws nothing until it is answered, and takes that alone.
@@ -46,7 +46,7 @@ export function useWatching(chat: string) {
     }
     // What is on the screen is old until the next picture is there, and nobody may press on it.
     const lose = () => { doing.lost = true; doing.asks = doing.asked = false; set((w) => ({ ...w, lost: true })) }
-    const shut = () => { from?.close(); from = undefined }
+    const shut = () => { from?.close(); from = undefined; doing.view = "" }
     // Nobody pays for pictures that nobody sees.
     const look = () => { if (document.visibilityState === "hidden") { shut(); lose() } else open() }
     set({ lost: false })
@@ -55,6 +55,8 @@ export function useWatching(chat: string) {
     return () => { shut(); document.removeEventListener("visibilitychange", look); doing.queue = [] }
   }, [chat, again])
 
+  /** The page takes this size. Only how it looks depends on it, so nothing is said if that doesn't arrive. */
+  function fits(size = doing.size): void { doing.size = size; if (size && doing.view) askMine("PUT", `${at(chat)}/size`, JSON.parse(size) as object).catch(() => {}) }
   /** It is on the screen, so the next one can come. */
   function seen(n: number): void { askMine("POST", `${at(chat)}/seen`, { view: doing.view, n }).catch(() => {}) }
   const trouble = (e: unknown, words: string) => { if (!(e instanceof Over)) set((w) => ({ ...w, trouble: e instanceof NoAnswer ? words : (e as Error).message })) }
@@ -97,5 +99,5 @@ export function useWatching(chat: string) {
     // It is so, also before a picture says it.
     set(({ asked: _, ...w }) => ({ ...w, ...(w.picture ? { picture: { ...w.picture, turn: to } } : {}) }))
   }
-  return { now, act, take, seen, again: () => setAgain((n) => n + 1) }
+  return { now, act, take, seen, fits, again: () => setAgain((n) => n + 1) }
 }
