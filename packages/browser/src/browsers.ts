@@ -880,7 +880,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
         }
         if (a.page === undefined ? front(c) : a.page !== c.page) {
           if (!front(c)) return { done: "no", why: "This was not done, because no page is open anymore. Open one without a page number." }
-          return { done: "no", why: a.page === undefined ? `This was not done. Say which page it is for, with its number as \`page\`. It is ${c.page} now.` : `This was not done, because you gave page ${a.page}, and it is page ${c.page} now. Decide again from what it shows now.` }
+          return { done: "no", why: a.page === undefined ? `This was not done. Say which page it is for, with its number as \`page\`. It is ${c.page} now.` : `This was not done, because it is page ${c.page} now, and you gave page ${a.page}. Decide again from what it shows now.` }
         }
         const stop = c.stop = new AbortController(), settled = Promise.withResolvers<void>()
         c.acting = settled.promise

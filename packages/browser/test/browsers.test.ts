@@ -38,7 +38,7 @@ describe("a bot uses a page", real, () => {
     assert.match(second.page!.text, /Buy/)
     const again = await p.browsers.act("nova", "c1", { do: "click", ref: link, page })
     assert.equal(again.done, "no")
-    assert.match(again.why!, /you gave page \d+, and it is page \d+ now/)
+    assert.match(again.why!, /it is page \d+ now, and you gave page \d+/)
     assert.equal((await p.browsers.act("nova", "c1", { do: "click", ref: link })).done, "no")
     assert.ok(!p.web.seen.includes("/bought"))
   })
@@ -136,7 +136,7 @@ describe("a bot uses a page", real, () => {
     assert.doesNotMatch((await b.act("nova", "c2", { do: "read" })).page!.text, /Tabs|Popped/)
     // From an old look nothing is closed, and it hears which page that was and which it is now.
     const now = popped.page!.number, late = await b.act("nova", "c1", { do: "close", tab: 2, page: now - 1 })
-    assert.deepEqual([late.done, late.why], ["no", `This was not done, because you gave page ${now - 1}, and it is page ${now} now. Decide again from what it shows now.`])
+    assert.deepEqual([late.done, late.why], ["no", `This was not done, because it is page ${now} now, and you gave page ${now - 1}. Decide again from what it shows now.`])
     assert.match(late.page!.text, /Tabs: 1 [^]*, 2 /)
     assert.match((await b.act("nova", "c1", { do: "open", address: "http://site.test/", tab: "new" })).why!, new RegExp(`with its number as \`page\`\\. It is ${now} now`))
     const back = await b.act("nova", "c1", { do: "close", tab: 2, page: now })
@@ -477,7 +477,8 @@ describe("watching", { ...real, tags: ["browser.takeover"] }, () => {
     await until("the largest", () => large(seen.at(-1)) === "3840,2160,3840,2160")
     await b.size("nova", "c1", { width: 900, height: 1100, sharp: 1.5 })
     // The bot's own numbers still count, and nothing counts as another page.
-    const d = await b.act("nova", "c1", { do: "read" })
+    let d = await b.act("nova", "c1", { do: "read" })
+    for (const end = Date.now() + 20_000; !/900 by 1100/.test(d.page!.text) && Date.now() < end; d = await b.act("nova", "c1", { do: "read" })) await pause(100) // a busy page hears of it later
     assert.match(d.page!.text, /900 by 1100/)
     assert.equal(d.page!.number, page!.number)
     end.abort()
