@@ -365,7 +365,8 @@ async function plainOnce(o: Far, m: MachineAt, known: string, stopping: (by: By)
     if (gone || by()) throw new Error("It may not begin") // who stopped it also ended SSH
     from = Date.now()
     waits = false
-  })
+  }).catch(() => undefined)
+  if (!line) { fs.closeSync(output); return undefined } // no room here
   const child = startSsh(["-E", log, ...sshTo(m, { runner: o.runner, known, set: line.set }), o.command.command])
   child.on("exit", () => { gone = true })
   ends(() => { line.close(); child.kill() })

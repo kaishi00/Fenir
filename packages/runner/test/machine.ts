@@ -39,15 +39,10 @@ export async function machine(t: Pick<TestContext, "after">, o: { shell?: string
     inside = (free.address() as net.AddressInfo).port
     await new Promise((r) => free.close(r))
     fs.writeFileSync(config, [`ListenAddress 127.0.0.1:${inside}`, `HostKey ${own.file}`, `AuthorizedKeysFile ${allowed}`, "StrictModes no", "UsePAM no", "PasswordAuthentication no", "KbdInteractiveAuthentication no", "PermitRootLogin yes", "PidFile none", `SetEnv HOME=${home}`, ...(o.shell ? [`ForceCommand ${o.shell}`] : [])].join("\n"))
-    server = spawn(sshd!, ["-D", "-e", "-f", config], { stdio: "ignore" })
-    const mine = server, over = once(mine, "exit").then(() => false)
-    while (mine.exitCode === null && mine.signalCode === null) {
-      const s = net.connect(inside, "127.0.0.1"), says = await Promise.race([once(s, "data").then(([d]) => String(d).startsWith("SSH-"), () => false), over])
-      s.destroy()
-      if (says) return true
-      await new Promise((r) => setTimeout(r, 50))
-    }
-    return false
+    // It says itself that it has the port. Whatever answers there could be somebody else's.
+    const mine = server = spawn(sshd!, ["-D", "-e", "-f", config], { stdio: ["ignore", "ignore", "pipe"] })
+    let said = ""
+    return new Promise((r) => { mine.on("exit", () => r(false)); mine.on("error", () => r(false)); mine.stderr!.on("data", (d) => { if (said.length < 10_000) said += d; if (said.includes(`Server listening on 127.0.0.1 port ${inside}.`)) r(true) }) })
   }
   const halt = async () => { if (server && server.exitCode === null && server.signalCode === null) { const over = once(server, "exit"); server.kill("SIGKILL"); await over } }
 
