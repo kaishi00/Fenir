@@ -1,6 +1,6 @@
 // What the settings, the page for skills and others show from the server: devices, people, invitations, the web, how Fenir is reached, repositories, machines, what bots may do for each other, what they can wait for, how much room files take, where models come from and what they took. The copy from
 // last time is there at once, and the server is asked only while one looks at it, and again only when it says that something changed.
-import { id, integer, list, object, parseAccounts, parseAway, parseCarried, parseExceptions, parseHearing, parseInbox, parseMachines, parseMeaning, parseModel, parseNewer, parseOutside, parsePortion, parseRepositories, parseSchedules, parseSkillLimits, parseSkills, parseSpaces, parseSpent, parseWeb, text, type Account, type HowReached, type Carried, type HearingState, type InInbox, type Machine, type MeaningState, type ModelRef, type NewerState, type Outside, type Portion, type Repository, type Schedule, type Skill, type SkillLimits, type Spaces, type Spent, type Update, type Web, type Zones } from "@fenir/protocol"
+import { id, integer, list, object, parseAccounts, parseAway, parseCarried, parseExceptions, parseHearing, parseInbox, parseMachines, parseMeaning, parseModel, parseNewer, parseOutside, parsePortion, parseRepositories, parseSchedules, parseSkillLimits, parseSkills, parseSpaces, parseSpent, parseWeb, parseWelcome, text, type Account, type HowReached, type Carried, type HearingState, type InInbox, type Machine, type MeaningState, type ModelRef, type NewerState, type Outside, type Portion, type Repository, type Schedule, type Skill, type SkillLimits, type Spaces, type Spent, type Update, type Web, type Welcome, type Zones } from "@fenir/protocol"
 import { useEffect } from "react"
 import { line, onUpdate } from "../chats/connection.ts"
 import { getting, me } from "../me.ts"
@@ -37,6 +37,7 @@ type All = {
   hearing: HearingState
   newer: NewerState
   awake: Awake
+  welcome: Welcome
   away: HowReached
   schedules: Reminders
   repositories: Repository[]
@@ -74,6 +75,7 @@ const read: { [N in List]: (x: unknown) => Lists[N] } = {
   hearing: parseHearing,
   web: parseWeb,
   away: parseAway,
+  welcome: parseWelcome,
   newer: parseNewer,
   awake: (x) => { const { on } = object(x, "answer"); return { on: typeof on === "boolean" ? on : null } },
   space: (x) => { const s = object(x, "answer"); return parseSpaces(s.space ?? s) },
@@ -103,6 +105,7 @@ const plain = new Set<Name>([
   "web",
   "newer",
   "awake",
+  "welcome",
   "away",
   "schedules",
   "inbox",
@@ -116,7 +119,11 @@ function saved(): Partial<Lists> {
   try {
     const copy = object(JSON.parse(kept.get(file)!), "lists")
     if (copy.person !== me()?.person) return {}
-    return Object.fromEntries((Object.keys(read) as Name[]).flatMap((n) => (copy[n] === undefined ? [] : [[n, read[n](plain.has(n) ? copy[n] : copy)]])))
+    return Object.fromEntries((Object.keys(read) as Name[]).flatMap((n) => {
+      if (copy[n] === undefined) return []
+      // One that an older version of this app saved can have had another shape. The others still count.
+      try { return [[n, read[n](plain.has(n) ? copy[n] : copy)]] } catch { return [] }
+    }))
   } catch { return {} }
 }
 export const lists = store<Partial<Lists>>(saved())
@@ -178,6 +185,7 @@ onUpdate((u) => {
   if (u.kind === "start" || u.kind === "start-over" || u.kind === "far-behind") for (const name of names) refresh(name)
   if (u.kind === "message" && u.message.from === "model" && u.message.state !== "writing") { refresh("tokens"); refresh("web") } // how often it searched
   if (changesRoom(u)) refresh("room")
+  if (u.kind === "bot" || u.kind === "bot-gone" || (u.kind === "changed" && ["devices", "people", "web", "away"].includes(u.what))) refresh("welcome")
   if (u.kind === "bot-gone") for (const name of ["schedules", "inbox", "handing"] as const) refresh(name)
   if (u.kind === "bot") refresh("handing") // it may have been allowed something in a chat
   if (u.kind === "changed" && u.what === "machines") refreshRunners()

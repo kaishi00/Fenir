@@ -291,7 +291,7 @@ describe("a source that Fenir asks", { tags: ["event.look"] }, () => {
   test("does the same in a chat, where its bot waits again in its next answer", async (t) => {
     const s = await home(t, true), first = review1(s.start + 30_000, 1, "First"), second = review1(s.start + 30_000, 2, "Second"), chat = await s.a.chat(s.ana)
     await s.is(s.Ship, "event")
-    const heard = async () => (await s.a.messages(s.ana, chat)).flatMap((m: any) => (m.from === "fenir" && m.card?.kind === "event" ? [/Second/.test(m.text) ? "Second" : "First"] : []))
+    const heard = async () => (await s.a.messages(s.ana, chat)).flatMap((m: any) => (m.from === "fenir" && m.card?.kind === "event" ? [["First", "Second"].filter((x) => m.text.includes(x)).join()] : []))
     const open = () => s.a.db(s.ana).prepare("SELECT count(*) AS n FROM event_waits WHERE chat = ? AND over IS NULL").get(chat)!.n === 1
     s.a.ai.next.push(review)
     await s.a.send(s.ana, chat, "Tell me of each review")

@@ -1,5 +1,6 @@
 // What holds on every screen: it fits, it works without a mouse, and a screen reader can use it.
 import path from "node:path"
+import { welcome } from "./welcome.ts"
 import { checks } from "./checking.ts"
 import AxeBuilder from "@axe-core/playwright"
 import type { Page } from "@playwright/test"
@@ -22,8 +23,8 @@ const ran = { signedIn: true, after: "POST /v1/chats/chat-2/messages" }
 const screens: Record<string, (page: Page, open: Open) => Promise<unknown>> = {
   "a new server": (_, open) => open("set-up"),
   "who you are": async (page, open) => { await open("set-up"); await page.getByLabel("Set-up code").fill("code-1"); await button(page, "Continue").click() },
-  "the first model": async (page, open) => { await open("set-up"); await page.getByLabel("Set-up code").fill("code-1"); await button(page, "Continue").click(); await page.getByLabel("Name").fill("Ana"); await secret(page, "Choose a password").fill(password); await button(page, "Continue").click(); await page.getByRole("button", { name: /^OpenRouter/ }).click() },
-  "whether bots may search the web": async (page, open) => { await open("set-up"); await page.getByLabel("Set-up code").fill("code-1"); await button(page, "Continue").click(); await page.getByLabel("Name").fill("Ana"); await secret(page, "Choose a password").fill(password); await button(page, "Continue").click(); await button(page, "Later").click(); await page.getByText(/^Parallel gets/).waitFor() },
+  "the first model": async (page, open) => { await open("set-up"); await page.getByLabel("Set-up code").fill("code-1"); await button(page, "Continue").click(); await page.getByLabel("Name").fill("Ana"); await secret(page, "Choose a password").fill(password); await button(page, "Continue").click(); await page.getByRole("button", { name: /^An API key, or a model/ }).click(); await page.getByRole("button", { name: /^OpenRouter/ }).click() },
+  "what the first chat offers": async (page, open) => { await welcome(page); await open("first-chat", { ...ran, path: "/chat/chat-1" }); await page.getByRole("button", { name: /^Use Fenir on your phone/ }).click(); await page.getByRole("img", { name: "The code for your phone" }).waitFor() },
   "signing in": async (page, open) => { await open("sign-in"); await button(page, "Forgot your password?").click() },
   "a code": async (page, open) => { await open("sign-in"); await button(page, "Forgot your password?").click(); await button(page, "I have a code").click() },
   "who is here": async (page, open) => { await open("sign-in", inside); await settings(page).click(); await signOut(page) },
