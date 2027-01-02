@@ -140,7 +140,7 @@ function timesOf(m: Row, [first, ...later]: Begun[]): string[] {
   return [...(on ? [`${m.sender === "person" ? "The person sent this" : "This came"} on ${on}.`] : []), ...(first ? [`It is now ${words(first)}.`] : []), ...later.map(askedAgain)]
 }
 /** What a model hears of a call that was cut off. It is never run again by itself. */
-const unfinished = "This didn't finish. It isn't known whether it took effect. If it only looks something up, call it again if you still need that."
+export const unfinished = "This didn't finish. It isn't known whether it took effect. If it only looks something up, call it again if you still need that."
 
 /** For the answer that did it, since the call and what was asked for are gone with what they named. */
 const justForgot = "You just forgot something, because the person asked for it here. It is done. Tell them so in a few words, without guessing what it was. If a memory or an old message here is marked as like it and is about the same thing, say which one stays and ask whether to forget that too. If it only shares a word, leave it out."
@@ -152,6 +152,8 @@ const forgets = (db: Db, message: string): boolean => db.prepare("SELECT 1 FROM 
  * What a model did in steps that lost their hidden notes, since a skill changed that it had read. Some providers refuse such a turn
  * without its notes, each by other rules, so it goes with the message that it was for.
  */
+/** What a model hears where a stop of the server cut off what it wrote. Without it, the model would begin anew. */
+const wentOn = fromFenir("Fenir was restarted while you wrote this answer. The person has what you wrote up to here. Go on right after it: don't repeat any of it, and don't say that you go on.")
 const asText = (steps: PartRow[]): string => (steps.length ? ["What you did for this already:", ...steps.flatMap((p) => (p.call !== null ? [`- You used ${p.name} with ${p.input}. It gave:\n${p.result ?? unfinished}`] : p.text ? [`- You said: ${p.text}`] : []))].join("\n").replace(/<(?=\s*\/?\s*from-fenir)/gi, "(") : "")
 
 type Row = { id: string; sender: Message["from"]; created: number; card: string | null; text: string; kept: string | null; count: string | null; since: string | null; account: string | null; model: string | null; steps: number; day: string | null; zone: string | null; state: string | null; written: number | null }
@@ -256,9 +258,11 @@ function read(db: Db, chat: string, { ref, task, tools = [], blind = false, look
         items.push({ id: m.id, said: { from: "person", text, fenir: true }, size, of: { summary: size }, told: true, again: true })
       }
       const put = (said: Said, ...texts: string[]) => { const item = { id: m.id, said, size: estimate(...texts) }; items.push(item); if (said.from === "model") spoke = item }
-      for (const p of steps) {
-        if (p.call === null) put({ from: "model", kept: p.kept! }, p.text)
-        else {
+      for (const [i, p] of steps.entries()) {
+        if (p.call === null) {
+          put({ from: "model", kept: p.kept! }, p.text)
+          if (steps[i + 1]?.call == null) items.push({ id: m.id, said: { from: "person", text: wentOn, fenir: true }, size: estimate(wentOn), of: { rules: estimate(wentOn) }, told: true, again: true }) // it was cut off there
+        } else {
           const look = blind ? undefined : looks?.of(m.id, p.nr)
           put({ from: "tool", call: p.call, name: p.name, text: p.result ?? unfinished, ...(p.failed || p.result === null ? { failed: true } : {}), ...(look ? { pictures: [pictureOf(look)] } : {}) }, p.input, p.result ?? unfinished)
           const item = items.at(-1)!, seen = look ? pictureSize({ wide: look.width, high: look.height }) : 0

@@ -219,8 +219,9 @@ describe("information is not authority", { tags: ["authority.person"] }, () => {
       await h.does(from, [["start_task", { title: "Form", goal: `use browser 1 ${JSON.stringify(attach("Diary.md")[1])} // say Done` }]], say)
       return h.db.prepare("SELECT id FROM chats WHERE parent = ?").get(from)!.id as string
     }
-    await task("Fill in the form in a task, with Diary.md")
+    const first = await task("Fill in the form in a task, with Diary.md")
     await until("the task", () => given.length === 5)
+    await until("its bot's report", () => h.db.prepare("SELECT 1 FROM messages m JOIN chats t ON t.parent = m.chat WHERE t.id = ? AND m.sender = 'model' AND m.state = 'done' LIMIT 1 OFFSET 1").get(first)) // else that answer takes the next call
     const asks = await task("Fill in the form in a task")
     await until("the question", async () => (await cards(asks)).length === 1)
     assert.equal((await h.a.ok(h.ana, "GET", `/v1/chats/${asks}`)).chat.task.why, "approval")
