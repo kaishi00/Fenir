@@ -125,6 +125,7 @@ Reading a task, writing to it, its model and deleting it go through the routes o
 - **A yes is for what was shown.** The question and what will run are saved together before anyone sees it (`later`). Changed by one character, it is another command. "Always" is for exactly this command, or for one site, never for a pattern, and can be taken back at the bot.
 - **Nothing written is a yes.** A message to a bot that waits means no, whatever it says. What a page or a file says never counts.
 - **A question has no time limit,** gives a task's place to another meanwhile, and is still there after a restart. Then a yes starts the command, and the bot goes on in a new answer.
+- **The end of a wait isn't the end of a command** (Eric, 2027-01-02: "A disconnected observer isn't a failed command"). A restart, a computer out of reach and something new that was said all end only the wait. The bot hears that the command goes on, not to run it again, and its code. The step isn't a failed one, for the person and for a bot that looks at the task (`waited.ts`). One whose end nobody knows is said to be that.
 - **A command gets its ID before it is asked about,** and an ID starts one command once.
 - **After a minute the bot hears that a command still runs,** with a code to wait for it, read it or stop it. It has an hour if the bot doesn't say otherwise, and a week at most. The command goes on when the server stops.
 - **The person can save all that a command printed,** with a link in its card, if it is longer than what the card shows.
