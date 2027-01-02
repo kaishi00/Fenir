@@ -55,10 +55,10 @@ export const cases: Cases = {
     // A project they share opens nobody's computer to the other, nor their own to it.
     const { ben, ana } = h.people
     for (const who of [ana, ben]) for (const on of [ana, ben]) assert.equal((await h.call(who.key, "POST", `/v1/spaces/${h.project}/commands`, h.command(on.runner, "echo x"))).status, 404)
-    // On a computer of their own, a member and a guest are held in all the same, and can't open a way into the home.
+    // On a computer of their own, a member and a guest are held in all the same, and can't open the whole home. One device is theirs to open there (gate/computers.test.ts).
     for (const who of [h.people.ben, h.people.gia]) {
       const own = h.command(who.runner, "echo x")
-      for (const more of [{ level: "ask" }, { level: "trusted" }, { hosts: ["127.0.0.1"] }, { hosts: ["*"] }, { hosts: ["nas"] }])
+      for (const more of [{ level: "ask" }, { level: "trusted" }, { hosts: ["*"] }, { hosts: ["192.168.1.*"] }, { hosts: ["*.local"] }])
         assert.equal((await h.call(who.key, "POST", `/v1/spaces/${who.space}/commands`, { ...own, ...more })).status, 409, JSON.stringify(more))
     }
   },

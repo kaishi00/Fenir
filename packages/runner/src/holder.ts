@@ -10,6 +10,7 @@ import { once } from "node:events"
 import fs from "node:fs"
 import net from "node:net"
 import path from "node:path"
+import type { Fenir } from "@fenir/home"
 import { tooLong, type Command, type Outcome, type Output } from "@fenir/protocol"
 import { checkContainment, contain, type Contained } from "./containment.ts"
 import { askFarToStop, holdFar, mayGoOn } from "./far.ts"
@@ -114,7 +115,7 @@ async function plan(c: Command, runner: string, work: string, output: string): P
     // The runner waits before it starts a holder. This is for one that was restarted in between.
     for (const id of inTheWay(openRecords(path.join(runner, "records")), c))
       if ((await probe(path.join(runner, "records", id)).catch(() => "alive")) === "alive") return { why: "A command of another space was running on this computer. Try again" }
-    return boxOf(command, c.shell, { runner, space: c.space, job: c.job, output, hosts: c.hosts, web: c.web === true, networks: c.home ?? [] })
+    return boxOf(command, c.shell, { runner, space: c.space, job: c.job, output, hosts: [...c.hosts, ...c.near?.hosts ?? []], web: c.web === true, networks: c.home ?? [], fenir: c.near?.fenir })
   }
   // The household's runner, whatever the server says.
   if (identity(runner).containedOnly) return { why: "Here, everyone's commands have to be contained" }
@@ -130,11 +131,11 @@ async function plan(c: Command, runner: string, work: string, output: string): P
 }
 
 /** The box of a job: what is open in there is the same for its commands and for what works on its files. */
-export function boxOf(command: string, shell: Command["shell"], o: { runner: string; space: string; job: string; output: string; hosts: string[]; web?: boolean; networks: string[]; readable?: string[] }): Promise<Contained> {
+export function boxOf(command: string, shell: Command["shell"], o: { runner: string; space: string; job: string; output: string; hosts: string[]; web?: boolean; networks: string[]; fenir?: Fenir | undefined; readable?: string[] }): Promise<Contained> {
   const { runner } = o, job = jobOf(runner, o.space, o.job)
   return contain(command, shell, {
     work: path.join(job, "work"), home: path.join(job, "home"), temporary: path.join(job, "tmp"), runner, space: path.dirname(job), output: o.output,
-    readable: [...readableFolders(runner), ...o.readable ?? []], closed: serverFolder(runner), hosts: o.hosts, web: o.web === true, homeClosed: identity(runner).containedOnly === true, networks: o.networks, out: identity(runner).out,
+    readable: [...readableFolders(runner), ...o.readable ?? []], closed: serverFolder(runner), hosts: o.hosts, web: o.web === true, homeClosed: identity(runner).containedOnly === true, networks: o.networks, out: identity(runner).out, fenir: o.fenir, door: identity(runner).address,
   })
 }
 export const jobOf = (runner: string, space: string, job: string) => path.join(runner, "jobs", space, job)
