@@ -583,6 +583,7 @@ export const behaviors: Record<string, Behavior> = {
   },
   "computers.away": {
     promise: "A command for a computer that is asleep or away waits, says so, and starts once when it is back.",
+    open: "Tested on Linux and Mac only, because the commands of its tests are for a Unix shell.",
   },
   "browser.box": {
     promise: "A bot's browser reaches the web only through Fenir's filter, never the home, another person's or bot's profile, or the computer's files. Where that can't be kept, there is no browser.",

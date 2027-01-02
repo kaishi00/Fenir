@@ -9,6 +9,7 @@ import { openJobs } from "../../runner/src/jobs.ts"
 import { runLoop } from "../../runner/src/loop.ts"
 import { openRecords } from "../../runner/src/records.ts"
 import { homeFolder, until, windows } from "../../runner/test/helpers.ts"
+import { app } from "./app.ts"
 import { g, home, write } from "./coding.ts"
 
 const skip = windows && "its commands are for a Unix shell"
@@ -18,12 +19,13 @@ const run = (command: string, machine?: string, more: object = {}) => ({ name: "
 async function other(t: TestContext, h: Awaited<ReturnType<typeof home>>, name: string | undefined = "Studio") {
   const { code } = await h.a.ok(h.ana, "POST", "/v1/runners/code", name === undefined ? undefined : { name })
   const r = await fetch(`${h.a.base}/v1/pair`, { method: "POST", headers: { "content-type": "application/json", connection: "close" }, body: JSON.stringify({ code, name: "studio.local", platform: process.platform }) }), { runner, secret } = await r.json() as { runner: string; secret: string }
-  const at = homeFolder(t), records = openRecords(path.join(at, "records"))
+  const at = homeFolder(t), records = openRecords(path.join(at, "records")), kept: string[] = []
   let stop: (() => Promise<void>) | undefined
   const c = {
-    runner, at, work: (task: string) => path.join(at, "jobs", h.ana.space, task, "work"),
+    /** Versions that had no place to go back to, when files come there the next time. */
+    kept, runner, at, work: (task: string) => path.join(at, "jobs", h.ana.space, task, "work"),
     on(): void {
-      const closing = new AbortController(), work = openCode({ dir: at }), asks = openAsks({ address: h.a.base, secret, can: { code: work.doing, jobs: openJobs({ dir: at, records, desks: work.desks, clear: work.clear }).doing } })
+      const closing = new AbortController(), work = openCode({ dir: at }), asks = openAsks({ address: h.a.base, secret, can: { code: async (space, what, how) => ((what as { do: string }).do === "lay" && kept.length ? { late: true, kept: kept.splice(0) } : work.doing(space, what, how)), jobs: openJobs({ dir: at, records, desks: work.desks, clear: work.clear }).doing } })
       const loop = runLoop({ address: h.a.base, secret, records, closing: closing.signal, log: () => {} }).catch(() => {}) // it ends when the computer is removed
       stop = async () => { stop = undefined; closing.abort(); await asks.close(); await work.close(); await loop }
     },
@@ -34,6 +36,19 @@ async function other(t: TestContext, h: Awaited<ReturnType<typeof home>>, name: 
   return c
 }
 const connected = (h: Awaited<ReturnType<typeof home>>, runner: string) => until("the other computer", async () => (await h.a.ok(h.ana, "GET", "/v1/runners")).runners.find((r: { id: string }) => r.id === runner)?.connection === "connected")
+
+test("another computer belongs to the person who added it, until they remove it", { tags: ["computers.pair"] }, async (t) => {
+  const a = await app(t), ana = a.person("Ana", "owner"), ben = a.person("Ben", "member")
+  const { code } = await a.ok(ben, "POST", "/v1/runners/code", { name: "Studio" })
+  const { runner } = await a.ok(ben, "POST", "/v1/pair", { code, name: "studio.local", platform: process.platform })
+  const names = async (who: typeof ana) => (await a.ok(who, "GET", "/v1/runners")).runners.filter((r: { kind: string }) => r.kind === "remote").map((r: { name: string }) => r.name)
+  assert.deepEqual([await names(ben), await names(ana)], [["Studio"], []])
+  assert.equal((await a.call(ben, "POST", "/v1/pair", { code, name: "again", platform: process.platform })).status, 403)
+  assert.notEqual((await a.call(ana, "DELETE", `/v1/runners/${runner}`)).status, 200)
+  assert.deepEqual(await names(ben), ["Studio"])
+  await a.ok(ben, "DELETE", `/v1/runners/${runner}`)
+  assert.deepEqual(await names(ben), [])
+})
 
 describe("a second computer", { skip }, () => {
   test("has the name that its person gave it, which no other has, and runs a chat's commands in a folder of its own", { tags: ["computers.pair", "computers.run"], timeout: 60_000 }, async (t) => {
@@ -123,10 +138,12 @@ describe("a task's command on a second computer", { skip }, () => {
     await until("the command", async () => (await h.cards("command", task)).length === 1)
     assert.match((await h.cards("command", task))[0]!.why!, /^Studio is asleep or away\. This starts when it is back\.$/)
     await h.restart()
+    c.kept.push(".git/take-2.kept")
     c.on()
     await until("what it changed", () => fs.existsSync(path.join(h.work(task), "out.txt")))
     assert.equal((await h.cards("command", task))[0]!.state, "ended")
     await h.ended(task)
+    assert.match(String(h.a.db(h.ana).prepare("SELECT note FROM trips").get()!.note), /On that computer: [^\n]*is kept as \.git\/take-2\.kept/)
     // Another one that is stopped before it starts goes nowhere.
     await c.off()
     await h.more(task, run("echo no > no.txt", "Studio"))

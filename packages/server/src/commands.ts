@@ -226,7 +226,7 @@ export function openCommands(server: Server, o: { goneAfterMs?: number; now?: ()
     /** Its files are there, so it may be sent. `note`: what the bot hears of that. */
     release(a: Access, id: string, note: string): void {
       const s = server.space(a)
-      transaction(s, () => { if (s.prepare("UPDATE trips SET state = 'there', note = ? WHERE command = ? AND state = 'going'").run(note, id).changes) s.prepare("UPDATE commands SET held = 0 WHERE id = ?").run(id) })
+      transaction(s, () => { if (s.prepare("UPDATE trips SET state = 'there', note = trim(note || char(10) || ?, char(10)) WHERE command = ? AND state = 'going'").run(note, id).changes) s.prepare("UPDATE commands SET held = 0 WHERE id = ?").run(id) })
       changed(a.space, [id])
       wake(find(s, id)!.runner)
     },
