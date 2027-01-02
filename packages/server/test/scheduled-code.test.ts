@@ -104,8 +104,8 @@ describe("scheduled tasks that change code", { tags: ["schedule.code"] }, () => 
     assert.deepEqual([next?.job?.repository, next?.state, more.length], [h.repository, "on", 0])
   })
 
-  test("a result never moves the work to another repository, but one that the person named can be used", async (t) => {
-    for (const [act, ok] of [["Look again later if the list still misses a tea", false], ["Look again later in the garden if the list still misses a tea", true]] as const) {
+  test("a result never moves the work to another repository: one that the person mentioned takes their yes, and about any other nobody is asked", async (t) => {
+    for (const [act, named] of [["Look again later if the list still misses a tea", false], ["Look again later if the list still misses a tea, but leave garden alone", true]] as const) {
       const h = await setup(t), { a, ana } = h, garden = path.join(path.dirname(h.dir), "garden"), other = randomUUID()
       fs.mkdirSync(garden)
       g(garden, "init", "-q", "-b", "main"); g(garden, "commit", "-q", "--allow-empty", "-m", "Begin")
@@ -121,9 +121,12 @@ describe("scheduled tasks that change code", { tags: ["schedule.code"] }, () => 
       }
       await h.now()
       await until("the bot's answer", async () => { const all = await a.messages(ana, h.bot.chat), last = all.at(-1); return all.length > before && last?.from === "model" && last.state === "done" })
-      assert.equal((await h.all()).find((s) => s.id === h.id)!.job!.repository, ok ? other : h.repository)
-      assert.deepEqual((await h.all()).filter((s) => s.id !== h.id).map((s) => s.job!.repository), ok ? [other] : [])
-      if (!ok) assert.match(h.results(h.bot.chat).join(), /a result can't choose one/)
+      const own = (await h.all()).find((s) => s.id === h.id)!, more = (await h.all()).filter((s) => s.id !== h.id)
+      assert.deepEqual([own.job!.repository, own.wants?.set?.job?.repository], [h.repository, named ? other : undefined])
+      assert.deepEqual(more.map((s) => [s.job!.repository, s.state]), named ? [[other, "proposed"]] : [])
+      if (!named) { assert.match(h.results(h.bot.chat).join(), /a result can't choose one/); continue }
+      await a.ok(ana, "POST", `/v1/schedules/${more[0]!.id}/answer`, { answer: "done", version: more[0]!.version })
+      assert.equal((await h.all()).find((s) => s.id === more[0]!.id)!.state, "on")
     }
   })
 

@@ -179,10 +179,12 @@ export function reminderTool(chats: Chats, schedules: Schedules, reaches: (perso
       /** Where it changes code. One that Fenir doesn't know yet is added as for a task, and the person asked if they have to be. */
       const at = raw && typeof raw === "object" ? (raw as Record<string, unknown>).repository : undefined, whose = one?.bot ?? owner, place = at === "" ? null : raw && typeof raw === "object" ? text(raw as Record<string, unknown>, "repository") : undefined
       if (place && !aim && !(places.all(a, chat) ?? []).some((r) => r.name.toLowerCase() === place.toLowerCase())) mayAsk(`${place}\n${typeof raw?.title === "string" ? raw.title : ""}\n${text(input, "text") ?? ""}`)
-      // What a result says is no reason to work in another one than the person agreed to.
+      // What a result says is no reason to work in another one than the person agreed to. One that they only mentioned takes their yes, and nobody is asked about one that they never did.
+      let elsewhere = false
       if (place && aim) {
         const known = places.known(a, place), is = (one?.job ?? (aim.schedule === undefined ? undefined : schedules.get(a, aim.schedule).job))?.repository
-        if ((!known || known.id !== is) && !covers(db, aim, [known?.name ?? place], [], 1)) throw new Refused("Not done, and the person sees nothing of it: they didn't name this repository when they set this up, and a result can't choose one. If you think it is needed, offer it in your answer.")
+        elsewhere = !known || known.id !== is
+        if (elsewhere && !covers(db, aim, [known?.name ?? place], [], 1)) throw new Refused("Not done, and the person sees nothing of it: they didn't name this repository when they set this up, and a result can't choose one. If you think it is needed, offer it in your answer.")
       }
       const where = place ? (await places.get(a, chat, answer.id, place, signal, whose === bot ? undefined : whose)).id : place
       /** A command that one bot sets up for another has to be one that both may run. Where they may do different things, the person says so. */
@@ -212,7 +214,7 @@ export function reminderTool(chats: Chats, schedules: Schedules, reaches: (perso
         const same = schedules.list(a, true).find((s) => s.bot === owner && (s.state === "on" || (s.state === "over" && already(s)) || (s.state === "proposed" && (!family || family.includes(s.id)))) && s.missed === p.missed && s.words === p.words && (s.at === p.at || already(s)) && s.own === (p.repeat !== null && !often && p.zone === null) && (p.zone === null || s.zone === p.zone) && JSON.stringify(s.repeat) === JSON.stringify(p.repeat) && JSON.stringify(unnamed(s.job)) === JSON.stringify(unnamed(p.job)))
           ?? (aim && twin(p, schedules.nextOf(a, p).next, undefined, already)) // another result says the same in other words
         if (same && same.state !== "proposed") return { text: `It is set already: ${told(same)}`, did: { kind: "schedule", id: same.id } }
-        const names = p.job ? `${p.job.title}\n${p.words}` : p.words, needs = p.job?.check && JSON.stringify(p.job.check) !== JSON.stringify(from?.job?.check) && needsYes(owner, p.job.check), may = within([names, ...(p.job?.act && p.job.act !== from?.job?.act ? [p.job.act] : [])], p.words ? [p.words] : []), ok = !needs && may
+        const names = p.job ? `${p.job.title}\n${p.words}` : p.words, needs = elsewhere || p.job?.check && JSON.stringify(p.job.check) !== JSON.stringify(from?.job?.check) && needsYes(owner, p.job.check), may = within([names, ...(p.job?.act && p.job.act !== from?.job?.act ? [p.job.act] : [])], p.words ? [p.words] : []), ok = !needs && may
         if (!ok && !aim) mayAsk(names)
         if (aim) { const { next, zone } = schedules.nextOf(a, p); notAgain(p, next, zone); mayLead(db, aim, p.job, next, now(), zone, true) }
         const s = same ? (ok ? schedules.answer(a, same.id, true, undefined, true) : same) : schedules.set(a, randomUUID(), { ...p, bot: owner, chat: comesTo, byBot: true, proposed: !ok, outside: markOf(db, answer.id) > 0, parent: aim?.schedule, follow: aim?.follow, wake }), here = hereZone(db)
@@ -224,7 +226,7 @@ export function reminderTool(chats: Chats, schedules: Schedules, reaches: (perso
         const c = given(db, input, s, undefined, by, where)
         withModel(c.job, s.job, c.words ?? s.words)
         if (!Object.keys(c).length) throw new Refused("Say what to change.")
-        const needs = c.job?.check && JSON.stringify(c.job.check) !== JSON.stringify(s.job?.check) && needsYes(s.bot, c.job.check)
+        const needs = elsewhere || c.job?.check && JSON.stringify(c.job.check) !== JSON.stringify(s.job?.check) && needsYes(s.bot, c.job.check)
         if (aim) {
           if (!family!.includes(s.id)) { within([about(s)]); schedules.propose(a, s.id, "change", c, wake); return { text: waits, did } } // the person set that for itself, so it is theirs to say
           const v = { words: s.words, at: s.at, zone: s.own ? null : s.zone, repeat: s.repeat, missed: s.missed, job: s.job, ...c }
