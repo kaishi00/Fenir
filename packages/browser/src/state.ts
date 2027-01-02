@@ -245,7 +245,7 @@ async function countsOf(stores: string[]): Promise<Record<number, number>> {
     // Only whoever adds something is told, and that is taken back.
     const t = f.db.transaction(s, "readwrite"), st = t.objectStore(s)
     if (!st.autoIncrement) return ok()
-    const r = st.keyPath === null ? st.add(0) : st.add({})
+    const r = st.keyPath === null ? st.add(undefined) : st.add({}) // neither is in any index, so it is never in the way of another
     r.onsuccess = () => { all[n] = r.result - 1; t.abort() }
     r.onerror = () => { if (r.error?.name === "ConstraintError") all[n] = 2 ** 53 } // it has none left
     t.onabort = () => (n in all ? ok() : no(t.error))
@@ -305,7 +305,7 @@ function fill({ counts, ...d }: Db & { counts: Record<number, number> }): void {
   /** It goes on counting where it was, also if what had the last number is gone. */
   const counted = (st: any, last = 0) => {
     if (!last) return
-    if (st.keyPath === null) st.put(0, last)
+    if (st.keyPath === null) st.put(undefined, last)
     else st.put(st.keyPath.split(".").reduceRight((v: any, k: string) => ({ [k]: v }), last))
     st.delete(last)
   }

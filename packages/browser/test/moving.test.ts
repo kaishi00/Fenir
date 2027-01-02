@@ -8,7 +8,7 @@ import { setTimeout as pause } from "node:timers/promises"
 import { describe, test } from "node:test"
 import type { Browsers } from "../src/index.ts"
 import { startChromium } from "../src/box.ts"
-import { arrive, filter, folder, framesOf, inApp, leave, linux, pack, person, ref, unpack, until, type State } from "./rig.ts"
+import { arrive, filter, folder, framesOf, inApp, leave, linux, pack, person, ref, unpack, until, type Parcel, type State } from "./rig.ts"
 
 const at = "http://site.test/"
 /** Other pages of it, which a test adds. */
@@ -354,8 +354,8 @@ describe("a bot's browser moves", { skip: !linux && !inApp, timeout: 240_000, co
       const c = await startChromium({ folder: dir, wayOut: f.at, check: async () => undefined }, own, { anew }), page = c.newPage.bind(c)
       c.newPage = async () => {
         const x = await page(), run = x.evaluate.bind(x) as (...a: unknown[]) => Promise<never>
-        // The site adds one and deletes it, once its database is open to be read.
-        x.evaluate = (async (...a: unknown[]) => { if ((a[0] as { name?: string }).name === "readRows" && !adds++) void c.pages().find((p) => p.url().endsWith("/on"))!.evaluate("add()").catch(() => {}); return run(...a) }) as never
+        // The site adds one and deletes it, once its database is open to be read. Its turn to write comes after that, and it has asked for it once this is back.
+        x.evaluate = (async (...a: unknown[]) => { if ((a[0] as { name?: string }).name === "readRows" && !adds++) await c.pages().find((p) => p.url().endsWith("/on"))!.evaluate("add()"); return run(...a) }) as never
         return x
       }
       return c
@@ -363,20 +363,43 @@ describe("a bot's browser moves", { skip: !linux && !inApp, timeout: 240_000, co
     t.after(() => here.close())
     others.set("/on", (q, r) => r.end(`<p id=is></p><script>
       const q = indexedDB.open("on", 1), at = (n) => q.result.transaction(n, "readwrite").objectStore(n)
-      q.onupgradeneeded = () => { for (const n of ["some", "full"]) q.result.createObjectStore(n, { autoIncrement: true }) }
+      q.onupgradeneeded = () => { for (const n of ["some", "full"]) q.result.createObjectStore(n, { autoIncrement: true }).createIndex("itself", "", { unique: true }) }
       const add = () => { const s = at("some"), a = s.add(1); a.onsuccess = () => s.delete(a.result) }
       q.onsuccess = () => {
-        if (!localStorage.was) { localStorage.was = 1; add(); const s = at("full"); s.put(1, 2 ** 53); s.delete(2 ** 53); s.transaction.oncomplete = () => { is.textContent = "Was" }; return }
-        const a = at("some").add(1)
+        if (!localStorage.was) { localStorage.was = 1; at("some").add(0); const s = at("full"); s.put(1, 2 ** 53); s.delete(2 ** 53); s.transaction.oncomplete = () => { is.textContent = "Was" }; return }
+        const a = at("some").add(5)
         a.onsuccess = () => { const b = at("full").add(1); b.onsuccess = () => { is.textContent = "Gave " + a.result + " and " + b.result }; b.onerror = () => { is.textContent = "Gave " + a.result + " and none" } }
       }
     </script>`))
     const says = (b: Browsers, what: RegExp) => until(String(what), async () => what.test((await b.act("nova", "c1", { do: "read" })).page!.text))
     await go(here, "nova", "c1", "http://site.test/on")
     await says(here, /Was/)
-    await arrive(there, "nova", await leave(here, "nova"), 1)
+    const copies: Parcel[] = [], over = new AbortController()
+    void here.follow("nova", async (p, secrets) => { copies.push({ data: Buffer.concat([...p]), secrets }) }, over.signal)
+    await until("a copy", () => copies.length)
+    over.abort()
     assert.ok(adds)
+    await arrive(there, "nova", copies[0]!, 1)
     await says(there, /Gave 3 and none/)
+  })
+
+  test("all that a site has written by the time the browser leaves is there, however long it takes to read the rest", async (t) => {
+    const { here, web } = await two(t)
+    others.set("/long", (q, r) => r.end(`<p id=is></p><script>
+      const q = indexedDB.open("z-long", 1), b = indexedDB.open("a-first", 1)
+      b.onupgradeneeded = () => b.result.createObjectStore("s", { autoIncrement: true })
+      q.onupgradeneeded = () => q.result.createObjectStore("s", { autoIncrement: true })
+      q.onsuccess = () => { const c = q.result.transaction("s").objectStore("s").count(); c.onsuccess = () => {
+        if (location.hash !== "#fill") return
+        const t = q.result.transaction("s", "readwrite"); for (let n = 0; n < 40; n++) t.objectStore("s").add(new Uint8Array(1 << 20)); t.oncomplete = () => more()
+      } }
+      const more = () => { const t = b.result.transaction("s", "readwrite"), a = t.objectStore("s").add("x"); t.oncomplete = () => { is.textContent = "Wrote"; new Image().src = "/wrote" + a.result; setTimeout(more, 20) } }
+    </script>`))
+    await go(here, "nova", "c1", "http://site.test/long#fill")
+    await until("the first", () => web.seen.includes("/wrote1"))
+    const parcel = await leave(here, "nova"), last = Math.max(...web.seen.filter((u) => u.startsWith("/wrote")).map((u) => Number(u.slice(6))))
+    const has = (unpack(parcel.data).sites["http://site.test"]!.dbs as { name: string; stores: { rows: unknown[] }[] }[]).find((d) => d.name === "a-first")!.stores[0]!.rows.length
+    assert.ok(has >= last, `${has} of ${last}`)
   })
 
   test("small things and then large ones are read a part at a time", async (t) => {
@@ -450,6 +473,10 @@ describe("a bot's browser moves", { skip: !linux && !inApp, timeout: 240_000, co
     fs.mkdirSync(path.join(own, "like.json"))
     await assert.rejects(leave(here, "nova"))
     assert.deepEqual(here.running(), ["nova"])
+    // Its pages were closed to read it, and are opened again.
+    fs.rmdirSync(path.join(own, "like.json"))
+    assert.match((await here.act("nova", "c1", { do: "read" })).page!.text, /Nobody/)
+    assert.ok((await leave(here, "nova")).data.length)
   })
 
   test("another bot's is never touched", async (t) => {
