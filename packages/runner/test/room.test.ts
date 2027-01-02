@@ -1,5 +1,6 @@
 // What one person's commands may take of a disk that others use too, and what is removed with a chat.
 import assert from "node:assert/strict"
+import { randomUUID } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
 import { describe, test } from "node:test"
@@ -52,9 +53,11 @@ test("a file of the person comes into the folder of its chat and nowhere else, a
     for (const name of ["../b.txt", "..", ".", "", "/b.txt", "x\\b.txt"]) await assert.rejects(take(name, ["x"]), name)
     for (const job of ["../../s-ben/jobs", "..", ""]) await assert.rejects(take("b.txt", ["x"], { job }), job)
     await assert.rejects(take("b.txt", ["x"], { file: "../b" }))
-    fs.writeFileSync(path.join(work, ".fenir-coming-old"), "half") // the last time it ended in between
+    const left = `.fenir-coming-${randomUUID()}`, theirs = ".fenir-coming-notes"
+    for (const f of [left, theirs]) fs.writeFileSync(path.join(work, f), "half") // the last time it ended in between, and a file of somebody
     await take("c.txt", ["x"])
-    fs.rmSync(path.join(work, "c.txt"))
+    assert.deepEqual([left, theirs].map((f) => fs.existsSync(path.join(work, f))), [false, true])
+    for (const f of ["c.txt", theirs]) fs.rmSync(path.join(work, f))
     // A repository leaves it out of what it commits.
     fs.mkdirSync(path.join(work, ".git", "info"), { recursive: true })
     await take("b [1].txt", ["x"])

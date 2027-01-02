@@ -78,6 +78,8 @@ type Asked = Record<string, unknown>
 const handing = new Map<number, { fd: number; size: number }>()
 /** What a file is called in the folder until it is whole. */
 const coming = ".fenir-coming-"
+/** Exactly what one that ended in between left, and never a file of somebody that is called nearly the same. */
+const isLeft = (f: fs.Dirent): boolean => f.isFile() && /^\.fenir-coming-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(f.name)
 /** Whether two files of the same size hold the same. */
 function sameIn(one: string, other: string): boolean {
   const open: number[] = []
@@ -169,7 +171,7 @@ const does: Record<string, (x: Asked) => unknown> = {
           try { fs.writeSync(list, `\n/${as.replace(/[\\*?[\] ]/g, "\\$&")}\n`) } finally { fs.closeSync(list) }
         }
         // All of it or nothing has that name, also if this ends in between.
-        for (const left of fs.readdirSync(work)) if (left.startsWith(coming)) fs.rmSync(path.join(work, left), { force: true })
+        for (const left of fs.readdirSync(work, { withFileTypes: true })) if (isLeft(left)) fs.rmSync(path.join(work, left.name), { force: true })
         fs.copyFileSync(from, aside, fs.constants.COPYFILE_EXCL)
         try { fs.linkSync(aside, at) } catch (e) {
           if ((e as NodeJS.ErrnoException).code === "EEXIST") throw e
