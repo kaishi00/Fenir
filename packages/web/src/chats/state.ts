@@ -1,6 +1,7 @@
 // What the app knows of a person's bots and chats. Everything shown comes from here, never straight from an
 // answer, so a slow or lost connection changes how new it is and not whether it's there.
 import { apply, emptyState, loaded, parseBot, parseModels, type AppState, type Bot, type Chat, type Choice, type Message, type Models, type ModelRef, type Offered, type Update } from "@fenir/protocol"
+import { me } from "../me.ts"
 import { ask } from "../server.ts"
 import { store } from "../store.ts"
 import * as saves from "./saves.ts"
@@ -42,9 +43,11 @@ export function onScreen(chat: string): () => void {
 
 /** Someone else is here by now, and the answer isn't theirs. */
 export class Over extends Error {}
+/** Whoever signed in is here at once, also before what this device saved of them was read. */
+const whoever = () => app.get().person || (me()?.person ?? "")
 /** Asks for whoever is here now, also when that is only sent later, and gives nothing to anyone who comes after. */
 export function asMe(): (...what: Parameters<typeof ask>) => Promise<unknown> {
-  const { person } = app.get(), here = () => { if (app.get().person !== person) throw new Over() }
+  const person = whoever(), here = () => { if (whoever() !== person) throw new Over() }
   return async (...what) => {
     here()
     const answer = await ask(...what).catch((e) => { here(); throw e })

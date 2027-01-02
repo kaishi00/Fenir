@@ -15,6 +15,8 @@ const mostWaiting = 1 << 20
 export class OutcomeUnknown extends Error {
   constructor() { super("It isn't known whether the computer did this") }
 }
+/** It wasn't done, because the computer can't be asked now. Later it can. */
+export class Away extends Refused {}
 type Asked = { space: string; most: number; part: ((part: unknown) => Promise<void> | void) | undefined; done: PromiseWithResolvers<unknown> }
 type Connection = { id: string; res: ServerResponse; allowed: () => boolean; asked: Map<number, Asked> }
 
@@ -77,7 +79,7 @@ export function openRunnerAsks(server: Server, o: { aliveMs?: number; who?: { sp
       server.space(a) // throws unless they are still in it
       const c = connections.get(runner)
       if (!spacesOf(runner).includes(a.space)) throw new NotFound()
-      if (!c) throw new Refused("This computer isn't connected")
+      if (!c) throw new Away("This computer isn't connected")
       if (how.signal?.aborted) throw new Refused("This was stopped")
       const mine = ++n, asked: Asked = { space: a.space, most: how.most ?? 1 << 16, part: how.part, done: Promise.withResolvers() }, stop = () => { if (c.asked.has(mine)) say(c, { n: mine, stop: true }) }
       c.asked.set(mine, asked)
@@ -98,11 +100,11 @@ export type RunnerAsks = ReturnType<typeof openRunnerAsks>
 
 const startMs = 60_000
 /** The runner on Fenir's own computer that works for this person, once it can be asked something. */
-export async function reach(commands: Pick<Commands, "ready">, asks: Pick<RunnerAsks, "connected">, a: Access, signal?: AbortSignal): Promise<string> {
+export async function reach(commands: Pick<Commands, "ready">, asks: Pick<RunnerAsks, "connected">, a: Access, signal?: AbortSignal, now: () => number = Date.now): Promise<string> {
   const runner = commands.ready(a)
-  for (const end = Date.now() + startMs; !asks.connected(runner); await pause(100)) {
+  for (const end = now() + startMs; !asks.connected(runner); await pause(100)) {
     if (signal?.aborted) throw new Refused("This was stopped")
-    if (Date.now() > end) throw new Refused("The part of Fenir that works on this computer didn't start")
+    if (now() > end) throw new Away("The part of Fenir that works on this computer didn't start")
   }
   return runner
 }

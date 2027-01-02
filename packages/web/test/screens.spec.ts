@@ -5,7 +5,7 @@ import AxeBuilder from "@axe-core/playwright"
 import type { Page } from "@playwright/test"
 import { between } from "./between.ts"
 import { coding, kitchen } from "./coding.ts"
-import { looks, machines, nas } from "./machining.ts"
+import { looks, macbook, machines, nas, own } from "./machining.ts"
 import * as drawn from "./drawn.ts"
 import { browser } from "./notify-browser.ts"
 import { painted } from "../../../e2e/paint.ts"
@@ -115,6 +115,7 @@ const screens: Record<string, (page: Page, open: Open) => Promise<unknown>> = {
     await page.getByRole("menuitem", { name: "Home" }).click()
   },
   "Machines": async (page, open) => { await machines(page, open, [nas], () => looks.other); await page.getByText("Shows another identity").waitFor(); await button(page, "Remove nas").click() },
+  "adding a computer": async (page, open) => { await machines(page, open, [], () => looks.in, [], () => [own, macbook, { ...macbook, id: "r2", name: "gaming-pc", platform: "win32", connection: "disconnected" }]); await button(page, "Remove gaming-pc").click(); await button(page, "Add a computer").click(); await page.getByLabel("Name, as you call it to your bots").fill("mac mini"); await page.getByLabel("Fenir’s address").fill("https://fenir.example.com"); await button(page, "Go on").click(); await page.getByText("Waiting for mac mini").waitFor() },
   "adding a machine": async (page, open) => { await machines(page, open, [nas], () => looks.out, [{ host: "backup" }]); await button(page, "Add a machine").click(); await page.getByLabel("Address").fill("pi.local"); await button(page, "Look at it").click(); await page.getByText("Line to add", { exact: true }).last().waitFor() },
   "Home with tasks": (_, open) => open("tasks", { signedIn: true, after: "POST /v1/tasks #6" }),
   "messages that wait": async (page, open) => {

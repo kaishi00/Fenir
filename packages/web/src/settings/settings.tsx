@@ -63,7 +63,7 @@ export function Settings({ tab, me }: { tab: string | undefined; me: Me }) {
     <div className="set-list" ref={all}>
       <div className="myself"><span className="person" data-letter={[...me.name][0]} /><div><p className="its-name">{me.name}</p><p className="muted">{roles[me.role]?.() ?? me.role}</p></div></div>
       <nav aria-label={say("Settings", "the page with all of them")}>{[...new Set(tabs.map((t) => t.under))].map((under) => <section key={under}>{under && <h2>{under}</h2>}
-        <ul>{tabs.filter((t) => t.under === under && !(t.id === "keys" && phone) && (t.id !== "machines" || t.id === tab || me.role === "owner" /* nobody else can have any */)).map((t) => <Line key={t.id} of={t} on={t === shown && (!!tab || !narrow)} />)}</ul></section>)}</nav>
+        <ul>{tabs.filter((t) => t.under === under && !(t.id === "keys" && phone)).map((t) => <Line key={t.id} of={t} on={t === shown && (!!tab || !narrow)} />)}</ul></section>)}</nav>
       <SignOut at={tab} />
     </div>
     <div className="set-page" ref={page} key={shown.id}>
@@ -100,7 +100,6 @@ const values: Partial<Record<Id, () => ReactNode>> = {
     if (!most) return null // nothing, or nothing that a provider counted, which is no zero
     return <><i className="spark-line">{days.map((n, i) => <i key={i} style={n ? { height: `${n / most * 100}%` } : { visibility: "hidden" }} />)}</i>{inShort(days.reduce((a, b) => a + b))}</>
   },
-  machines: () => useList("machines")?.length,
   updates: () => { const s = useList("newer"); return s && (s.owner?.newest ? say("{version} is ready", { version: s.owner.newest }) : s.version) },
   people: () => { const all = useList("people"); return all && (all.length > 4 ? all.length : <i className="initials">{all.map((p) => <span key={p.id} className="person" data-letter={[...p.name][0]} />)}</i>) },
   away: () => { const a = useList("away"); return a && shortly(a) },

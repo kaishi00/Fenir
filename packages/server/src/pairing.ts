@@ -30,24 +30,28 @@ export function openPairing(server: Server, now: () => number = Date.now) {
   const { db } = server
   const handed = (kind: Own) => db.prepare("SELECT value FROM settings WHERE name = ?").get(`${kind}-runner`)?.value as string | undefined
   return {
-    newCode(person: string): string {
+    /** `name`: how its person calls the computer. Without one, it is called as it calls itself. */
+    newCode(person: string, name?: string): string {
       const code = typedCode(8)
       db.prepare("DELETE FROM codes WHERE expires <= ?").run(now())
-      db.prepare("INSERT INTO codes (fingerprint, person, expires) VALUES (?, ?, ?)").run(fingerprint(code), person, now() + codeMs)
+      db.prepare("INSERT INTO codes (fingerprint, person, expires, name) VALUES (?, ?, ?, ?)").run(fingerprint(code), person, now() + codeMs, name ?? null)
       return code
     },
     pair(code: string, name: string, platform: string): { runner: string; secret: string } {
       const paired = transaction(db, () => {
-        const used = db.prepare("DELETE FROM codes WHERE fingerprint = ? AND expires > ? AND tries < ? RETURNING person")
+        const used = db.prepare("DELETE FROM codes WHERE fingerprint = ? AND expires > ? AND tries < ? RETURNING person, name")
           .get(fingerprint(code.trim().toUpperCase()), now(), tries)
         if (!used) {
           // A wrong code doesn't say which one was meant, so it counts for all of them.
           db.prepare("UPDATE codes SET tries = tries + 1").run()
           return undefined
         }
-        const runner = randomUUID(), secret = newSecret()
+        // A bot says which one it means by its name, so no two of a person have the same.
+        const own = (used.name as string | null) ?? name, runner = randomUUID(), secret = newSecret(), taken = db.prepare("SELECT 1 FROM runners WHERE person = ? AND name = ? COLLATE NOCASE AND kind = 'remote' AND fingerprint IS NOT NULL")
+        let as = own
+        for (let n = 2; taken.get(used.person!, as); n++) as = `${own} ${n}`
         db.prepare("INSERT INTO runners (id, person, name, platform, fingerprint) VALUES (?, ?, ?, ?, ?)")
-          .run(runner, used.person!, name, platform, fingerprint(secret))
+          .run(runner, used.person!, as, platform, fingerprint(secret))
         return { runner, secret }
       })
       if (!paired) throw new WrongCode()

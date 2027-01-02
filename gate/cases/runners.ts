@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { randomUUID } from "node:crypto"
 import { others, type Cases, type Household } from "../household.ts"
 
 /** The addresses that everyone asks for in the marker search. */
@@ -60,6 +61,13 @@ export const cases: Cases = {
     assert.equal((await h.call(undefined, "GET", "/v1/runners")).status, 401)
   }),
   "runner-code": async (h) => {
+    // A name that is taken is said to its own person only: another's computers are no secret to find out by their names.
+    const { ana, ben } = h.people, name = `laptop ${randomUUID().slice(0, 8)}`
+    const { code } = await h.ok(ana.key, "POST", "/v1/runners/code", { name })
+    await h.ok(undefined, "POST", "/v1/pair", { code, name: "x", platform: "linux" })
+    assert.notEqual((await h.call(ana.key, "POST", "/v1/runners/code", { name })).status, 200)
+    await h.ok(ben.key, "POST", "/v1/runners/code", { name })
+    assert.ok(!JSON.stringify(await h.ok(ben.key, "GET", "/v1/runners")).includes(name))
     assert.equal((await h.call(h.people.ana.secret, "POST", "/v1/runners/code")).status, 401)
   },
   "runner-remove": (h) => others(h, async (me, them) => {

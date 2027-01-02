@@ -1,24 +1,28 @@
 // Tries a real machine over SSH (docs/plans/stage-4-tasks.md, section 5), with a stand-in for the model.
 // Fenir runs here in throwaway folders, and reaches the machine with this account's own SSH:
-//   node scripts/stage4/other-machine.ts <host as this computer's SSH knows it> <folder there to write to> [restart]
+//   node scripts/stage4/other-machine.ts <host as this computer's SSH knows it> <folder there to write to> [restart | plain]
 // The folder has to be there, and only what is in it and in ~/.fenir/commands changes. With `restart` it only tries what comes of
-// a command when the machine starts anew, and says when to do that.
+// a command when the machine starts anew, and says when to do that. With `plain` it treats the machine as one without an ordinary
+// shell, such as a router, which takes two minutes.
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
 import { randomUUID } from "node:crypto"
+import fs from "node:fs"
+import net from "node:net"
 import path from "node:path"
 import { test } from "node:test"
 import type { Did } from "@fenir/protocol"
 import { openAsks } from "../../packages/runner/src/asks.ts"
 import { runLoop } from "../../packages/runner/src/loop.ts"
 import { openRecords } from "../../packages/runner/src/records.ts"
-import { openMachines } from "../../packages/runner/src/ssh.ts"
+import { between, settingsOf } from "../../packages/runner/src/between.ts"
+import { openMachines, sshTo, startSsh, writeKnown } from "../../packages/runner/src/ssh.ts"
 import { folder, until } from "../../packages/runner/test/helpers.ts"
 import { app } from "../../packages/server/test/app.ts"
 import { openPairing } from "../../packages/server/src/pairing.ts"
 
 const [host, dir, only] = process.argv.slice(2), long = 20 * 60_000, name = "machine", mark = randomUUID().slice(0, 8)
-if (!host || !dir || /[^\w./~-]/.test(dir)) throw new Error("Usage: other-machine.ts <host> <folder there> [restart]")
+if (!host || !dir || /[^\w./~-]/.test(dir)) throw new Error("Usage: other-machine.ts <host> <folder there> [restart | plain]")
 const say = (line: string) => console.log(`\n>>> ${new Date().toISOString().slice(11, 19)} ${line}`)
 /** Looks there without Fenir. */
 const there = (command: string) => execFileSync("ssh", ["-o", "BatchMode=yes", "-o", "ConnectTimeout=15", host, command], { encoding: "utf8", timeout: 60_000 }).trim()
@@ -53,7 +57,45 @@ test(`${host} over SSH`, { timeout: 90 * 60_000 }, async (t) => {
     await a.ok(ana, "POST", "/v1/machines", { id: randomUUID(), name, host, key: look.key })
   })
 
-  if (only !== "restart") {
+  if (only === "plain") {
+    const db = a.db(ana), settings = () => settingsOf(execFileSync("ssh", ["-G", host], { encoding: "utf8" })), { key } = db.prepare("SELECT key FROM machines").get() as { key: string }
+    db.prepare("UPDATE machines SET plain = 1").run()
+    await step("without an ordinary shell: an allowed command runs once, and its end is told", async () => {
+      const chat = await begin(`echo x >> ${file("plain")}; echo fine; exit 3`)
+      await is(chat, "ended", "unknown", "refused", "stopped")
+      const c = (await card(chat))!
+      assert.deepEqual([c.state, c.code, c.output!.head, count("plain")], ["ended", 3, "fine\n", 1])
+    })
+    await step("without an ordinary shell: what was taken back while the machine was away never begins", async () => {
+      const real = settings()
+      let there = false
+      const line = net.createServer((from) => { if (!there) return void from.destroy(); const to = net.connect(Number(real.port), real.host); for (const x of [from, to]) { x.on("error", () => {}); x.on("close", () => { from.destroy(); to.destroy() }) } from.pipe(to).pipe(from) })
+      await new Promise<void>((r) => line.listen(0, "127.0.0.1", r))
+      t.after(() => line.close())
+      db.prepare("UPDATE machines SET host = '127.0.0.1', port = ?, user = ?").run((line.address() as net.AddressInfo).port, real.user)
+      const chat = await begin(`echo x >> ${file("back")}`)
+      await new Promise((r) => setTimeout(r, 5000))
+      assert.equal((await card(chat))!.state, "running")
+      db.prepare("UPDATE bots SET commands = 'off'").run()
+      there = true
+      await is(chat, "ended", "unknown", "refused", "stopped")
+      say(JSON.stringify(await card(chat)))
+      assert.equal(count("back"), 0)
+      db.prepare("UPDATE bots SET commands = 'trusted'").run() // and by the same way one that is allowed does
+      await is(await begin(`echo x >> ${file("back")}`), "ended", "unknown", "refused", "stopped")
+      assert.equal(count("back"), 1)
+    })
+    await step("without an ordinary shell: by way of another machine, here itself", async () => {
+      const known = path.join(at, "known"), log = path.join(at, "jump.log"), m = { host }
+      writeKnown(known, key)
+      const line = await between({ ...settings(), host: "127.0.0.1", jump: host }, host, log, async () => {}, (set) => sshTo(m, { runner: at, known, set }))
+      try {
+        const child = startSsh(["-E", log, ...sshTo(m, { runner: at, known, set: line.set }), `echo x >> ${file("jump")}; exit 5`]), code = await new Promise((r) => child.on("exit", r))
+        if (code !== 5) say(fs.readFileSync(log, "utf8").split("\n").filter((l) => !l.startsWith("debug")).join("\n"))
+        assert.deepEqual([code, count("jump")], [5, 1])
+      } finally { line.close() }
+    })
+  } else if (only !== "restart") {
     await step("a short command runs there, and its end is told", async () => {
       const chat = await begin(`uname -sm; pwd; echo Größe 茶; echo wrong >&2; exit 3`), said = (await a.answered(ana, chat)).text, c = await card(chat)
       say(said)

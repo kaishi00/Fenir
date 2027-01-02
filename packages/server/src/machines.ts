@@ -12,16 +12,16 @@ import { NotFound, transaction, type Access, type Server } from "./storage.ts"
 type Row = { id: string; name: string; host: string; user: string | null; port: number | null; key: string; plain: number; here: number; system: string | null }
 export const ownersOnly = "Only Fenir's owner can use other machines."
 /** A bot names it, and a person reads it in a question, so it is one short line. */
-function nameOf(x: string): string {
+export function ownNameOf(x: string): string {
   const name = x.normalize("NFC").replace(/\s+/g, " ").trim()
   if (!name || name.length > 40 || /[^\p{L}\p{M}\p{N} ._()'-]/u.test(name)) throw new Refused("A machine's name has 1 to 40 letters and numbers.")
   return name
 }
 
 /** Two that differ only in this are one name. */
-const fold = (name: string) => name.normalize("NFC").trim().toLowerCase()
+export const fold = (name: string) => name.normalize("NFC").trim().toLowerCase()
 
-export function openMachines(server: Server, chats: Chats, commands: Pick<Commands, "ready" | "lookAgainAt">, runnerAsks: Pick<RunnerAsks, "ask" | "connected">, approvals: Pick<Approvals, "forget">, o: { /** Why nobody's commands leave the box on Fenir's computer, if that is so. */ onlyBoxed(): string | undefined; changed(person: string): void; now?: (() => number) | undefined }) {
+export function openMachines(server: Server, chats: Chats, commands: Pick<Commands, "ready" | "lookAgainAt">, runnerAsks: Pick<RunnerAsks, "ask" | "connected">, approvals: Pick<Approvals, "forget">, o: { /** Why nobody's commands leave the box on Fenir's computer, if that is so. */ onlyBoxed(): string | undefined; changed(person: string): void; taken?(a: Access, name: string): boolean; now?: (() => number) | undefined }) {
   const now = o.now ?? Date.now
   const isOwner = (a: Access) => server.db.prepare("SELECT role FROM people WHERE id = ?").get(a.person)?.role === "owner" && server.personalSpace(a.person) === a.space
   const own = (a: Access) => { if (!isOwner(a)) throw new Refused(ownersOnly); return chats.open(a) }
@@ -77,9 +77,9 @@ export function openMachines(server: Server, chats: Chats, commands: Pick<Comman
     async add(a: Access, id: string, x: MachineAddress & { name: string; key: string }, signal?: AbortSignal): Promise<Machine> {
       const db = own(a), there = db.prepare("SELECT * FROM machines WHERE id = ?").get(id) as Row | undefined
       if (there) return shown(there)
-      const name = nameOf(x.name)
+      const name = ownNameOf(x.name)
       const free = () => {
-        if (rows(a).some((r) => fold(r.name) === fold(name))) throw new Refused(`There is a machine named "${name}" already. Give this one another name.`)
+        if (rows(a).some((r) => fold(r.name) === fold(name)) || o.taken?.(a, name)) throw new Refused(`There is a machine named "${name}" already. Give this one another name.`)
       }
       free()
       const l = await look(a, { host: x.host, ...(x.user === undefined ? {} : { user: x.user }), ...(x.port === undefined ? {} : { port: x.port }) }, signal)
