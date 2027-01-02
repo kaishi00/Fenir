@@ -54,8 +54,8 @@ code, and choose a password of at least 10 characters:
 
     curl https://<the address>/v1/set-up -d '{"code": "<the code>", "name": "<your name>", "password": "<a password>", "device": "Set-up", "keep": "secret"}'
 
-If you forget the password, `pnpm fenir-server reset-password <your name>` on the
-server prints a code. Send it to `/v1/join` the same way, without a name.
+If you forget the password, `pnpm fenir-server reset-password` on the
+server prints a link that ends with a code. Send the code to `/v1/join` the same way, without a name.
 
 ## 3. Pair the computers
 

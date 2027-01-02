@@ -81,7 +81,7 @@ export function People({ me }: { me: Me }) {
     {owner && <section className="part"><details>
       <summary>Someone forgot their password</summary>
       <p className="muted">It can only be reset on the server itself, so nobody can open another person’s Fenir from here. Run this there, {others.length > 1 && "with their name instead of NAME, "}and give them the code it prints.</p>
-      <code className="command" tabIndex={0}>pnpm fenir-server reset-password {others.length > 1 ? "NAME" : resetFor(others[0] ?? { id: me.person, name: me.name })}</code>
+      <code className="command" tabIndex={0}>fenir password {others.length > 1 ? "NAME" : resetFor(others[0] ?? { id: me.person, name: me.name })}</code>
     </details></section>}
   </>
 }

@@ -28,15 +28,16 @@ test("a new server is set up with its code, and then its owner is in", { tag: "@
 
   // The first model can wait, also while one looks something up elsewhere.
   await expect(page.getByRole("heading", { name: "What should answer?" })).toBeFocused()
-  await expect(page.getByRole("button", { name: /^OpenAI/ })).toBeVisible()
+  // What needs nothing copied comes first. Who has a key finds the rest behind one button, and where to make one.
+  await expect(page.getByRole("button", { name: /^OpenAI/ })).toHaveCount(0)
+  await page.getByRole("button", { name: /^An API key, or a model/ }).click()
+  await page.getByRole("button", { name: /^OpenAI/ }).click()
+  await expect(page.getByRole("link", { name: "their website" })).toHaveAttribute("href", "https://platform.openai.com/api-keys")
+  await button(page, "Pick another").click()
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")))
   await page.waitForTimeout(100)
   await button(page, "Later").click()
 
-  // Neither goes anywhere before one could read who gets the words.
-  await expect(page.getByRole("heading", { name: "May bots search the web?" })).toBeFocused()
-  await expect(page.getByText(/^Parallel gets what a bot searches for/)).toBeVisible()
-  await button(page, "Turn it on").click()
   await expect(page.getByRole("heading", { name: "What’s on your mind, Ana?" })).toBeVisible()
   await expect(page.getByRole("link", { name: /^Invite someone/ })).toBeVisible()
 })
@@ -45,20 +46,17 @@ test("the installer's link has the code already, and an old one asks for the new
   const choose = async () => { await page.getByLabel("Name").fill("Ana"); await secret(page, "Choose a password").fill(password); await button(page, "Continue").click() }
   await open("set-up", { path: "/start#WRONG-CODE" })
   await expect(page.getByRole("heading", { name: "Who are you?" })).toBeVisible()
-  await expect(page.getByText("Step 1 of 3")).toBeVisible()
+  await expect(page.getByText("Step 1 of 2")).toBeVisible()
   await choose()
   // The server makes a new code each time it starts. The old one is gone from the page and its address.
   await expect(problem(page)).toContainText("This code is wrong or was used")
   await expect(page.getByLabel("Set-up code")).toHaveValue("")
-  await expect(page.getByText("Step 1 of 4")).toBeVisible()
+  await expect(page.getByText("Step 1 of 3")).toBeVisible()
   expect(new URL(page.url()).pathname + new URL(page.url()).hash).toBe("/")
 
   await page.goto(new URL("/start#code-1", page.url()).href)
   await choose()
-  await expect(page.getByText("Step 2 of 3")).toBeVisible()
-  await button(page, "Later").click()
-  await expect(page.getByText("Step 3 of 3")).toBeVisible()
-  await expect(page.getByText(/^Parallel gets/)).toBeVisible()
+  await expect(page.getByText("Step 2 of 2")).toBeVisible()
   await button(page, "Later").click()
   await expect(page.getByRole("heading", { name: "What’s on your mind, Ana?" })).toBeVisible()
   expect(new URL(page.url()).pathname + new URL(page.url()).hash).toBe("/")
@@ -73,10 +71,9 @@ test("a page that is loaded anew goes on with the set-up, and the used code is g
   await page.getByLabel("Name").fill("Ana")
   await secret(page, "Choose a password").fill(password)
   await button(page, "Continue").click()
-  await expect(page.getByText("Step 2 of 3")).toBeVisible()
+  await expect(page.getByText("Step 2 of 2")).toBeVisible()
   await page.reload()
-  await expect(page.getByText("Step 2 of 3")).toBeVisible()
-  await button(page, "Later").click()
+  await expect(page.getByText("Step 2 of 2")).toBeVisible()
   await button(page, "Later").click()
   await expect(page.getByRole("heading", { name: "What’s on your mind, Ana?" })).toBeVisible()
   await expect.poll(() => new URL(page.url()).pathname + new URL(page.url()).hash).toBe("/")
@@ -84,7 +81,7 @@ test("a page that is loaded anew goes on with the set-up, and the used code is g
 
 test("the installer's link works where someone was signed in to the Fenir before", { tag: "@account.start-link" }, async ({ page, open }) => {
   await page.addInitScript(() => { localStorage.setItem("fenir.names", '["Ana"]'); localStorage.setItem("fenir.me", '{"person":"p","name":"Ana","role":"owner","session":"s"}') })
-  await open("set-up", { path: "/start#code-1" })
+  await open("set-up", { path: `/start#code-1.${"ab".repeat(32)}.8420` }) // the one to scan, with what Fenir's app needs
   await expect(page.getByRole("heading", { name: "Who are you?" })).toBeVisible()
 })
 
@@ -128,10 +125,6 @@ test("loading the page again during the set-up goes on at the same step, with wh
   await page.reload()
   await expect(page.getByRole("heading", { name: "What should answer?" })).toBeVisible()
   await button(page, "Later").click()
-  await expect(page.getByRole("heading", { name: "May bots search the web?" })).toBeVisible()
-  await page.reload()
-  await expect(page.getByRole("heading", { name: "May bots search the web?" })).toBeVisible()
-  await button(page, "Later").click()
   await expect(page.getByRole("heading", { name: "What’s on your mind, Ana?" })).toBeVisible()
   await page.reload()
   await expect(page.getByRole("heading", { name: "What’s on your mind, Ana?" })).toBeVisible()
@@ -161,28 +154,6 @@ test("a name from before doesn’t cost what was typed, and a session that ended
   server.end()
   await button(page, "Later").click()
   await expect(page.getByText("This device was signed out. Your chats are safe in Fenir.")).toBeVisible()
-})
-
-test("a server that can’t say who gets the words doesn’t hold up the last step", { tag: "@web.search" }, async ({ page, open }) => {
-  let asked = 0
-  await page.route("**/v1/web", (r) => { asked++; return r.fulfill({ status: 404, json: { error: "There is nothing here." } }) })
-  await open("set-up")
-  await button(page, "Continue").click()
-  await page.getByLabel("Set-up code").fill("WRONG-CODE")
-  await button(page, "Continue").click()
-  await page.getByLabel("Name").fill("Ana")
-  await secret(page, "Choose a password").fill(password)
-  await button(page, "Continue").click()
-  await page.getByLabel("Set-up code").fill("code-1")
-  await button(page, "Continue").click()
-  await secret(page, "Choose a password").fill(password)
-  await button(page, "Continue").click()
-  await button(page, "Later").click()
-  await expect(page.getByText("It can be turned on later, in the settings.")).toBeVisible()
-  await expect(button(page, "Turn it on")).toHaveCount(0)
-  expect(asked).toBe(1)
-  await button(page, "Go on").click()
-  await expect(page.getByRole("heading", { name: "What’s on your mind, Ana?" })).toBeVisible()
 })
 
 test("wrong passwords say so, too many make one wait, and the right one is in", { tag: "@account.sign-in" }, async ({ page, open }) => {
