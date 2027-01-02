@@ -11,7 +11,7 @@ export function lasting(ms: number): string {
   return m < 120 ? say("{n, plural, one {# minute} other {# minutes}}", { n: m }) : m < 2880 ? say("{n, plural, one {# hour} other {# hours}}", { n: Math.round(m / 60) }) : say("{n, plural, one {# day} other {# days}}", { n: Math.round(m / 1440) })
 }
 /** The time now, as often as what it is for can change. Nothing says it out loud. */
-function useNow(): number {
+export function useNow(): number {
   const [at, setAt] = useState(Date.now)
   useEffect(() => { const t = setInterval(() => setAt(Date.now()), 15_000); return () => clearInterval(t) }, [])
   return at

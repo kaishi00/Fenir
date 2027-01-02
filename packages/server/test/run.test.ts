@@ -12,15 +12,17 @@ import { homeFolder, lines, node, tally, until, windows } from "../../runner/tes
 import { openPairing } from "../src/pairing.ts"
 import type { Role } from "../src/storage.ts"
 import { onComputer } from "../src/computers.ts"
+import { timeOf } from "../src/limits.ts"
 import { commandOf, stepSays } from "../src/waited.ts"
 import { app, model } from "./app.ts"
+import { carrier } from "./carrier.ts"
 
 type Card<K extends Did["kind"]> = Extract<Did, { kind: K }>
 const pause = (seconds: number) => (windows ? `Start-Sleep ${seconds}` : `sleep ${seconds}`)
 
 /** Ana's Fenir, on a computer that runs commands. `level`: what her bot may do. */
-async function home(t: TestContext, level: Bot["commands"], o: { role?: Role; real?: boolean; atFirstMs?: number; goneAfterMs?: number; vm?: { onSay(f: (what?: string) => void): void } } = {}) {
-  const { role = "owner", real = true } = o, a = await app(t, { memory: true, dir: homeFolder(t), ...(real ? {} : { goneAfterMs: o.goneAfterMs ?? 400 }), ...(o.atFirstMs === undefined ? {} : { atFirstMs: o.atFirstMs }), ...(o.vm ? { vm: o.vm } : {}) }), ana = a.person("Ana", role), bot = (await a.bots(ana))[0]!, chat = await a.chat(ana)
+async function home(t: TestContext, level: Bot["commands"], o: { role?: Role; real?: boolean; atFirstMs?: number; goneAfterMs?: number; now?: () => number; post?: ReturnType<typeof carrier>; vm?: { onSay(f: (what?: string) => void): void } } = {}) {
+  const { role = "owner", real = true } = o, a = await app(t, { memory: true, dir: homeFolder(t), ...(real ? {} : { goneAfterMs: o.goneAfterMs ?? 400 }), ...(o.atFirstMs === undefined ? {} : { atFirstMs: o.atFirstMs }), ...(o.vm ? { vm: o.vm } : {}), ...(o.now ? { now: o.now } : {}), ...(o.post ? { transports: [o.post], settleMs: 0 } : {}) }), ana = a.person("Ana", role), bot = (await a.bots(ana))[0]!, chat = await a.chat(ana)
   const kind = role === "owner" ? "local" : "household", pairing = openPairing(a.server), secret = pairing.handOver(kind), { runner: _ } = pairing.local(ana.person, "home", process.platform, kind), at = homeFolder(t), records = openRecords(path.join(at, "records"))
   a.db(ana).prepare("UPDATE bots SET commands = ?").run(level)
   const closing = new AbortController(), loops: Promise<void>[] = [], { ask } = a.ai
@@ -41,8 +43,8 @@ async function home(t: TestContext, level: Bot["commands"], o: { role?: Role; re
     say: async (q: Card<"approval">, answer: string): Promise<string> => (await a.ok(ana, "POST", `/v1/approvals/${q.id}`, { answer })).approval.answer,
     async restart() { await a.stop(); await a.start(); if (real) runs() },
     /** What a runner would say, without one. `changes` goes up, unless its record is a new one. */
-    sync: async (reports: { id: string; state: Report["state"]; outcome?: Outcome; output?: Output }[], record = "r", signal?: AbortSignal): Promise<SyncResponse> => {
-      const r = await fetch(`${a.base}/v1/runner/sync`, { method: "POST", ...(signal ? { signal } : {}), headers: { authorization: `Bearer ${secret}`, connection: "close" }, body: JSON.stringify({ protocol: 1, record: { id: record, changes: 1 }, turn: { start: "t", n: ++turn }, reports: reports.map((x) => ({ ...x, space: ana.space })) }) })
+    sync: async (reports: { id: string; state: Report["state"]; outcome?: Outcome; output?: Output; away?: Report["away"]; space?: string }[], record = "r", signal?: AbortSignal): Promise<SyncResponse> => {
+      const r = await fetch(`${a.base}/v1/runner/sync`, { method: "POST", ...(signal ? { signal } : {}), headers: { authorization: `Bearer ${secret}`, connection: "close" }, body: JSON.stringify({ protocol: 1, record: { id: record, changes: 1 }, turn: { start: "t", n: ++turn }, reports: reports.map((x) => ({ space: ana.space, ...x })) }) })
       assert.equal(r.status, 200)
       return await r.json() as SyncResponse
     },
@@ -122,6 +124,104 @@ describe("a bot that runs commands", () => {
     assert.equal((await h.a.call(h.ana, "POST", `/v1/chats/${elsewhere}/commands/${id}/stop`, {})).status, 404)
     await h.a.ok(h.ana, "POST", `/v1/chats/${h.chat}/commands/${id}/stop`, {})
     await until("its end", async () => (await h.cards("command")).at(-1)!.state === "stopped")
+  })
+
+  test("one runs until it ends unless the bot says when to stop it, and the person is told once that it takes long", { tags: ["commands.long"] }, async (t) => {
+    const at = Date.now() // its clock only moves where the test says so, so its computer isn't out of reach because this one is slow
+    let ahead = 0
+    const post = carrier(), device = randomUUID(), told = () => post.sent.filter((x) => x.told.preview?.startsWith("A command")).length
+    const h = await home(t, "trusted", { real: false, atFirstMs: 50, now: () => at + ahead, post }), minute = 60_000, said = async () => (await h.a.messages(h.ana, h.chat)).filter((m) => m.from === "fenir" && m.card?.kind === "going")
+    await h.a.ok(h.ana, "PUT", "/v1/notices/device", { id: device, transport: "test", address: `to:${device}`, preview: true })
+    const code = /f-[0-9a-f]{8}/.exec(await h.run({ command: "render" }))![0], [sent] = (await h.sync([])).run, { id } = sent!
+    assert.equal(sent!.timeoutMs, undefined)
+    await h.sync([{ id, state: "running" }])
+    ahead += 59 * minute
+    await h.sync([{ id, state: "running" }])
+    assert.deepEqual(await said(), [])
+    ahead += minute
+    for (let i = 0; i < 3; i++) await h.sync([{ id, state: "running" }])
+    assert.deepEqual((await said()).map((m) => m.from === "fenir" && m.card), [{ kind: "going", command: id }])
+    assert.match((await said())[0]!.text, /It goes on until it ends/)
+    await until("the notice", () => told() === 1)
+    const [c] = await h.cards("command")
+    assert.equal(c!.state, "running")
+    assert.equal(c!.began, at)
+    ahead += 20 * 24 * 60 * minute
+    await h.restart()
+    assert.deepEqual((await h.sync([{ id, state: "running" }])).stop, [])
+    for (const days of [20, 21]) {
+      await h.sync([{ id, state: "running" }]) // else it is out of reach, by this clock
+      await h.use({ code, minutes: 1 })
+      await until("it to wait", () => h.a.db(h.ana).prepare("SELECT 1 FROM parts WHERE call IS NOT NULL AND result IS NULL").get() !== undefined)
+      await h.a.send(h.ana, h.chat, "say hello") // ends the wait
+      await until("what it heard", async () => h.a.db(h.ana).prepare("SELECT 1 FROM parts WHERE result LIKE ?").get(`It still runs, for ${days} days so far.%`) !== undefined)
+      await h.a.answered(h.ana, h.chat)
+      ahead += 24 * 60 * minute
+    }
+    assert.equal(h.a.db(h.ana).prepare("SELECT count(DISTINCT gave) AS n FROM (SELECT gave FROM step_counts WHERE gave IS NOT NULL ORDER BY rowid DESC LIMIT 2)").get()!.n, 1, "that it has run for longer is nothing new")
+    await h.sync([{ id, state: "settled", outcome: { kind: "ended", exitCode: 0 } }])
+    assert.deepEqual([(await said()).length, told(), (await h.cards("command"))[0]!.began], [1, 1, undefined])
+    // As long as the bot says, without a largest value.
+    await h.run({ command: "render", minutes: 1_000_000 })
+    assert.equal((await h.sync([])).run[0]!.timeoutMs, 1_000_000 * minute)
+  })
+
+  test("a command of anyone but the owner runs as long as the owner lets them, or until it ends", { tags: ["commands.long", "work.household"] }, async (t) => {
+    const h = await home(t, "contained", { role: "member", real: false, atFirstMs: 50 }), times: unknown[] = []
+    for (const hours of [null, 2]) {
+      h.a.server.changeSetting("portion", JSON.stringify({ hours }))
+      await h.run({ command: "render" })
+      times.push((await h.sync([])).run.at(-1)!.timeoutMs)
+    }
+    assert.deepEqual(times, [undefined, 2 * 3600_000])
+    assert.deepEqual(timeOf(h.a.server, h.ana.person, undefined, false), {}) // the owner shares out Fenir's own computer, and not one that they paired
+  })
+
+  test("its time counts from when it really begins, and nobody is told that it runs while nobody knows", { tags: ["commands.long"] }, async (t) => {
+    let ahead = 0
+    const h = await home(t, "trusted", { real: false, atFirstMs: 50, now: () => Date.now() + ahead }), hour = 3600_000, began = async () => (await h.cards("command"))[0]!.began
+    const said = async () => (await h.a.messages(h.ana, h.chat)).flatMap((m) => (m.from === "fenir" && m.card?.kind === "going" ? [m.text] : []))
+    await h.run({ command: "render", minutes: 90 })
+    const { id } = (await h.sync([])).run[0]!
+    for (const away of ["ready", "before"] as const) {
+      await h.sync([{ id, state: "running", away }])
+      assert.equal(await began(), undefined)
+      ahead += 2 * hour
+    }
+    await h.sync([{ id, state: "running" }])
+    assert.ok(Math.abs(Date.now() + ahead - (await began())!) < 60_000)
+    ahead += 2 * hour
+    await h.sync([{ id, state: "running", away: "during" }])
+    assert.deepEqual(await said(), [])
+    await h.sync([{ id, state: "running" }])
+    assert.deepEqual(await said(), ["A command has been running for an hour. It goes on, and you can stop it at any time."]) // not until it ends, since its bot said for how long
+  })
+
+  test("only the person whose command takes long hears of it, where one computer works for two", { tags: ["commands.long", "work.household"] }, async (t) => {
+    let ahead = 0
+    const post = carrier(), h = await home(t, "contained", { role: "member", real: false, atFirstMs: 50, now: () => Date.now() + ahead, post }), ben = h.a.person("Ben", "member"), his = await h.a.chat(ben), devices = { ana: randomUUID(), ben: randomUUID() }
+    h.a.db(ben).prepare("UPDATE bots SET commands = 'contained'").run()
+    const told = (who: "ana" | "ben") => post.sent.filter((x) => x.device === devices[who] && x.told.preview?.startsWith("A command")).length
+    const said = async (who: typeof ben, chat: string) => (await h.a.messages(who, chat)).flatMap((m) => (m.from === "fenir" && m.card?.kind === "going" ? [m.card.command] : []))
+    for (const [who, id] of [[h.ana, devices.ana], [ben, devices.ben]] as const) await h.a.ok(who, "PUT", "/v1/notices/device", { id, transport: "test", address: `to:${id}`, preview: true })
+    await h.run({ command: "render hers" })
+    const hers = { id: (await h.sync([])).run[0]!.id, space: h.ana.space, state: "running" as const }
+    await h.sync([hers])
+    ahead += 30 * 60_000
+    h.a.ai.next.push({ name: "run", input: { command: "render his" } })
+    await h.a.send(ben, his, "Go on")
+    await h.a.answered(ben, his)
+    const sent = (await h.sync([hers])).run.find((x) => x.command === "render his")!, both = [hers, { id: sent.id, space: ben.space, state: "running" as const }]
+    assert.equal(sent.space, ben.space)
+    await h.sync(both)
+    ahead += 30 * 60_000
+    await h.sync(both)
+    await until("her notice", () => told("ana") === 1)
+    assert.deepEqual([await said(h.ana, h.chat), await said(ben, his), told("ben")], [[hers.id], [], 0])
+    ahead += 30 * 60_000
+    await h.sync(both)
+    await until("his notice", () => told("ben") === 1)
+    assert.deepEqual([await said(h.ana, h.chat), await said(ben, his), told("ana")], [[hers.id], [sent.id], 1])
   })
 
   test("a message ends the wait and not the command, and the bot reads it next", { tags: ["commands.long"] }, async (t) => {

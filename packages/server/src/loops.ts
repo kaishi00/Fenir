@@ -27,8 +27,8 @@ type Row = { same: string; gave: string | null; tool: string; failed: number | n
 const sorted = (v: unknown): unknown => (Array.isArray(v) ? v.map(sorted) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, x]) => [k, sorted(x)])) : v)
 export const sameOf = (c: ToolCall, { aside = [] }: Does = {}): string => fingerprint(JSON.stringify([c.name, sorted(Object.fromEntries(Object.entries(c.input).filter(([k, v]) => !aside.includes(k) && v !== null && v !== "")))]))
 
-/** Each result can have codes of its own, though it says the same, and each look at a page in the browser has its number. */
-const gaveOf = (text: string): string => fingerprint(text.replace(/\b[a-z]-[0-9a-f]{8}\b/g, "").replace(/^Page \d+/gm, "Page"))
+/** Each result can have codes of its own, though it says the same, each look at a page in the browser has its number, and what still runs has run for longer. */
+const gaveOf = (text: string): string => fingerprint(text.replace(/\b[a-z]-[0-9a-f]{8}\b/g, "").replace(/^Page \d+/gm, "Page").replace(/, for \d+ \w+ so far\b/, ""))
 
 /** When this work began: the person said something, or something else than the work itself woke the bot. */
 const beganAt = (db: Db, chat: string) => Number(db.prepare("SELECT max(created) AS at FROM messages WHERE chat = ? AND (sender = 'person' OR (wakes = 1 AND card ->> 'kind' NOT IN ('part', 'check', 'how', 'then')))").get(chat)!.at ?? 0)
