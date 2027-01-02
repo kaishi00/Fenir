@@ -887,7 +887,8 @@ describe("a picture", { tags: ["file.read"] }, () => {
     const { memory } = await h.a.ok(h.ana, "POST", `/v1/bots/${h.bot.id}/memory`, { id: randomUUID(), text: "Had an appendectomy" })
     await h.a.ok(h.ana, "DELETE", `/v1/bots/${h.bot.id}/memory/${memory.id}`)
     await h.restart()
-    for (const c of [other, third]) { await say(c, "Hello"); assert.deepEqual(h.sees(), []) } // of an answer that broke off, nobody can say any more what it was about
+    await h.a.answered(h.ana, third) // it goes on with its own picture, and what is asked next is looked at after that
+    for (const c of [other, third]) { await say(c, "Hello"); assert.deepEqual(h.sees(), []) } // of an answer that was under way at a forget, nobody can say any more what it was about
   })
 })
 
