@@ -28,23 +28,15 @@ export async function doInBrowser(b: Browsers | JoinedBrowsers, w: Record<string
       case "input": return await b.input(bot(), chat(), w.input as never)
       case "size": return await b.size(bot(), chat(), parseBrowserSize(w.size))
       case "watch":
-        // One that didn't get there ends this watching only, and the next begins with a picture of its own.
-        for (;;) {
-          const broke = new AbortController(), until = AbortSignal.any([signal, broke.signal])
-          try {
-            await b.watch(bot(), chat(), async ({ jpeg, ...rest }) => {
-              try {
-                let from = 0, nr = 0
-                // A large one comes in pieces, the last one with everything else.
-                for (; jpeg && jpeg.length - from > pieceBytes; from += pieceBytes) await part({ piece: jpeg.toString("base64", from, from + pieceBytes), nr: nr++ })
-                await part({ ...rest, ...(jpeg ? { jpeg: jpeg.toString("base64", from) } : {}), ...(nr ? { nr } : {}) })
-              } catch (e) { broke.abort(); throw e }
-            }, until)
-          } catch (e) { if (!broke.signal.aborted) throw e }
-          await over(until)
-          if (signal.aborted) return
-          await pause(againMs, undefined, { signal }).catch(() => {})
-        }
+        await b.watch(bot(), chat(), async ({ jpeg, ...rest }) => {
+          for (;;) try {
+            let from = 0, nr = 0
+            // A large one comes in pieces, the last one with everything else.
+            for (; jpeg && jpeg.length - from > pieceBytes; from += pieceBytes) await part({ piece: jpeg.toString("base64", from, from + pieceBytes), nr: nr++ })
+            return await part({ ...rest, ...(jpeg ? { jpeg: jpeg.toString("base64", from) } : {}), ...(nr ? { nr } : {}) })
+          } catch { await pause(againMs, undefined, { signal }) } // from its beginning, until nobody watches
+        }, signal)
+        return await over(signal)
       case "hold": return await b.hold(bot(), chat(), signal)
       case "handBack": return await b.handBack(bot(), chat(), { from: w.from === undefined ? undefined : text(w.from, "from") })
       case "takeOver": case "turn": case "dropChat": return await b[w.do](bot(), chat())
