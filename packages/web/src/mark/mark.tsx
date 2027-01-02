@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useRef } from "react"
 import { inkOf, look } from "../look/look.ts"
 import { useCalm } from "../motion.ts"
+import { zoomNow } from "../look/size.ts"
 
 export type Sign = "idle" | "think" | "speak" | "done" | "need" | "halt"
 export type Asked =
@@ -46,7 +47,7 @@ export function Mark({ sign, width, height, veil = false, lit = both }: { sign: 
   }, [])
   const still = useCalm()
   useEffect(() => {
-    const dense = Math.min(2, devicePixelRatio || 1)
+    const dense = Math.min(2, (devicePixelRatio || 1) * zoomNow())
     worker()?.postMessage({
       ask: "draw", id: id.current, sign: still && sign !== "need" && sign !== "halt" ? "idle" : sign, veil, lit: [upper, lower], still,
       width: Math.round(width * dense), height: Math.round(height * dense),
