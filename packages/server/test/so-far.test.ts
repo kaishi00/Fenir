@@ -118,6 +118,35 @@ describe("a bot looks at a command that still runs", { tags: ["commands.look"] }
     assert.match(await h.said(), /row 1500/)
   })
 
+  for (const [what, line, wide] of [["plain", (i: number) => `row ${i} ${"y".repeat(20)}\n`, 3000], ["colored", (i: number) => `\x1b[32mrow ${i}\x1b[0m ${"ü".repeat(10)}\n`, 3000], ["more than is kept", (i: number) => `row ${i} ${"z".repeat(1000)}\n`, 12_000]] as const) test(`a place to read on from still counts once the command has ended: ${what}`, async (t) => {
+    const h = await home(t, { atFirstMs: 1000 }), s = h.speaker(), rows = (text: string) => [...text.matchAll(/^row (\d+) /gm)].map((m) => Number(m[1]))
+    for (let i = 0; i < wide; i += 1000) s.say(Array.from({ length: 1000 }, (_, k) => line(i + k)).join(""))
+    const code = codeIn(await h.run({ command: s.command }))
+    let text = ""
+    await until("all of it", async () => (text = await h.run({ code, minutes: 0 })).includes(`row ${wide - 1} `))
+    const from = Number(/use `after`: (\d+) …/.exec(text)![1]), known = rows(text.split("bytes are left out")[0]!).at(-1)!
+    await h.use({ code })
+    s.end()
+    await h.said()
+    await until("all of it to be saved", async () => /There is more/.test(text = await h.run({ code, after: from })))
+    assert.match(text, /^exit 0\n<outside>\nrow /)
+    assert.equal(/colors and lines/.test(text), what === "colored")
+    assert.equal(/NOT KEPT: .* lines/.test(text), what === "more than is kept")
+    const got = rows(text)
+    assert.ok(got[0]! <= known + 1, `from ${got[0]} on, after ${known}`)
+    if (what !== "colored") assert.equal(got[0], known + 1, "and nothing twice")
+    for (let piece = Number(/and piece: (\d+)/.exec(text)![1]), n = 0; n < (what === "more than is kept" ? 1 : 20) && got.at(-1)! < wide - 1; n++) {
+      h.a.ai.next.push({ name: "read", input: { what: code, piece } })
+      await h.a.send(h.ana, h.chat, "Read on")
+      const more = await h.said()
+      got.push(...rows(more))
+      piece = Number(/pieces? (?:\d+ to )?(\d+) of/.exec(more)![1]) + 1
+    }
+    const all = new Set(got), last = got.at(-1)!
+    for (let i = known + 1; i <= last; i++) assert.ok(all.has(i), `row ${i} is missing`)
+    if (what !== "more than is kept") assert.equal(last, wide - 1)
+  })
+
   test("a connection that is lost and comes back loses nothing of it", async (t) => {
     const h = await home(t, { atFirstMs: 1000 }), s = h.speaker(), code = codeIn(await h.run({ command: s.command }))
     await h.cut()

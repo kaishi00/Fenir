@@ -22,10 +22,10 @@ const silentMs = 15_000
 /** `size`: of all of it. `head`: from `from` on, all of it if there is no `tail`, which is the end then. */
 export type Raw = { size: number; from: number; head: Buffer; tail?: Buffer }
 
-/** A color or a character that is only half there comes the next time. */
+/** A color, a link or a character that is only half there comes the next time. */
 function done(text: Buffer): Buffer {
   const whole = text.subarray(0, wholeCharacters(text)), at = whole.lastIndexOf(0x1b)
-  return at >= 0 && whole.length - at < 64 && /^\x1b(?:\[[0-?]*[ -/]*|\][^\x07\x1b]*)?$/.test(whole.subarray(at).toString("latin1")) ? whole.subarray(0, at) : whole
+  return at >= 0 && whole.length - at < half / 2 && /^\x1b(?:\[[0-?]*[ -/]*|\][^\x07\x1b]*)?$/.test(whole.subarray(at).toString("latin1")) ? whole.subarray(0, at) : whole
 }
 /** Not from the middle of a character. */
 function begun(text: Buffer): Buffer {

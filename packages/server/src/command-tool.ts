@@ -6,7 +6,7 @@
 // it is known whether one was started, and none is ever started twice.
 import { randomUUID } from "node:crypto"
 import { hasPublicName, isPublic } from "@fenir/home"
-import type { Bot, Command, Did, MachineAt, Outcome, Output } from "@fenir/protocol"
+import { notKept, type Bot, type Command, type Did, type MachineAt, type Outcome, type Output } from "@fenir/protocol"
 import type { Tool } from "./answers.ts"
 import { askPerson, closing, type Approvals, type Later, type Question, type Said } from "./approvals.ts"
 import { addDid, type Chats } from "./chats.ts"
@@ -99,7 +99,7 @@ export const levelsIn = (server: Server, chats: Chats, own: Own) => (a: Access, 
 export const narrowest = (all: Level[]): Level => (["off", "contained", "ask", "trusted"] as const).find((l) => all.includes(l)) ?? "off"
 
 /** `work`: the repository that a task works in, whose copy has to be there first. */
-export function commandTool(server: Server, chats: Chats, commands: Commands, levels: (a: Access, chat: string) => Level[], approvals: Approvals, tasks: Tasks, long: () => Pick<Long, "shortened">, work: () => Pick<Work, "of" | "ready" | "sites" | "save">, machines: Pick<Machines, "names" | "namesBoxed" | "named" | "has">, computers: Pick<Computers, "list" | "find" | "still">, trips: Pick<Trips, "start">, soFar: SoFars, o: { now?: () => number; atFirstMs?: number; files?: { fetch: Jobs["fetch"]; got: Kept["got"] } } = {}): Tool {
+export function commandTool(server: Server, chats: Chats, commands: Commands, levels: (a: Access, chat: string) => Level[], approvals: Approvals, tasks: Tasks, long: () => Pick<Long, "shortened" | "rest">, work: () => Pick<Work, "of" | "ready" | "sites" | "save">, machines: Pick<Machines, "names" | "namesBoxed" | "named" | "has">, computers: Pick<Computers, "list" | "find" | "still">, trips: Pick<Trips, "start">, soFar: SoFars, o: { now?: () => number; atFirstMs?: number; files?: { fetch: Jobs["fetch"]; got: Kept["got"] } } = {}): Tool {
   const levelOf = (a: Access, chat: string) => narrowest(levels(a, chat)), now = o.now ?? Date.now
   /** Whether each command needs a yes. Also in the box, if that is what one of two bots may use and the other one has to ask. */
   const mustAsk = (a: Access, chat: string): boolean => levels(a, chat).includes("ask")
@@ -230,13 +230,16 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, le
     const how = (v.trip?.note ? `${v.trip.note}\n` : "") + (boxed && !c.web && c.command && mayUseWeb(chats.open(a), chat) && carriesIn(chats.open(a), chat, c.command) ? `${heldBack(c.hosts)}\n` : "") + (end.kind === "ended" ? `exit ${end.exitCode}` : end.kind === "stopped" ? (end.by === "timeout" ? "Stopped, because its time was over. What it had done stays." : end.by === "disk" ? "Stopped, because there was no room left for its files. What it had done stays." : "Stopped. What it had done stays.")
       : `Nobody knows how it ended, because ${lostBy[end.why]}.${!boxed ? "" : c.web || c.hosts.length ? ` On ${v.on ?? "this computer"} it could change nothing but the folder of this chat. But it may have sent something to a site, so look there and in the folder before you run anything again.` : " It could change nothing but the folder of this chat, so look there before you run anything again."}`)
     if (v.whole === "coming") v = await wait((x) => x.whole !== "coming", comingMs)
-    const all = v.whole === "saved" ? await long().shortened(a, chat, id, mostShown) : undefined
+    // What came after a place that isn't in the end of it, which came with the result.
+    const on = after && v.whole === "saved" && v.output && after < v.output.bytes && restOf(v.output, v.whole, after) === undefined ? await long().rest(a, chat, id, after, v.output.bytes, mostShown) : undefined
+    const all = v.whole === "saved" && !on ? await long().shortened(a, chat, id, mostShown) : undefined
     v = commands.view(a, id) // some of it can have been forgotten meanwhile
     if (!v.output && v.whole === "lost") return { text: `${how}\n(What it printed is NOT KEPT, because the person had something forgotten meanwhile. Nobody can read it.)` }
     if (!v.output?.bytes) return { text: end.kind === "unknown" ? how : `${how}\n(it printed nothing)` }
     const { head, tail, bytes } = v.output, inside = (text: string) => `${how}\n<outside>\n${plain(text)}\n</outside>`
     const since = after ? restOf(v.output, v.whole, after) : undefined
     if (since !== undefined) return { text: since ? `${inside(since)}${v.whole === "saved" ? `\n(This is only what it printed since. The code for all of it is ${code}.)` : ""}` : `${how}\n(it printed nothing since)` }
+    if (on) return { text: `${inside(on.text)}\n(This is what it printed since.${on.exact ? "" : " It can begin with some that you know, because colors and lines that were written over are gone by now."}${on.gap ? ` ${notKept(on.gap)}` : ""}${on.next === undefined ? "" : ` There is more. To read on, use \`read\` with the code ${code} and piece: ${on.next}.`})` }
     if (v.whole === "shown") return { text: inside(head + tail) }
     if (all !== undefined) return { text: inside(all) }
     const rest = `${(bytes - Buffer.byteLength(head + tail)).toLocaleString("en-US")} bytes`
