@@ -716,7 +716,7 @@ describe("a bot that needs its person", { tags: ["browser.waits"] }, () => {
     const question = async (of = chat) => { let d: Did | undefined; await until("the question", async () => (d = (await last(of)).did?.find((x) => x.kind === "approval" && x.answer === "open"))); return d as Extract<Did, { kind: "approval" }> }
     return { a, ana, chat, did, line, give, without, last, state, heard, task, question, again: async () => { await asks.close(); return () => { asks = connect() } } }
   }
-  const click = `use browser 1 ${JSON.stringify({ do: "click", ref: "e1", page: 2 })}`, asks = `use browser 1 ${JSON.stringify({ do: "ask", text: "Sign in to the shop" })}`, read = `use browser 1 ${JSON.stringify({ do: "read" })}`
+  const click = `use browser 1 ${JSON.stringify({ do: "click", ref: "e1", page: 2 })}`, asks = `use browser 1 ${JSON.stringify({ do: "ask", text: "Sign in to the shop" })}`, read = `use browser 1 ${JSON.stringify({ do: "read" })}`, goes = `use browser 1 ${JSON.stringify({ do: "open", address: "https://shop.example/out" })}`
 
   test("waits in the same answer, and goes on in it once the browser is given back", async (t) => {
     const { a, ana, chat, did, give, last, heard } = await waiting(t)
@@ -872,7 +872,7 @@ describe("a bot that needs its person", { tags: ["browser.waits"] }, () => {
       return { ...w, id, ended: async () => { const m = await a.answered(ana, chat); assert.deepEqual([m.id, (await a.messages(ana, chat)).length], [id, 2], "it is the same answer"); return m } }
     }
     // They can have taken it over just after a click took effect, so nobody says that it didn't.
-    for (const [what, words, told, came] of [["a click", click, /^The person took the browser, and .*isn't known whether this took effect\. They have given it back\. .*don't do it again before you know/, 3], ["reading a page", read, /^The person has had the browser, and .*this gave you nothing\. They have given it back/, 1], ["what it asked them to do", asks, /^The person has had the browser, and .*given it back/, 1]] as const) test(`${what} waits until they give it back, also through another restart`, async (t) => {
+    for (const [what, words, told, came] of [["a click", click, /^The person took the browser, and .*isn't known whether this took effect\. They have given it back\. .*don't do it again before you know/, 3], ["opening an address", goes, /^The person took the browser, and .*isn't known whether this took effect\. They have given it back\./, 3], ["reading a page", read, /^The person has had the browser, and .*this gave you nothing\. They have given it back/, 1], ["what it asked them to do", asks, /^The person has had the browser, and .*given it back/, 1]] as const) test(`${what} waits until they give it back, also through another restart`, async (t) => {
       const { a, ana, chat, give, heard, ended, last, again } = await stopped(t, words)
       const back = await again()
       await a.stop()
@@ -889,6 +889,20 @@ describe("a bot that needs its person", { tags: ["browser.waits"] }, () => {
       assert.equal(a.db(ana).prepare("SELECT waits FROM chats WHERE id = ?").get(chat)!.waits, 0)
       await give()
       assert.equal((await a.messages(ana, chat)).length, 2, "once")
+    })
+    for (const [what, words] of [["click", click], ["address", goes]] as const) test(`the same ${what} right after that is refused, since it can have taken effect`, async (t) => {
+      const { a, did, give, ended, heard } = await stopped(t, words), { ask } = a.ai, acts = did.length, again = JSON.parse(words.slice("use browser 1 ".length))
+      let asked = false
+      a.ai.ask = async (r) => {
+        if (asked || !r.tools.length) return ask(r)
+        asked = true
+        return { text: "", calls: [{ id: "again", name: "browser", input: again }], tokens: { input: 20, output: 5, cached: 0 }, cut: false, kept: "{}" }
+      }
+      await give()
+      await ended()
+      assert.ok(asked)
+      assert.match(heard().text, /^This didn't run\. You did exactly this before/)
+      assert.ok(!did.slice(acts).some((d) => JSON.stringify(d).includes(`"do":"${again.do}"`)))
     })
     test("they can let it go on without the browser", async (t) => {
       const { without, heard, ended } = await stopped(t, click)

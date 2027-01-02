@@ -10,7 +10,7 @@ const step = `SELECT p.message, p.nr, p.input ->> 'do' AS does FROM parts p JOIN
 export const waitsForBrowser = (db: Db, message: string): boolean => db.prepare(`${step} AND c.waits = 1 AND m.id = ?`).get(message) !== undefined
 
 /** What changes nothing on a page, whatever came of it. The person can have taken the browser just after anything else took effect. */
-const harmless = ["open", "read", "find", "look", "ask"]
+const harmless = ["read", "find", "look", "ask"]
 const nothing = "The person has had the browser, and Fenir was restarted meanwhile, so this gave you nothing."
 const unknown = "The person took the browser, and Fenir was restarted meanwhile, so it isn't known whether this took effect."
 const ends = {
