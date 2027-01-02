@@ -125,7 +125,7 @@ export function taskTools(chats: Chats, tasks: Tasks, approvals: Approvals, ther
     const end = said.length > most ? `${most < longest ? "The end of what it said last. To see more, look at it alone" : "It said last"}:\n…${said.slice(-most)}` : `It said last:\n${said}`
     return [line(chats.get(a, id)), ...(tasks.isHeld(a, id) ? ["What it did is kept. If the person wants it to go on, use tell with this code and don't start another one."] : []), ...(steps.length ? [`Its last steps: ${steps.map((s) => `${s.name}${s.open ? " (not finished)" : s.failed ? " (failed)" : ""}`).join(", ")}`] : []), said ? end : "It has said nothing yet."].join("\n\n")
   }
-  const others = (a: Access, chat: string) => { const { bot } = chats.get(a, chat); return chats.bots(a).filter((b) => b.id !== bot) }
+  const others = (a: Access, chat: string) => { const { bot } = chats.get(a, chat); return chats.bots(a).filter((b) => b.id !== bot).sort((x, y) => x.created - y.created || (x.id < y.id ? -1 : 1)) /* not in the person's order: moving one would change what every request begins with */ }
   /** The other bot that is meant. One that isn't this person's is like one that doesn't exist. */
   function botCalled(a: Access, chat: string, name: string): string {
     const same = (x: string) => x.normalize("NFC").trim().toLowerCase(), all = others(a, chat), some = all.filter((b) => same(b.name) === same(name))

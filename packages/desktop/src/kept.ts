@@ -2,8 +2,9 @@
 import fs from "node:fs"
 import path from "node:path"
 
-/** `at`: where the person's Fenir is. `told`: they have heard that closing the window doesn't end Fenir. */
-export type Kept = { at?: string; told?: boolean; window?: { x?: number; y?: number; width: number; height: number; large?: boolean } }
+/** `at`: where the person's Fenir is. `told`: they have heard that closing the window doesn't end Fenir.
+ * `plain`: their Fenir is from before the system's buttons could lie over its pages, so the window has a title bar. */
+export type Kept = { at?: string; told?: boolean; plain?: boolean; window?: { x?: number; y?: number; width: number; height: number; large?: boolean } }
 
 export function openKept<K extends object = Kept>(folder: string, name = "fenir.json") {
   const file = path.join(folder, name)
