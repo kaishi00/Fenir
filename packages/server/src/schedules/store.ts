@@ -4,6 +4,7 @@
 import { createHash } from "node:crypto"
 import { longestJob, type Card, type Check, type Coming, type Did, type InInbox, type Choice, type Job, type Planned, type Run, type Schedule, type Zones } from "@fenir/protocol"
 import { findBot } from "../bots.ts"
+import { span } from "../days.ts"
 import { fenirSays, isUnread, nextN, nextTime, readTo, showAgain, touch, type Chats } from "../chats.ts"
 import type { Agreed, Checked, Checks } from "../checks.ts"
 import { Refused } from "../commands.ts"
@@ -34,7 +35,6 @@ function whyNot(end: Checked, { minutes }: Check): string | undefined {
 }
 /** One is worth a word to the person when it takes three times as long as the longest of the last ten, or an hour if there was none. It goes on all the same. */
 const hourMs = 3600_000, leastLateMs = 600_000
-const span = (ms: number): string => { const m = Math.max(1, Math.round(ms / 60_000)), [n, unit] = m < 120 ? [m, "minute"] : m < 48 * 60 ? [Math.round(m / 60), "hour"] : [Math.round(m / 1440), "day"]; return `${n} ${unit}${n === 1 ? "" : "s"}` }
 const cut = (text: string, most: number): string => (text.length > most ? `${text.slice(0, most - 1)}…` : text)
 /** One that comes later than that was missed. */
 export const lateMs = 120_000

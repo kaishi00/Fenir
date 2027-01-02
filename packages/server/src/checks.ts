@@ -8,6 +8,7 @@ import type { Approvals } from "./approvals.ts"
 import type { Chats } from "./chats.ts"
 import { levelFor, reachOf } from "./command-tool.ts"
 import { Refused, type Commands, type Whole } from "./commands.ts"
+import { timeOf } from "./limits.ts"
 import { codeOf } from "./long/store.ts"
 import type { Pairing } from "./pairing.ts"
 import type { Access, Server } from "./storage.ts"
@@ -43,11 +44,9 @@ export function openChecks(server: Server, chats: Chats, commands: Commands, own
   }
   /** What a yes of the person's that is given now covers. */
   const agrees = (a: Access, bot: string): Agreed | null => { const level = levelOf(a, bot); return level === "off" ? null : level === "contained" ? "contained" : "ask" }
-  const levelIn = (level: string) => (level === "contained" ? "contained" as const : "trusted" as const), hoursOf = (a: Access): number | null => (server.db.prepare("SELECT role FROM people WHERE id = ?").get(a.person)?.role === "owner" ? null : commands.portion().hours)
-  /** As long as it needs, unless someone said otherwise: whoever set it, or the owner for everyone's commands. */
-  const timeOf = (a: Access, c: What): { timeoutMs?: number } => { const hours = hoursOf(a), ms = c.minutes ? c.minutes * 60_000 : hours === null ? undefined : hours * 3600_000; return ms === undefined ? {} : { timeoutMs: ms } }
+  const levelIn = (level: string) => (level === "contained" ? "contained" as const : "trusted" as const)
   /** Why nobody can let it run here, if so. */
-  function refuses(a: Access, bot: string, c: What): string | undefined { const level = levelOf(a, bot); return commands.refuses(a, { level: levelIn(level), hosts: reach(a, bot, c).hosts, ...timeOf(a, c) }) }
+  function refuses(a: Access, bot: string, c: What): string | undefined { const level = levelOf(a, bot); return commands.refuses(a, { level: levelIn(level), hosts: reach(a, bot, c).hosts, ...timeOf(server, a.person, c.minutes) }) }
   /** What tells one output from another. All of it counts, also the middle that isn't shown. */
   function sameBy(a: Access, id: string, whole: Whole | undefined, printed: string): string | undefined {
     if (whole === "shown") return printed.trim()
@@ -67,7 +66,7 @@ export function openChecks(server: Server, chats: Chats, commands: Commands, own
     if (why) return { kind: "person", why }
     commands.queue(a, undefined, {
       job: c.schedule, command: c.command, shell: commands.platform(a) === "win32" ? "powershell" : "bash",
-      level: levelIn(level), ...reach(a, c.bot, c), ...timeOf(a, c),
+      level: levelIn(level), ...reach(a, c.bot, c), ...timeOf(server, a.person, c.minutes),
     }, chatOf(a, c.bot), { id: c.id })
     return undefined
   }

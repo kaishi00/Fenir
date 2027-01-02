@@ -14,7 +14,7 @@ import { Approval } from "./approval.tsx"
 import { Asks } from "./asks.tsx"
 import { CameOf, Name, Started, Unsaid } from "./came.tsx"
 import { isOfTask, type OfTask } from "./place.ts"
-import { Ran } from "./ran.tsx"
+import { One, Ran, type Command } from "./ran.tsx"
 import { Edited } from "./code.tsx"
 import { openBrowser, Yours } from "./browser.tsx"
 import { line } from "./connection.ts"
@@ -30,7 +30,7 @@ import { MoreTogether } from "./tasks.tsx"
 import type { Attached, Unsent } from "./saves.ts"
 import { SkillCard, SkillsIn, With } from "./skills.tsx"
 import { again, sentAt, tryAgain } from "./send.ts"
-import { app, nameOf, unkept } from "./state.ts"
+import { app, messagesIn, nameOf, unkept } from "./state.ts"
 import { Walker } from "./walker.tsx"
 import { dateOf, sameDay, timeOf } from "./when.ts"
 
@@ -111,6 +111,11 @@ export function Unanswered({ of }: { of: Message }) {
   return <div className="ended"><Sign of="failed" /><div><p><b>{say("This wasn’t answered.")}</b><span className="muted">{say("Your message is saved. Nothing is asked again unless you say so.")}</span></p><Again of={of} /></div></div>
 }
 
+/** It goes on, and can be stopped here too while the answer that began it is there. */
+function LongCommand({ id, of: m }: { id: string; of: Message }) {
+  const c = useStore(app, (a) => { for (const x of messagesIn(a, m.chat)) { const d = x.from === "model" && x.did?.find((d): d is Command => d.kind === "command" && d.id === id); if (d) return d } return undefined })
+  return <article className="reply"><p className="reply-name"><b>{say("A command takes long")}</b><time className="small muted" dateTime={new Date(m.created).toISOString()}>{timeOf(m.created)}</time></p><p>{m.text}</p>{c && <div className="rans"><One of={c} chat={m.chat} /></div>}</article>
+}
 /** What Fenir says itself, such as what came of a task. What is only there for the bot isn't shown. */
 export function Told({ of: m }: { of: Extract<Message, { from: "fenir" }> }) {
   const { card } = m, schedule = useStore(app, (a) => (card?.kind === "goal" ? a.data.chats[m.chat]?.task?.schedule : undefined))
@@ -131,6 +136,7 @@ export function Told({ of: m }: { of: Extract<Message, { from: "fenir" }> }) {
     {card.whole && <p><a className="button small" href={`/v1/chats/${m.chat}/commands/${card.whole.id}/output`} download="output.txt" aria-label={say("Download all of it: {what}", { what: card.what })}>{say("Download all of it")}</a></p>}
   </article>
   if (card?.kind === "back") return <p className="remembered small muted"><Icon name="globe" size={16} /><span>{say("You gave the browser back")}</span></p>
+  if (card?.kind === "going") return <LongCommand id={card.command} of={m} />
   if (card?.kind === "long") return <article className="reply"><p className="reply-name"><b>{say("A check takes long")}</b><time className="small muted" dateTime={new Date(m.created).toISOString()}>{timeOf(m.created)}</time></p><p>{m.text}</p><a className="text-button" {...linkTo({ id: "soon", schedule: card.schedule })}>{say("Look at it")}</a></article>
   if (card?.kind === "reminder") return <Came of={card} text={m.text} at={m.created} />
   if (card?.kind === "followed") return <article className="reply"><p className="reply-name"><b>{bot?.name}</b><time className="small muted" dateTime={new Date(m.created).toISOString()}>{timeOf(m.created)}</time></p><Markdown text={m.text} live="" />{m.did?.map((d, i) => d.kind === "schedule" && <SetBy key={i} of={d.schedule} bot={bot} />)}</article>
