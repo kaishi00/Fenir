@@ -10,11 +10,11 @@ import { Refused } from "./commands.ts"
 import { NotFound, transaction, type Access, type Db } from "./storage.ts"
 
 type Right = Exception["of"]
-/** The bot that a chat belongs to, and those that it works for, if those are others. The server saves that when a task begins, and its helpers have the same. Elsewhere it is so for one answer, until the next one begins, see `beginsFor`. `giver`: the first of them. */
-export function worksFor(db: Db, chat: string): { bot: string; giver: string | null; givers: string[]; /** Only its last answer does. */ once: boolean } | undefined {
+/** The bot that a chat belongs to, and those that it works for, if those are others. The server saves that when a task begins, and its helpers have the same. Elsewhere it is so for one answer, until the next one begins, see `beginsFor`. `message`: the answer that it is about, if that isn't the last one, or null for what the bot does by itself. `giver`: the first of them. */
+export function worksFor(db: Db, chat: string, message?: string | null): { bot: string; giver: string | null; givers: string[]; /** Only its last answer does. */ once: boolean } | undefined {
   const c = db.prepare("SELECT c.bot, t.giver, t.chat IS NOT NULL AS task FROM chats c LEFT JOIN tasks t ON t.chat = c.id WHERE c.id = ?").get(chat) as { bot: string; giver: string | null; task: number } | undefined
   if (!c) return undefined
-  const more = c.task ? db.prepare("SELECT giver FROM works_for WHERE chat = ? ORDER BY rowid").all(chat) : db.prepare("SELECT giver FROM works_for WHERE message = (SELECT id FROM messages WHERE chat = ? AND sender = 'model' ORDER BY created DESC LIMIT 1) ORDER BY rowid").all(chat)
+  const more = c.task ? db.prepare("SELECT giver FROM works_for WHERE chat = ? ORDER BY rowid").all(chat) : message === null ? [] : message !== undefined ? db.prepare("SELECT giver FROM works_for WHERE message = ? ORDER BY rowid").all(message) : db.prepare("SELECT giver FROM works_for WHERE message = (SELECT id FROM messages WHERE chat = ? AND sender = 'model' ORDER BY created DESC LIMIT 1) ORDER BY rowid").all(chat)
   const givers = [...new Set([...(c.giver === null ? [] : [c.giver]), ...more.map((r) => r.giver as string)])].filter((g) => g !== c.bot)
   return { bot: c.bot, giver: givers[0] ?? null, givers, once: !c.task && givers.length > 0 }
 }
@@ -23,6 +23,11 @@ export const giversOf = (db: Db, message: string): string[] => { const c = db.pr
 const forMessage = (db: Db, message: string, giver: string) => { db.prepare("INSERT OR IGNORE INTO works_for (giver, message) VALUES (?, ?)").run(giver, message) }
 /** A task, or a run, works for these too. */
 export const taskFor = (db: Db, chat: string, givers: string[]): void => { for (const g of givers) db.prepare("INSERT OR IGNORE INTO works_for (giver, chat) VALUES (?, ?)").run(g, chat) }
+/** How a question to the person begins, with all that the work is for. */
+export function forWhom(db: Db, chat: string): string {
+  const names = (worksFor(db, chat)?.givers ?? []).map((g) => (db.prepare("SELECT name FROM bots WHERE id = ?").get(g)?.name ?? "a bot that is deleted") as string)
+  return names.length ? `For ${names.join(" and ")}, ` : ""
+}
 /** Fenir gives a bot something of another one to act on. */
 export const gives = (db: Db, message: string, giver: string): void => forMessage(db, message, giver)
 /** An answer that begins is for the bots whose results woke it, and one that goes on with tasks of such an answer is too. What the person writes is for its own bot again. In the caller's transaction, once the answer is there. */
@@ -35,8 +40,8 @@ export function beginsFor(db: Db, chat: string, answer: string): void {
 /** A condition with one value, a bot: whether chat `c` is its own or has work that it handed over. `m`: the ID of a message there, which can be for it alone. */
 export const ofBot = (c: string, m?: string) => `? IN (SELECT ${c}.bot UNION ALL SELECT giver FROM tasks WHERE chat = ${c}.id UNION ALL SELECT giver FROM works_for WHERE chat = ${c}.id${m === undefined ? "" : ` UNION ALL SELECT giver FROM works_for WHERE message = ${m}`})`
 /** The bots whose rights count in a chat: its own, and beside it the one that it works for, unless the person made an exception. `doer`: in work that this chat's bot hands to that one. */
-export function whoseRights(db: Db, chat: string, of: Right, doer?: string): string[] {
-  const own = worksFor(db, chat), w = own && doer !== undefined && doer !== own.bot ? { bot: doer, givers: [own.bot, ...own.givers.filter((g) => g !== doer)] } : own
+export function whoseRights(db: Db, chat: string, of: Right, doer?: string, message?: string | null): string[] {
+  const own = worksFor(db, chat, message), w = own && doer !== undefined && doer !== own.bot ? { bot: doer, givers: [own.bot, ...own.givers.filter((g) => g !== doer)] } : own
   if (!w) return []
   const but = db.prepare("SELECT 1 FROM exceptions WHERE giver = ? AND doer = ? AND of = ? AND back IS NULL")
   return [w.bot, ...w.givers.filter((g) => !but.get(g, w.bot, of))]

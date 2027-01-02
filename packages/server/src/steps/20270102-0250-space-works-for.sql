@@ -8,3 +8,5 @@ CREATE UNIQUE INDEX works_for_message ON works_for (message, giver) WHERE messag
 CREATE UNIQUE INDEX works_for_chat ON works_for (chat, giver) WHERE chat IS NOT NULL;
 -- `by`: which bot acts on the result, if not the one whose run it is.
 ALTER TABLE comings ADD COLUMN by TEXT;
+-- `card`: what told its bot that this is over, so that the answer which that wakes goes on with what the one before was at.
+ALTER TABLE event_waits ADD COLUMN card TEXT;

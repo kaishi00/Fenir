@@ -6,6 +6,7 @@ import { openChanges } from "../frame/panels.ts"
 import { rise } from "../motion.ts"
 import { NoAnswer } from "../server.ts"
 import { openBrowser } from "./browser.tsx"
+import { and } from "./reminders.tsx"
 import { Code } from "./rich/code.tsx"
 import { app, askMine, Over } from "./state.ts"
 import { useStore } from "../store.ts"
@@ -25,7 +26,7 @@ const ended = (q: Question, here: string, giver?: string): Record<Exclude<Questi
 })
 
 export function Approval({ of: given, bot, chat, here: where, elsewhere = false }: { of: Question; bot: Bot | undefined; chat: string; here: string; /** It is asked in another chat than the one that shows it, so nothing that is written here answers it. */ elsewhere?: boolean }) {
-  const giver = useStore(app, (a) => (given.giver === undefined ? undefined : a.data.bots[given.giver]?.name ?? "the other bot")), its = bot?.name ?? "this bot"
+  const giver = useStore(app, (a) => (given.giver === undefined ? undefined : and((given.givers ?? [given.giver]).map((g) => a.data.bots[g]?.name ?? "the other bot")))), its = bot?.name ?? "this bot"
   const names = says(given, where, giver), how = ended(given, where, giver), command = given.command ?? (given.of === "command" ? given.value : undefined)
   const [here, setHere] = useState<Question["answer"]>(), [saying, setSaying] = useState<Yes | "declined">(), [problem, setProblem] = useState(""), card = useRef<HTMLDivElement>(null), end = useRef<HTMLParagraphElement>(null), pressed = useRef(false), first = useRef(given.answer === "open")
   const answer = given.answer === "open" ? here ?? "open" : given.answer

@@ -11,7 +11,7 @@ import { plain } from "../long/store.ts"
 import type { Access, Db } from "../storage.ts"
 import type { Tasks } from "../tasks.ts"
 import { writingIn } from "../web/pages.ts"
-import { useOf, worksFor } from "../handing.ts"
+import { forWhom, useOf } from "../handing.ts"
 import { titled } from "../between.ts"
 import { untagged } from "../outside.ts"
 import type { Work } from "./work.ts"
@@ -81,7 +81,7 @@ export function codeTools(chats: Chats, work: Work, approvals: Approvals, tasks:
         if (!how) throw new Refused('"do" has to be update, push, pull_request or merge.')
         if (!work.isOwner(a)) throw new Refused("Here you can't push or merge. The person can look at the changes in this task and download them.")
         const db = chats.open(a), message = writingIn(db, chat), chatNow = chats.get(a, chat), bot = chats.bot(a, chatNow.bot), title = typeof input.title === "string" && input.title.trim() ? input.title.trim().slice(0, 200) : chatNow.title, body = typeof input.body === "string" ? input.body.slice(0, 20_000) : ""
-        const giver = worksFor(db, chat)?.giver, whose = giver ? `For ${chats.bot(a, giver).name}, ${bot.name}` : bot.name, now = await work.save(a, chat, signal)
+        const whose = `${forWhom(db, chat)}${bot.name}`, now = await work.save(a, chat, signal)
         if (!now) throw new Refused("There are no changes yet.")
         const onto = how === "merge" && r.folder && !work.of(a, chat)!.url ? "bring" : how, of = how === "merge" ? "merge" : "push", to = onto === "bring" ? undefined : await work.where(a, chat, signal), what = of === "merge" ? "merge" : `${how} ${to}`
         if (onto !== "bring" && !to) throw new Refused("This repository has no address to push to. The person can bring the changes in, or you can with merge.")

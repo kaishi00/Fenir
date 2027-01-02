@@ -37,6 +37,7 @@ export function endWait(db: Db, id: string, how: How, o: { now: number; event?: 
   // One that works reads it before its next request. Only one that sleeps because of this still has to be woken for it.
   if (db.prepare(atRest).get(w.chat)) db.prepare("UPDATE event_waits SET heard = 0 WHERE id = ?").run(id)
   const { id: card } = fenirSays(db, w.chat, { kind: "event", what: w.what, how, ...(o.whole ? { whole: o.whole } : {}) } satisfies Card, { now: o.now, text: o.text ?? "", wakes: true, outside: o.text !== undefined })
+  if (w.message !== null) db.prepare("UPDATE event_waits SET card = ? WHERE id = ?").run(card, id)
   if (w.message !== null && !db.prepare("SELECT 1 FROM tasks WHERE chat = ?").get(w.chat)) for (const giver of giversOf(db, w.message)) gives(db, card, giver) // what was begun for another bot goes on for it
   return true
 }

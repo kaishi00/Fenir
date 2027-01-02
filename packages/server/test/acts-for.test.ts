@@ -7,7 +7,8 @@ import { until } from "../../runner/test/helpers.ts"
 import type { Tool } from "../src/answers.ts"
 import { openApprovals } from "../src/approvals.ts"
 import { openChats } from "../src/chats.ts"
-import { bothMay, worksFor } from "../src/handing.ts"
+import { bothMay, forWhom, whoseRights, worksFor } from "../src/handing.ts"
+import { openTasks } from "../src/tasks.ts"
 import { app, model } from "./app.ts"
 
 const day = 86_400_000, first = Date.parse("2027-01-05T07:00:00Z")
@@ -97,16 +98,74 @@ describe("another bot acts on a result", { tags: ["schedule.act", "bot.hand-over
   })
 
   test("what it waits for there is for both bots too, once that comes", async (t) => {
-    const { a, own, nova, set, acts, seen, web, db, ana, answers } = await setup(t)
+    const { a, own, nova, set, acts, seen, web, db, ana, answers, others } = await setup(t)
     web(own.id, false); web(nova.id, true)
     const { source } = await a.ok(ana, "POST", "/v1/events/sources", { id: randomUUID(), name: "Shop", kind: "other" })
     await set()
     await acts(first, { name: "wait_for", input: { from: "Shop", what: "the release", words: ["release"] } })
-    a.ai.next.push([look])
+    a.ai.next.push([look, friday])
     const before = await answers(nova.chat), came = await fetch(`${a.base}/v1/events/in/${source.address}`, { method: "POST", body: "The release is out", headers: { connection: "close", authorization: `Bearer ${source.secret}` } })
     assert.equal(came.status, 200)
     await until("the answer to it", async () => await answers(nova.chat) > before)
     assert.deepEqual([seen.map((s) => [s.web, s.givers]), worksFor(db, nova.chat)!.givers], [[[false, [own.id]]], [own.id]])
+    assert.deepEqual((await others()).map((s) => [s.bot, s.state]), [[own.id, "on"]], "it still knows for which scheduled task that is")
+  })
+
+  test("so is the browser, once the person gives it back after that answer", async (t) => {
+    const { own, nova, set, acts, db, answers, others, a, ana } = await setup(t)
+    await set()
+    await acts(first)
+    db.prepare("UPDATE bots SET browser = 1").run()
+    db.prepare("UPDATE chats SET waits = 1 WHERE id = ?").run(nova.chat)
+    a.ai.next.push([friday])
+    const before = await answers(nova.chat)
+    openTasks(a.server, openChats(a.server)).gaveBack(a.server.access(ana.person, ana.space), nova.chat, () => false)
+    assert.deepEqual(db.prepare("SELECT w.giver FROM works_for w JOIN messages m ON m.id = w.message WHERE m.card ->> 'kind' = 'back'").all().map((r) => r.giver), [own.id])
+    await a.stop(); await a.start()
+    await until("the answer to it", async () => await answers(nova.chat) > before)
+    assert.deepEqual((await others()).map((s) => s.bot), [own.id])
+  })
+
+  test("what the bot does by itself meanwhile is its own: its schedules, what the person starts, and its commands from another answer", async (t) => {
+    const { a, ana, own, nova, set, acts, db, clock } = await setup(t), who = a.server.access(ana.person, ana.space), chats = openChats(a.server), approvals = openApprovals(chats), mine = randomUUID(), task = randomUUID()
+    await set()
+    await a.ok(ana, "POST", "/v1/schedules", { id: mine, bot: nova.id, chat: nova.chat, words: "say Plants", at: "2027-01-06T05:00", job: { title: "Plants" } })
+    await acts(first)
+    const answer = db.prepare("SELECT id FROM messages WHERE chat = ? AND sender = 'model' ORDER BY created DESC LIMIT 1").get(nova.chat)!.id as string
+    db.prepare("UPDATE bots SET commands = 'ask' WHERE id = ?").run(nova.id)
+    db.prepare("INSERT INTO allowed (bot, of, value, title, at, giver) VALUES (?, 'command', 'make', '', 1, ?)").run(nova.id, own.id)
+    assert.deepEqual([approvals.allowed(who, nova.chat, "command", "make"), approvals.allowed(who, nova.chat, "command", "make", null, null)], ["always", undefined])
+    await a.ok(ana, "POST", "/v1/tasks", { id: task, from: nova.chat, goal: "say Hello", title: "Hello" })
+    clock.now = Date.parse("2027-01-06T05:00:00Z")
+    let run: string | undefined
+    await until("its run", async () => (run = (await a.ok(ana, "GET", `/v1/schedules/${mine}`)).comings[0]?.run?.task) !== undefined)
+    assert.deepEqual([worksFor(db, task)!.givers, worksFor(db, run!)!.givers], [[], []])
+    await a.send(ana, nova.chat, "say Hi"); await a.answered(ana, nova.chat)
+    assert.deepEqual([worksFor(db, nova.chat)!.givers, worksFor(db, nova.chat, answer)!.givers, whoseRights(db, nova.chat, "commands", undefined, answer)], [[], [own.id], [nova.id, own.id]])
+  })
+
+  test("a question names all bots that it is for, and one that is deleted allows nothing", async (t) => {
+    const { a, ana, own, nova, set, acts, db } = await setup(t), who = a.server.access(ana.person, ana.space), chats = openChats(a.server), approvals = openApprovals(chats)
+    await set()
+    await acts(first)
+    const answer = db.prepare("SELECT id FROM messages WHERE chat = ? AND sender = 'model' ORDER BY created DESC LIMIT 1").get(nova.chat)!.id as string, milo = (await a.ok(ana, "POST", "/v1/bots", { id: randomUUID(), name: "Milo", model })).bot.id as string
+    db.prepare("INSERT INTO works_for (giver, message) VALUES (?, ?)").run(milo, answer)
+    void approvals.ask(who, nova.chat, answer, { of: "command", value: "make", title: "x", may: ["once", "always"] }, AbortSignal.timeout(5000)).catch(() => {})
+    const q = db.prepare("SELECT id FROM approvals").get()!.id as string
+    assert.deepEqual([approvals.answer(who, q, "once").givers, forWhom(db, nova.chat)], [[own.id, milo], `For ${own.name} and Milo, `])
+    await a.ok(ana, "DELETE", `/v1/bots/${milo}`, { name: "Milo" })
+    assert.equal(approvals.allowed(who, nova.chat, "command", "make"), undefined)
+  })
+
+  test("a run that can't begin counts as failed, so the schedule is paused when it should be", async (t) => {
+    const { a, ana, set, all, db, id, clock } = await setup(t), asked = a.ai.asked.length
+    await set()
+    await a.ok(ana, "PUT", "/v1/schedules/fails", { fails: 1 })
+    db.prepare("UPDATE schedules SET job = json_set(job, '$.repository', ?) WHERE id = ?").run(randomUUID(), id)
+    clock.now = first
+    await until("the run's end", async () => (await all())[0]!.last?.run?.how === "failed")
+    const [s] = await all()
+    assert.deepEqual([s!.state, s!.next, a.ai.asked.length], ["paused", null, asked])
   })
 
   test("it can't hand that on to a third bot", async (t) => {

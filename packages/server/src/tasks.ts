@@ -19,7 +19,7 @@ import { NotFound, transaction, type Access, type Db, type Server } from "./stor
 import { aboutFinished, answer, answerRead, ask, askAgain, endedAnswer, hasToRead, leaveUnread, named, peersOf, readUnread, reportOf, tell, titled } from "./between.ts"
 import { madeIn, waitsForFiles } from "./kept/rows.ts"
 import { handOn } from "./kept/told.ts"
-import { handFiles, handText, taskFor, worksFor } from "./handing.ts"
+import { gives, handFiles, handText, taskFor, worksFor } from "./handing.ts"
 import { beganToWait, dropWaits, endWait, toWake, waitsIn, woken } from "./events/waits.ts"
 import { nameTo, unreadable } from "./long/store.ts"
 import { came, stuck } from "./loops.ts"
@@ -469,7 +469,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     const lead = rowOf(db, o.from)
     if (lead && !o.helper) throw new Refused("A task can't start another one.")
     if (lead && helps(db, o.from)) throw new Refused("A helper can't start another one.")
-    const bot = o.bot ?? from.bot, giver = lead ? db.prepare("SELECT giver FROM tasks WHERE chat = ?").get(o.from)!.giver as string | null : bot === from.bot ? null : from.bot, rest = worksFor(db, o.from)!.givers.filter((g) => g !== giver)
+    const bot = o.bot ?? from.bot, giver = lead ? db.prepare("SELECT giver FROM tasks WHERE chat = ?").get(o.from)!.giver as string | null : bot === from.bot ? null : from.bot, rest = lead || o.next ? worksFor(db, o.from)!.givers.filter((g) => g !== giver) : [] // what an answer starts is for whom that is, and what the person, a schedule or Fenir starts there is the bot's own
     if (giver && !lead && rest.length) throw new Refused("This is work for another bot already, so it can't be handed on. Start a task of your own for it.")
     if (!db.prepare("SELECT 1 FROM bots WHERE id = ?").get(bot)) throw new NotFound()
     const own = o.model ?? (lead ? null : modelFor(a, bot)) ?? (bot === from.bot ? choiceOf(from) : null) // a helper goes on with its task's, and another bot with its own
@@ -696,7 +696,8 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
         if (!db.prepare("UPDATE chats SET waits = 0 WHERE id = ? AND waits = 1").run(chat).changes) return false
         const t = rowOf(db, chat)
         if ((t && !isOpen(t)) || !mayBrowse(db, chat)) return false
-        const { created } = fenirSays(db, chat, { kind: "back" }, { now: now(), wakes: true })
+        const before = t ? [] : worksFor(db, chat)!.givers, { id: card, created } = fenirSays(db, chat, { kind: "back" }, { now: now(), wakes: true })
+        for (const giver of before) gives(db, card, giver) // it goes on with what it gave the browser away for
         if (t) takeUp(db, t, created)
         return true
       })

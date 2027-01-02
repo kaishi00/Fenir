@@ -20,7 +20,7 @@ import { comingDay, momentIn, timeIn, timeOf, zoneHere, zoneName } from "./when.
 const weekdays = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"], places = ["first", "second", "third", "fourth"], longest = 24 * 3_600_000
 /** "2027-01-08T15:00" as a clock shows it, whatever the time zone. */
 const read = (at: string) => momentIn(Date.parse(`${at}Z`), "UTC")
-const and = (all: string[]) => (all.length < 2 ? all.join("") : `${all.slice(0, -1).join(", ")} and ${all.at(-1)}`)
+export const and = (all: string[]) => (all.length < 2 ? all.join("") : `${all.slice(0, -1).join(", ")} and ${all.at(-1)}`)
 function often(r: Repeat): string {
   const one = r.days?.length === 5 && r.days.every((d, i) => d === i + 1) && r.every === 1 ? "Every weekday" : r.every === 1 ? `Every ${r.unit}` : r.unit === "minute" && r.every % 60 === 0 ? (r.every === 60 ? "Every hour" : `Every ${r.every / 60} hours`) : `Every ${r.every} ${r.unit}s`
   const on = r.nth !== undefined ? ` on the ${r.nth < 0 ? "last" : places[r.nth - 1]} ${weekdays[r.days![0]! - 1]}` : r.days && one !== "Every weekday" ? ` on ${and(r.days.map((d) => weekdays[d - 1]!))}` : ""
@@ -32,8 +32,8 @@ const thing = (s: Set) => (s.job ? "scheduled task" : "reminder"), nameIt = (s: 
 const goes: Record<Job["to"], string> = { inbox: "What comes of it goes to Inbox.", chat: "What comes of it goes to the chat it was asked for in.", "bot-chat": "What comes of it goes to the Bot Chat.", history: "What comes of it stays with its schedule. You aren’t told." }
 const hears: Record<Job["tell"], string> = { always: "", news: " You hear of it only when there is something to tell.", once: " You hear of it once there is something to tell. Then it ends." }
 /** What a scheduled task does, where that goes and which model does it. A reminder's words say it all. */
-export function Work({ of: s, bot, id }: { of: Set; /** Its name. */ bot: string; id: string }) {
-  const models = useStore(app, (a) => a.models), { job } = s, all = useBots(), repositories = useList("repositories"), actor = !job?.by ? bot : all.find((b) => b.id === job.by)?.name ?? say("a bot that is deleted"), web = all.find((b) => b.id === id && b.commands === "contained" && b.web) !== undefined
+export function Work({ of: s, bot: said, id }: { of: Set; /** What to call it while its bots aren't there yet. */ bot: string; id: string }) {
+  const models = useStore(app, (a) => a.models), { job } = s, all = useBots(), bot = all.find((b) => b.id === id)?.name ?? said, repositories = useList("repositories"), actor = !job?.by ? bot : all.find((b) => b.id === job.by)?.name ?? say("a bot that is deleted"), web = all.find((b) => b.id === id && b.commands === "contained" && b.web) !== undefined
   if (!job) return null
   const from = job.model && models?.models.find((m) => same(m.ref, job.model))
   const { check } = job, where = job.repository && say("It works in {repository}, each time in a new copy.", { repository: repositories ? repositories.find((r) => r.id === job.repository)?.name ?? say("a repository that was removed") : "…" })
@@ -211,7 +211,7 @@ function Form({ of: s, work = !!s?.job, looks = !!s?.job?.check, bots, own, onCl
   // Only a bot that may run commands can work in one.
   const codes = work && (!looks || asks) && (repository !== "" || (!!repositories?.length && coders.includes(s?.bot ?? bot ?? ""))), worksIn = codes ? repository : ""
   // What a check only tells has no bot in it that could act, unless one was asked to.
-  const mayAct = !looks || asks || !!s?.job?.act, acting = acts && mayAct, all = useBots(), does = all.find((b) => b.id === (s?.bot ?? bot)), doer = does?.name ?? "Fenir", other = by === does?.id ? undefined : all.find((b) => b.id === by), actor = other?.name ?? doer, models = useStore(app, (a) => a.models?.models), job: (Omit<Job, "by" | "repository"> & { by?: string | null; repository?: string | null }) | null = work ? { title: title.trim(), to, act: acting ? act.trim() : null, ...(acting && other ? { by: other.id } : s?.job?.by ? { by: null } : {}), tell: repeat ? tell : "always", model, ...(worksIn ? { repository: worksIn } : s?.job?.repository ? { repository: null } : {}), ...(check ? { check } : {}) } : null
+  const mayAct = !looks || asks || !!s?.job?.act, acting = acts && mayAct, all = useBots(), does = all.find((b) => b.id === (s?.bot ?? bot)), doer = does?.name ?? "Fenir", other = !by || by === does?.id ? undefined : all.find((b) => b.id === by) ?? { id: by, name: say("a bot that is deleted") }, actor = other?.name ?? doer, models = useStore(app, (a) => a.models?.models), job: (Omit<Job, "by" | "repository"> & { by?: string | null; repository?: string | null }) | null = work ? { title: title.trim(), to, act: acting ? act.trim() : null, ...(acting && other ? { by: other.id } : s?.job?.by ? { by: null } : {}), tell: repeat ? tell : "always", model, ...(worksIn ? { repository: worksIn } : s?.job?.repository ? { repository: null } : {}), ...(check ? { check } : {}) } : null
   // Without a model of its own it goes with the one for its bot's tasks, as long as that one can be used, or else with its bot's.
   const tasked = does?.taskModel, its = useStore(app, (a) => modelFor(a, does && a.data.chats[does.chat], does)), plan = planOf[(model ?? (tasked && models?.some((m) => m.ref.account === tasked.account && m.ref.model === tasked.model) ? tasked : its))?.account ?? ""]
   // What happens once is meant for where the person is now. What repeats goes by their own time zone.
@@ -261,7 +261,7 @@ function Form({ of: s, work = !!s?.job, looks = !!s?.job?.check, bots, own, onCl
         {plan && <p className="small muted">{say("Each time uses some of what your {plan} plan allows.", { plan })}</p>}
         {model && <div><button type="button" className="text-button" onClick={(e) => { const field = e.currentTarget.closest(".field"); setModel(null); field?.querySelector<HTMLElement>(".all-models button")?.focus() }}>Use the one {doer} uses</button></div>}</div>}
     {work && mayAct && <><label className="tick"><input type="checkbox" checked={acts} onChange={(e) => setActs(e.target.checked)} /><span>Let {actor} act on what comes of it</span></label>
-      {acts && all.length > 1 && <Field name={say("Who acts on it")}>{(id) => <select id={id} className="input" value={other?.id ?? does?.id} onChange={(e) => setBy(e.target.value)}>{all.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select>}</Field>}
+      {acts && (all.length > 1 || other) && <Field name={say("Who acts on it")}>{(id) => <select id={id} className="input" value={other?.id ?? does?.id} onChange={(e) => setBy(e.target.value)}>{all.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}{other && !all.some((b) => b.id === other.id) && <option value={other.id}>{other.name}</option>}</select>}</Field>}
       {acts && other && <p className="small muted">{say("It does that in its own Bot Chat, and may do only what both bots may.")}</p>}
       {acts ? <Field name={`What ${actor} should do with it`}>{(id) => <textarea id={id} className="input" rows={2} maxLength={longestReminder} value={act} onChange={(e) => setAct(e.target.value)} />}</Field> : <p className="small muted">You only get to read it. Nothing is done with it, and no further model is asked.</p>}</>}
     <p className="small muted">{at && <>{read(at)}, {zoneName(zone)}.</>}</p>

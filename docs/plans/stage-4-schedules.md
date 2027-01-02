@@ -177,6 +177,6 @@ Coming up has Add a check where a bot may run commands. It starts as every day, 
 - **Each run has its own copy and branch,** from the newest state then. It doesn't go on with the branch of the run before, but hears what that one said at its end.
 - **Nothing is brought in by itself.** A run asks before it pushes or merges where any task of its bot would, and the person says "Looks good" in the run's own chat.
 - **With a check first,** the command runs in the schedule's folder, and a copy is only made when it found something for the bot to do.
-- **A bot names the repository** as for `start_task`: one that Fenir doesn't know yet is added if the person named it, or else they are asked. A follow-up works in the same one, unless the bot says otherwise.
+- **A bot names the repository** as for `start_task`: one that Fenir doesn't know yet is added if the person named it, or else they are asked. A follow-up works in the same one. What came of a run can't move the work to another repository, unless the person named that one when they set the task up.
 - **If the repository was removed, or the bot may not run commands any more,** the run fails, says so in Inbox and asks no model. It counts toward the number in a row that the person set for a pause.
 - **If the newest state can't be had,** the run waits and asks the person, as any task does, and what comes due meanwhile follows the schedule's `missed`.

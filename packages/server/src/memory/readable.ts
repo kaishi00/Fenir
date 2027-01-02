@@ -24,7 +24,7 @@ export const readable = (db: Db, instead: string = removed) => {
 export const isHidden = (db: Db, p: { message: string; start: number; length: number }): boolean =>
   db.prepare("SELECT 1 FROM hidden WHERE message = ? AND start < ? AND start + length > ?").get(p.message, p.start + p.length, p.start) !== undefined
 
-/** How often this chat's bot has forgotten something. If it is another number when something comes back, that may hold what is forgotten now. */
-export const forgotIn = (db: Db, chat: string): number => Number(db.prepare("SELECT sum(b.forgot) AS forgot FROM bots b WHERE b.id IN (SELECT value FROM json_each(?))").get(JSON.stringify(((w) => (w ? [w.bot, ...w.givers] : []))(worksFor(db, chat))))?.forgot ?? 0)
+/** How often this chat's bot has forgotten something, and those that it works for, see `worksFor`. If it is another number when something comes back, that may hold what is forgotten now. */
+export const forgotIn = (db: Db, chat: string, message?: string | null): number => Number(db.prepare("SELECT sum(b.forgot) AS forgot FROM bots b WHERE b.id IN (SELECT value FROM json_each(?))").get(JSON.stringify(((w) => (w ? [w.bot, ...w.givers] : []))(worksFor(db, chat, message))))?.forgot ?? 0)
 /** That, and how often a skill that this chat has read has changed. */
 export const changesIn = (db: Db, chat: string): number => forgotIn(db, chat) + Number(db.prepare("SELECT skills FROM chats WHERE id = ?").get(chat)?.skills ?? 0)

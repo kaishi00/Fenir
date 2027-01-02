@@ -22,15 +22,17 @@ const part = 1 / 3
 const clockTime = /(\d{4}-\d\d-\d\dT?\s?)?\b\d{1,2}:\d\d(:\d\d(\.\d+)?)?(\s?[ap]\.?m\b\.?)?|\d{1,2}[点點时時](\d{1,2}分)?/gi
 const sameMost = 3, dayMs = 86_400_000, longestMs = 3600_000
 
-/** What this answer acts on, the last one first, also if it is to tasks that the bot started for that. Several results can have come before one answer. None: the person wrote, or something else woke it. */
+/** What this answer acts on, the last one first, also if it is to tasks that the bot started for that, to what it waited for, or to the browser that it gave away. Several results can have come before one answer. None: the person wrote, or something else woke it. */
 export function aimsOf(db: Db, chat: string, before: number): Aim[] {
   if (isWake(db, chat)) return db.prepare("SELECT i.follow, w.at AS since FROM wake_items i JOIN wakes w ON w.chat = i.wake WHERE i.wake = ?").all(chat) as { follow: string; since: number }[]
-  const woke = db.prepare("SELECT created, sender, card ->> 'kind' AS kind, card ->> 'schedule' AS schedule, card ->> 'group' AS began FROM messages WHERE chat = ?1 AND created < ?2 AND (sender = 'person' OR wakes = 1) AND created > coalesce((SELECT max(created) FROM messages WHERE chat = ?1 AND created < ?2 AND sender = 'model' AND state = 'done'), 0) ORDER BY created DESC")
-  const all = woke.all({ 1: chat, 2: before }) as { created: number; sender: string; kind: string | null; schedule: string | null; began: string | null }[]
+  const woke = db.prepare("SELECT id, created, sender, card ->> 'kind' AS kind, card ->> 'schedule' AS schedule, card ->> 'group' AS began FROM messages WHERE chat = ?1 AND created < ?2 AND (sender = 'person' OR wakes = 1) AND created > coalesce((SELECT max(created) FROM messages WHERE chat = ?1 AND created < ?2 AND sender = 'model' AND state = 'done'), 0) ORDER BY created DESC")
+  const all = woke.all({ 1: chat, 2: before }) as { id: string; created: number; sender: string; kind: string | null; schedule: string | null; began: string | null }[]
   if (all[0]?.sender !== "fenir") return []
   return all.flatMap((m) => {
     if (m.kind === "result" && m.schedule !== null) return [{ schedule: m.schedule, since: m.created }]
-    const answer = m.kind === "then" && m.began !== null ? db.prepare("SELECT created FROM messages WHERE id = ? AND chat = ?").get(m.began, chat) : undefined
+    const answer = m.kind === "then" && m.began !== null ? db.prepare("SELECT created FROM messages WHERE id = ? AND chat = ?").get(m.began, chat)
+      : m.kind === "event" ? db.prepare("SELECT x.created FROM event_waits w JOIN messages x ON x.id = w.message WHERE w.card = ? AND x.chat = ?").get(m.id, chat)
+      : m.kind === "back" ? db.prepare("SELECT created FROM messages WHERE chat = ? AND sender = 'model' AND created < ? ORDER BY created DESC LIMIT 1").get(chat, m.created) : undefined
     return answer && (answer.created as number) < m.created ? aimsOf(db, chat, answer.created as number) : []
   })
 }

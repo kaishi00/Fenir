@@ -148,8 +148,8 @@ export function Told({ of: m }: { of: Extract<Message, { from: "fenir" }> }) {
 
 /** Why the bot answers it without being asked: the person wanted that for this scheduled task. */
 function Acts({ of }: { of: Resulted }) {
-  const name = useStore(app, (a) => a.data.bots[of.by ?? of.for]?.name)
-  return <p className="small muted">{name ? say("You wanted {bot} to act on it: {act}", { bot: name, act: of.act }) : say("You wanted the bot to act on it: {act}", { act: of.act })}</p>
+  const name = useStore(app, (a) => a.data.bots[of.by ?? of.for]?.name), from = useStore(app, (a) => (of.by ? a.data.bots[of.for]?.name : undefined))
+  return <p className="small muted">{from && `${say("{bot} did this.", { bot: from })} `}{name ? say("You wanted {bot} to act on it: {act}", { bot: name, act: of.act }) : say("You wanted the bot to act on it: {act}", { act: of.act })}</p>
 }
 
 /** `task`: whether it is in one, which goes on when someone writes to it. Not known until the chat is loaded. */

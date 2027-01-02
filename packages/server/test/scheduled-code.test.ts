@@ -104,6 +104,29 @@ describe("scheduled tasks that change code", { tags: ["schedule.code"] }, () => 
     assert.deepEqual([next?.job?.repository, next?.state, more.length], [h.repository, "on", 0])
   })
 
+  test("a result never moves the work to another repository, but one that the person named can be used", async (t) => {
+    for (const [act, ok] of [["Look again later if the list still misses a tea", false], ["Look again later in the garden if the list still misses a tea", true]] as const) {
+      const h = await setup(t), { a, ana } = h, garden = path.join(path.dirname(h.dir), "garden"), other = randomUUID()
+      fs.mkdirSync(garden)
+      g(garden, "init", "-q", "-b", "main"); g(garden, "commit", "-q", "--allow-empty", "-m", "Begin")
+      await a.ok(ana, "POST", "/v1/repositories", { id: other, folder: garden, setup: "", files: [] })
+      await h.set({ act })
+      const { ask } = a.ai, before = (await a.messages(ana, h.bot.chat)).length
+      let did = false
+      a.ai.ask = async (r) => {
+        if (did || r.system.includes("# The task") || !r.tools.some((x) => x.name === "reminder")) return ask(r)
+        did = true
+        const task = { title: "Tidy the tea again", repository: "garden" }, call = (id: string, input: object) => ({ id, name: "reminder", input: input as Record<string, unknown> })
+        return { text: "", calls: [call("f1", { do: "set", at: "2030-01-08T09:00", text: "Say which tea is still missing from the list", task }), call("f2", { do: "change", code: `r-${h.id.slice(0, 8)}`, task: { repository: "garden" } })], tokens: { input: 20, output: 5, cached: 0 }, cut: false, kept: "{}" }
+      }
+      await h.now()
+      await until("the bot's answer", async () => { const all = await a.messages(ana, h.bot.chat), last = all.at(-1); return all.length > before && last?.from === "model" && last.state === "done" })
+      assert.equal((await h.all()).find((s) => s.id === h.id)!.job!.repository, ok ? other : h.repository)
+      assert.deepEqual((await h.all()).filter((s) => s.id !== h.id).map((s) => s.job!.repository), ok ? [other] : [])
+      if (!ok) assert.match(h.results(h.bot.chat).join(), /a result can't choose one/)
+    }
+  })
+
   test("with a check first, a copy is only made when that found something", async (t) => {
     const h = await setup(t, { level: "trusted" })
     await h.set({ check: { command: "echo old tea", sites: [], minutes: null } })

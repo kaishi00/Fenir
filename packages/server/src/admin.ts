@@ -43,8 +43,8 @@ const isOwner = (server: Server, a: Access) => server.db.prepare("SELECT role FR
 export const mayAdminister = (server: Server, a: Access, bot: string): boolean =>
   isOwner(server, a) && server.personalSpace(a.person) === a.space && server.space(a).prepare("SELECT administers FROM bots WHERE id = ?").get(bot)?.administers === 1
 /** Whether it is so in a chat: for its bot, and for the one that it works for, if another handed it the work. Nobody gets more by handing work over. */
-const mayIn = (server: Server, a: Access, chat: string): boolean => {
-  const w = worksFor(server.space(a), chat)
+const mayIn = (server: Server, a: Access, chat: string, /** The answer that a command is of. */ message?: string | null): boolean => {
+  const w = worksFor(server.space(a), chat, message)
   return w !== undefined && [w.bot, ...w.givers].every((bot) => mayAdminister(server, a, bot))
 }
 /** Whether this person can allow it to a bot of theirs. */
@@ -319,7 +319,7 @@ export function openAdmin(server: Server, chats: Chats, has: { commands: Pick<Co
 
   /** `signal`: nobody waits for it any more. `still`: whether whoever asks may go on, beside the bot's switch. */
   async function run(w: Who, input: Input, signal: AbortSignal, { still = () => true, room = Infinity, ask }: { still?: () => boolean; room?: number; ask?: NonNullable<Until["ask"]> } = {}): Promise<unknown> {
-    const check = () => { signal.throwIfAborted(); if (!still() || !mayIn(server, w.a, w.chat)) throw new Refused(off) }
+    const check = () => { signal.throwIfAborted(); if (!still() || !mayIn(server, w.a, w.chat, w.message ?? null)) throw new Refused(off) }
     check()
     const what = typeof input.do === "string" && Object.hasOwn(does, input.do) ? does[input.do]! : undefined
     if (!what) throw new Refused(`"do" is one of ${Object.keys(does).join(", ")}.`)
@@ -360,8 +360,8 @@ export function openAdmin(server: Server, chats: Chats, has: { commands: Pick<Co
     /** What there is to ask for, for whoever reads it there. */
     help: () => Object.fromEntries(Object.entries(does).map(([name, { says, takes }]) => [name, { says, takes }])),
     /** The same each time it is sent. The key of a command that is about to be sent to the runner for Fenir's owner on Fenir's own computer. None if it is in a box or goes to another machine, or its bot, or the one that it works for, may not administer Fenir. */
-    keyFor(a: Access, c: Pick<Command, "id" | "level" | "machine">, chat: string | null): string | undefined {
-      if (c.level === "contained" || c.machine || chat === null || !mayIn(server, a, chat)) return undefined
+    keyFor(a: Access, c: Pick<Command, "id" | "level" | "machine">, chat: string | null, message: string | null): string | undefined {
+      if (c.level === "contained" || c.machine || chat === null || !mayIn(server, a, chat, message)) return undefined
       return `${a.space}.${c.id}.${server.secrets.sign(`${a.space}.${c.id}`, aboutKey)}`
     },
     /** Whose command brought this key. Undefined if it is none, the command doesn't run, or the runner that started it isn't heard of, which is how the server would know that it ended. */
@@ -372,7 +372,7 @@ export function openAdmin(server: Server, chats: Chats, has: { commands: Pick<Co
       if (person === undefined) return undefined
       const a = server.access(person, space), row = server.space(a).prepare("SELECT c.message, c.runner, c.command ->> 'level' AS level, h.bot, h.id AS chat FROM commands c JOIN chats h ON h.id = c.chat WHERE c.id = ? AND c.state IN ('sent', 'received', 'running')").get(id) as { message: string | null; runner: string; level: string; bot: string; chat: string } | undefined
       if (!row || row.level === "contained" || server.db.prepare("SELECT kind FROM runners WHERE id = ?").get(row.runner)?.kind !== "local" || has.commands.connection(row.runner) !== "connected") return undefined
-      return mayIn(server, a, row.chat) ? { a, chat: row.chat, bot: row.bot, message: row.message ?? undefined } : undefined
+      return mayIn(server, a, row.chat, row.message) ? { a, chat: row.chat, bot: row.bot, message: row.message ?? undefined } : undefined
     },
   }
 }

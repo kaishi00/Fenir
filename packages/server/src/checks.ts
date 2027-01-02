@@ -35,7 +35,7 @@ export function openChecks(server: Server, chats: Chats, commands: Commands, own
   const chatOf = (a: Access, bot: string) => chats.open(a).prepare("SELECT id FROM chats WHERE bot = ? AND kind = 'bot-chat'").get(bot)!.id as string
   /** What it needs the person's yes for, if it does. `from`: the chat where a bot sets it, whose text can have come from a stranger. */
   function needs(a: Access, bot: string, c: What, from?: string): string | undefined {
-    const level = levelOf(a, bot), chat = chatOf(a, bot), always = (of: "command" | "site", value: string) => approvals.allowed(a, chat, of, value) === "always"
+    const level = levelOf(a, bot), chat = chatOf(a, bot), always = (of: "command" | "site", value: string) => approvals.allowed(a, chat, of, value, null, null) === "always"
     if (level === "ask" && !always("command", c.command)) return "Its bot asks before each command, and this one isn't always allowed."
     if (level === "contained" && from !== undefined && carriesIn(chats.open(a), from, c.command)) return "It has something from your memories or files in it, and its bot read something before that others wrote." // also with the web off, since that can be turned on later
     const open = reach(a, bot, c).hosts.filter((h) => !always("site", h))

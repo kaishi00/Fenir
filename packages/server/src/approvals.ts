@@ -58,23 +58,23 @@ export function openApprovals(chats: Chats, now: () => number = Date.now, level:
     ...(r.later === null ? {} : whatOf(r, JSON.parse(r.later) as Later)), answer: r.answer ?? (isOpen(a, r) ? "open" : "withdrawn"),
   })
   /** The bot that the work is for, if that is another one: a yes for good is then for these two alone. */
-  const giverOf = (db: Db, r: Row): { giver?: string } => { const [giver] = r.of === "resume" || r.of === "doubt" || r.of === "at-browser" || r.of === "access" ? [] : r.of === "browser" ? [r.value] : giversOf(db, r.message); return giver ? { giver } : {} }
+  const giverOf = (db: Db, r: Row): { giver?: string; givers?: string[] } => { const all = r.of === "resume" || r.of === "doubt" || r.of === "at-browser" || r.of === "access" ? [] : r.of === "browser" ? [r.value] : giversOf(db, r.message); return all.length ? { giver: all[0]!, ...(all.length > 1 ? { givers: all } : {}) } : {} }
   /** Whether its chat still works for those that it did when this was asked, whose rights count for what is done now. */
   const forAs = (db: Db, r: Row): boolean => { const then = giversOf(db, r.message), now = worksFor(db, r.chat)?.givers ?? []; return then.length === now.length && then.every((g) => now.includes(g)) }
   const each = (of: Shown["of"], value: string) => (of === "site" ? value.split(" ") : [value])
   chats.showsDid("approval", (a, id) => { const r = find(chats.open(a), id); return r && shown(a, r) })
 
   /** Looked up each time, so that taking it back counts at once. */
-  function allowed(a: Access, chat: string, of: Shown["of"], value: string, target?: string | null): "chat" | "always" | undefined {
-    const [first, ...rest] = each(of, value).map((v) => one(a, chat, of, v, target ?? null))
+  function allowed(a: Access, chat: string, of: Shown["of"], value: string, target?: string | null, /** See `worksFor`. */ message?: string | null): "chat" | "always" | undefined {
+    const [first, ...rest] = each(of, value).map((v) => one(a, chat, of, v, target ?? null, message))
     return rest.reduce((all, x) => (all && x ? (x === "chat" ? x : all) : undefined), first)
   }
-  function one(a: Access, chat: string, of: Shown["of"], value: string, target: string | null): "chat" | "always" | undefined {
-    const db = chats.open(a), has = db.prepare("SELECT 1 FROM allowed WHERE bot = ? AND of = ? AND value = ? AND target IS ? AND chat IS ? AND giver IS ?"), { bot: own, givers = [], once = false } = worksFor(db, chat) ?? {}
-    if (of === "browser") return own && (whoseRights(db, chat, of).length === 1 || has.get(own, of, value, target, null, value)) ? "always" : undefined // `value` is the bot that it is for
+  function one(a: Access, chat: string, of: Shown["of"], value: string, target: string | null, message?: string | null): "chat" | "always" | undefined {
+    const db = chats.open(a), has = db.prepare("SELECT 1 FROM allowed WHERE bot = ? AND of = ? AND value = ? AND target IS ? AND chat IS ? AND giver IS ?"), { bot: own, givers = [], once = false } = worksFor(db, chat, message) ?? {}
+    if (of === "browser") return own && (whoseRights(db, chat, of, undefined, message).length === 1 || has.get(own, of, value, target, null, value)) ? "always" : undefined // `value` is the bot that it is for
     if (own && givers.length && givers.every((giver) => has.get(own, of, value, target, null, giver))) return "always"
     // For work that another bot handed over, each of the two that would have to ask needs its own, unless the person said it for both.
-    const needs = whoseRights(db, chat, "commands").filter((bot) => { const now = level(a, chats.bot(a, bot).commands); return of === "command" ? now === "ask" : of === "site" ? now === "contained" : bot === own })
+    const needs = whoseRights(db, chat, "commands", undefined, message).filter((bot) => { if (!chats.hasBot(a, bot)) return false; const now = level(a, chats.bot(a, bot).commands); return of === "command" ? now === "ask" : of === "site" ? now === "contained" : bot === own })
     if (own && (needs.length ? needs : [own]).every((bot) => has.get(bot, of, value, target, null, null))) return "always"
     return own && !once && has.get(own, of, value, target, chat, null) ? "chat" : undefined // what was said for its own work there isn't for another bot's
   }

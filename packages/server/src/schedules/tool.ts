@@ -84,7 +84,7 @@ export function reminderTool(chats: Chats, schedules: Schedules, reaches: (perso
       if (title === undefined) throw new Refused('Say in "title" what the task is called.')
       if (to !== "inbox" && to !== "chat" && to !== "bot-chat" && to !== "history") throw new Refused('"to" is inbox, chat, bot-chat or history.')
       if (tell !== "always" && tell !== "news" && tell !== "once") throw new Refused('"tell" is always, news or once.')
-      const by = who === undefined ? like?.by : who ?? undefined
+      const by = who === undefined ? act ? like?.by : undefined : who ?? undefined
       if (by && !act) throw new Refused('Say in "act" what that bot is to do with the result.')
       const repository = where === undefined ? like?.repository : where
       job = { title, to, act, tell, model: like?.model ?? null, ...(repository ? { repository } : {}), ...(check ? { check } : {}), ...(by ? { by } : {}) } // in the order in which it is saved
@@ -179,6 +179,11 @@ export function reminderTool(chats: Chats, schedules: Schedules, reaches: (perso
       /** Where it changes code. One that Fenir doesn't know yet is added as for a task, and the person asked if they have to be. */
       const at = raw && typeof raw === "object" ? (raw as Record<string, unknown>).repository : undefined, whose = one?.bot ?? owner, place = at === "" ? null : raw && typeof raw === "object" ? text(raw as Record<string, unknown>, "repository") : undefined
       if (place && !aim && !(places.all(a, chat) ?? []).some((r) => r.name.toLowerCase() === place.toLowerCase())) mayAsk(`${place}\n${typeof raw?.title === "string" ? raw.title : ""}\n${text(input, "text") ?? ""}`)
+      // What a result says is no reason to work in another one than the person agreed to.
+      if (place && aim) {
+        const known = places.known(a, place), is = (one?.job ?? (aim.schedule === undefined ? undefined : schedules.get(a, aim.schedule).job))?.repository
+        if ((!known || known.id !== is) && !covers(db, aim, [known?.name ?? place], [], 1)) throw new Refused("Not done, and the person sees nothing of it: they didn't name this repository when they set this up, and a result can't choose one. If you think it is needed, offer it in your answer.")
+      }
       const where = place ? (await places.get(a, chat, answer.id, place, signal, whose === bot ? undefined : whose)).id : place
       /** A command that one bot sets up for another has to be one that both may run. Where they may do different things, the person says so. */
       const needsYes = (whose: string, check: Check): string | undefined => {
