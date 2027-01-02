@@ -8,8 +8,8 @@ import { test, type TestContext } from "node:test"
 import type { AskRequest, Message, Reason } from "@fenir/engine"
 import type { AddressInfo } from "node:net"
 import { folder, until } from "../../runner/test/helpers.ts"
-import { openChatGPT } from "../src/chatgpt.ts"
 import { openPeople } from "../src/people.ts"
+import { openPlan } from "../src/plans.ts"
 import { serve } from "../src/routes.ts"
 import { openServer, type Access } from "../src/storage.ts"
 import { signedIn } from "./session.ts"
@@ -21,7 +21,7 @@ const asks = (change: Partial<AskRequest> = {}): AskRequest =>
 const because = (reason: Reason, passes?: boolean) => (e: any) => e.reason === reason && (passes === undefined || e.passes === passes)
 
 function setup(t: TestContext, o: { giveUpAfterMs?: number } = {}) {
-  const dir = folder(t), server = openServer(dir), chatgpt = openChatGPT(server, o)
+  const dir = folder(t), server = openServer(dir), chatgpt = openPlan("chatgpt", server, o)
   t.after(() => { chatgpt.close(); server.close() })
   const person = (name: string, role: "owner" | "member" | "guest") => {
     const id = server.addPerson(name, role)
@@ -198,7 +198,7 @@ test("turning it off ends what others are asking and signing in to, and leaves t
   assert.equal(ai.asks().length, 2)
 
   // It stays off in a server that starts again, and works at once when it is turned on.
-  const again = openServer(dir), later = openChatGPT(again)
+  const again = openServer(dir), later = openPlan("chatgpt", again)
   t.after(() => { later.close(); again.close() })
   assert.equal(later.others(), false)
   chatgpt.allowOthers(ana, true)

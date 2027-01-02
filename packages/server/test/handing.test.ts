@@ -66,6 +66,14 @@ describe("a bot hands work to another one", handing, () => {
     assert.deepEqual([(await get(first)).model, (await get(second)).model], [null, high])
   })
 
+  test("what a bot reads of the others stays the same when the person puts them in another order", { tags: ["bot.order"] }, async (t) => {
+    const { a, ana, chat, own, nova } = await setup(t), kiko = (await a.ok(ana, "POST", "/v1/bots", { id: randomUUID(), name: "Kiko", model })).bot as Bot
+    const asked = async () => { await a.send(ana, chat, "say Hi"); await a.answered(ana, chat); return JSON.stringify(a.ai.asked.at(-1)!.tools) }, before = await asked()
+    assert.match(before, /Nova, Kiko/)
+    await a.ok(ana, "PUT", "/v1/bots/order", { bots: [kiko.id, nova.id, own.id] })
+    assert.equal(await asked(), before)
+  })
+
   test("a bot sees the names of the others, and any other name does nothing", async (t) => {
     const { a, ana, chat, all, rest, nova } = await setup(t), ben = a.person("Ben", "member")
     await a.ok(ben, "POST", "/v1/bots", { id: randomUUID(), name: "Milo", model })
