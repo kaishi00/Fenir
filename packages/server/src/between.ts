@@ -19,12 +19,15 @@ export const peersOf = (db: Db, chat: string) => (db.prepare(`SELECT c.id, c.tit
   FROM (SELECT t.together, c.parent, EXISTS (SELECT 1 FROM tasks WHERE chat = c.parent) AS helps FROM tasks t JOIN chats c ON c.id = t.chat WHERE t.chat = ?1) me, tasks t JOIN chats c ON c.id = t.chat
   WHERE t.chat <> ?1 AND (t.together = me.together OR c.parent = ?1 OR c.id = me.parent OR (me.helps AND c.parent = me.parent)) ORDER BY t.nr`).all({ 1: chat }) as Peer[]).map((p) => ({ ...p, title: titleFor(db, p.id, p.title) }))
 
+const meant = <T extends { id: string; title: string }>(all: T[], name: string): T[] => { const same = (x: string) => x.trim().toLowerCase(), some = all.filter((t) => codeOf(t.id) === same(name)); return some.length ? some : all.filter((t) => same(t.title) === same(titleOf(name))) }
+/** Whether this is the title or code of one of them. */
+export const isOneOf = (all: { id: string; title: string }[], name: unknown): boolean => typeof name === "string" && meant(all, name).length > 0
 /** Those of some tasks that are meant, by their titles or codes. `none`: what to say if there is no such one. */
 export function named<T extends { id: string; title: string }>(all: T[], names: unknown, field: string, none: (name: string) => string): T[] {
-  const given = typeof names === "string" ? [names] : names ?? [], same = (x: string) => x.trim().toLowerCase()
+  const given = typeof names === "string" ? [names] : names ?? []
   if (!Array.isArray(given) || given.some((x) => typeof x !== "string")) throw new Refused(`"${field}" has to be a list of titles or codes.`)
   return [...new Set((given as string[]).map((name) => {
-    const some = all.filter((t) => codeOf(t.id) === same(name)), found = some.length ? some : all.filter((t) => same(t.title) === same(titleOf(name)))
+    const found = meant(all, name)
     if (found.length > 1) throw new Refused(`Two tasks are called "${name}". Use the code: ${found.map((t) => codeOf(t.id)).join(" or ")}.`)
     if (!found.length) throw new Refused(none(name))
     return found[0]!

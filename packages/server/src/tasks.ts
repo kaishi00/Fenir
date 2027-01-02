@@ -57,7 +57,9 @@ export type Said = { how: "done" | "partly" | "person" | "nothing"; left: string
 export const endTool = "end_task"
 /** How an answer ended. `wait`: its model can't be used now. `said`: how the task came out, and `canSay`: its model has the tool for that. */
 export type End = { state: State; text: string; problem?: string | undefined; until?: number | undefined; wait?: true; pause?: Pause | undefined; said?: Said | undefined; canSay?: boolean; /** It wanted a tool instead of its last words. */ stray?: true; /** What went wrong can go by itself. `until`: when it does, if anybody said. */ passes?: { until: number | undefined } }
-export type Start = { id: string; from: string; goal: string; title?: string | undefined; most?: number | null | undefined; asked?: string[]; outside?: boolean; repository?: string | undefined; /** For a helper: what its task's copy is now. */ at?: string; next?: Next | undefined; by?: Step["by"]; model?: Choice | null; helper?: true; /** Those that it is to work with from the start. */ skills?: string[]; bot?: string | undefined }
+/** What a task has in its repository, by commit. `now`: null if that is nothing of its own. */
+export type Given = { of: string; now: string | null }
+export type Start = { id: string; from: string; goal: string; title?: string | undefined; most?: number | null | undefined; asked?: string[]; outside?: boolean; repository?: string | undefined; /** For a helper: what its task's copy is now. */ at?: string; /** Those whose changes it begins with, each as it is at this moment. */ changes?: Given[]; next?: Next | undefined; by?: Step["by"]; model?: Choice | null; helper?: true; /** Those that it is to work with from the start. */ skills?: string[]; bot?: string | undefined }
 /** What came of a run of a scheduled task, or what it waits for. `message`: its last words, if it is that which says so. */
 export type Outcome = { title: string; state: Task["state"]; why: Task["why"]; text: string; outside: boolean; message?: string | undefined }
 /** For a task that is one of several. `what`: what its bot does once all have ended. `repair`: the bot goes on with a group without the person. `after`: those that it begins after, `anyway` also if one of them isn't done. `hurry`: the bot wants to know at once if it fails. */
@@ -449,8 +451,8 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     if (o.asked) handOn(db, o.from, o.asked, said)
     if (o.next) db.prepare("INSERT INTO together (id, chat, next, most) VALUES (?1, ?2, ?3, ?4) ON CONFLICT DO UPDATE SET next = CASE WHEN instr(next, ?3) THEN next ELSE next || char(10) || ?3 END").run({ 1: o.next.together, 2: o.from, 3: o.next.what, 4: limits.together })
     const after = [...new Set(o.next?.after ?? [])]
-    // One that was started on its own belongs with them from here on. In a group only the group's limit counts.
-    if (o.next) for (const t of db.prepare("UPDATE tasks SET together = ?1, most = CASE WHEN own THEN most ELSE 0 END WHERE together IS NULL AND chat IN (SELECT id FROM chats WHERE id IN (SELECT value FROM json_each(?2)) OR parent IN (SELECT value FROM json_each(?2))) RETURNING chat").all({ 1: o.next.together, 2: JSON.stringify(after) })) touch(db, t.chat as string)
+    // One that was started on its own for the same thing belongs with them from here on. One from before that stays what it is. In a group only the group's limit counts.
+    if (o.next) for (const t of db.prepare("UPDATE tasks SET together = ?1, most = CASE WHEN own THEN most ELSE 0 END WHERE together IS NULL AND began >= (SELECT created FROM messages WHERE id = ?1) AND chat IN (SELECT id FROM chats WHERE id IN (SELECT value FROM json_each(?2)) OR parent IN (SELECT value FROM json_each(?2))) RETURNING chat").all({ 1: o.next.together, 2: JSON.stringify(after) })) touch(db, t.chat as string)
     db.prepare("INSERT INTO tasks (chat, asked, state, why, most, own, began, together, hurry, giver) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(o.id, JSON.stringify(o.asked ?? [said]), after.length ? "waiting" : "queued", after.length ? "others" : null, most, Number(o.most !== undefined), created, o.next?.together ?? (lead ? db.prepare("SELECT together FROM tasks WHERE chat = ?").get(o.from)!.together! : null), Number(o.next?.hurry ?? false), giver)
     nameTo(db, o.from, o.id, [goal, ...db.prepare("SELECT text FROM messages WHERE id IN (SELECT value FROM json_each(?))").all(JSON.stringify(o.asked ?? [])).map((m) => m.text as string)].join("\n")) // it gets their words too
     // The files with what the person said last, and what a helper's task was given itself.
@@ -459,6 +461,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     as(o.by ?? "person", () => noted(db, o.id, after.length ? "waiting" : "queued", after.length ? "others" : null))
     for (const of of after) waitFor(db, { chat: o.id, of, kind: "start", anyway: o.next!.anyway ?? false }, now())
     if (code) db.prepare("INSERT INTO copies (chat, repository, name, branch, at) VALUES (?, ?, ?, ?, ?)").run(o.id, code.id!, code.name!, branchFor(title, o.id), lead ? o.at ?? null : null)
+    for (const [nr, g] of (code ? o.changes ?? [] : []).entries()) db.prepare("INSERT INTO given_changes (chat, nr, of, now) VALUES (?, ?, ?, ?)").run(o.id, nr, g.of, g.now)
   }
 
   return {

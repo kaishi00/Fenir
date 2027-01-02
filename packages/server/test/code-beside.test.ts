@@ -4,7 +4,7 @@ import fs from "node:fs"
 import path from "node:path"
 import { describe, test, type TestContext } from "node:test"
 import { until } from "../../runner/test/helpers.ts"
-import { leftOut } from "../src/code/beside.ts"
+import { apartIn, leftOut } from "../src/code/beside.ts"
 import { g, home, write, type Step } from "./coding.ts"
 
 type Plan = (Step | string | (() => Promise<void> | void))[]
@@ -36,6 +36,19 @@ async function kitchen(t: TestContext, o: Parameters<typeof home>[1] = {}) {
       await until("the end of all", () => told() !== undefined, long)
       return (told() as { text: string }).text
     },
+    /** In an answer of its own, the bot starts this one. Gives what its tool said. */
+    async later(title: string, plan: Plan, input: Record<string, unknown>): Promise<string> {
+      if ((await a.messages(ana, chat)).length) await a.answered(ana, chat)
+      all[title] = plan
+      const before = h.results(chat).length
+      a.ai.next.push([{ name: "start_task", input: { title, goal: `follow ${title}`, ...input } }])
+      await a.send(ana, chat, "And now this")
+      await until("what its tool said", () => h.results(chat).length > before && h.results(chat).at(-1) !== "null", long)
+      await a.answered(ana, chat)
+      return h.results(chat).at(-1)!
+    },
+    plan: (title: string, plan: Plan) => { all[title] = plan },
+    code: (title: string) => `t-${id(title).slice(0, 8)}`,
     done: (title: string) => until(`the end of ${title}`, () => id(title) !== undefined && db.prepare("SELECT state FROM tasks WHERE chat = ?").get(id(title))?.state === "done", long),
     made: (title: string, file: string) => until(`${file} of ${title}`, () => id(title) !== undefined && fs.existsSync(path.join(at(title), file)), long),
     /** What its tools gave, one after the other. */
@@ -140,5 +153,147 @@ describe("tasks side by side in one repository", { tags: ["code.beside"] }, () =
     await going
     assert.deepEqual((await h.changes(h.id("B"))).also, [])
     assert.ok(fs.existsSync(path.join(h.dir, "a.txt")))
+  })
+})
+
+describe("a task that is given the changes of earlier ones", { tags: ["code.given"] }, () => {
+  /** What was done on its own before anybody knew what comes next. */
+  async function two(t: TestContext) {
+    const h = await kitchen(t)
+    await h.later("A", [tea("A"), write("a.txt", "a\n"), "say A done"], { repository: "kitchen" })
+    await h.done("A")
+    await h.later("B", [write("b.txt", "b\n"), "say B done"], { repository: "kitchen" })
+    await h.done("B")
+    return h
+  }
+  const files = (h: { at(title: string): string }, title: string) => ["a.txt", "b.txt"].map((f) => fs.existsSync(path.join(h.at(title), f)))
+
+  test("begins with both, though nobody planned it and the branch went on meanwhile, and the next one with all of that", async (t) => {
+    const h = await two(t)
+    fs.rmSync(path.join(h.dir, "tea.txt"))
+    fs.writeFileSync(path.join(h.dir, "new.txt"), "new\n")
+    g(h.dir, "add", "-A")
+    g(h.dir, "commit", "-qm", "Something else")
+    fs.writeFileSync(path.join(h.dir, "newer.txt"), "newer\n")
+    g(h.dir, "add", "-A")
+    g(h.dir, "commit", "-qm", "More")
+    const head = g(h.dir, "rev-parse", "HEAD"), said = await h.later("Both", [write("c.txt", "c\n"), "say Both done"], { changes: [h.code("B")] })
+    assert.match(said, /It begins with these changes in kitchen:\n- "B": 1 changed file, as of [0-9a-f]{7}\.\n/)
+    await h.done("Both")
+    assert.match(h.gave("Both")[0]!, /^Your copy begins with the changes of "B", as they were when you were started\.\n\n/)
+    assert.deepEqual([files(h, "Both"), ["tea.txt", "new.txt", "newer.txt"].map((f) => fs.existsSync(path.join(h.at("Both"), f)))], [[false, true], [false, true, true]])
+    // A changed a file that the branch has lost since. That is said, and A's state is there to be merged.
+    await h.later("All", [write("d.txt", "d\n"), "say All done", "say All done, apart"], { changes: ["Both", h.code("A")], repository: "kitchen" })
+    await h.done("All")
+    assert.match(h.gave("All")[0]!, /The newest state of main isn't in it|The changes of "A" aren't in it, because the same places were changed in tea\.txt\. Do this first: merge fenir\/a-/)
+    assert.ok(files(h, "All")[1])
+    // Nothing of that left Fenir's own copies.
+    assert.deepEqual([g(h.dir, "rev-parse", "HEAD"), g(h.dir, "branch", "--list", "fenir/*"), g(h.dir, "status", "--porcelain")], [head, "", ""])
+  })
+
+  test("gets exactly what they had then, which a task that wasn't given them never does", async (t) => {
+    const h = await two(t)
+    await h.later("Alone", [write("x.txt", "x\n"), update, "say Alone done"], { repository: "kitchen", then: "Tell them" })
+    await h.done("Alone")
+    assert.deepEqual(files(h, "Alone"), [false, false])
+    assert.doesNotMatch(h.gave("Alone").join("\n"), /fenir\/[ab]-/)
+    const first = h.db.prepare("SELECT count(*) AS n FROM given_changes").get()!.n
+    await h.later("Both", [write("c.txt", "c\n"), update, { name: "repository", input: { do: "merge" } }, "say Both done"], { changes: ["A", "B"] })
+    assert.deepEqual([first, h.db.prepare("SELECT of FROM given_changes ORDER BY nr").all().map((r) => r.of)], [0, [h.id("A"), h.id("B")]])
+    // What comes into the branch with its own is named before that.
+    const q = await h.open(h.id("Both"))
+    assert.match(q.title, /into main of kitchen, with those of "A" and "B"\.$|with those of "A", "B"\.$/)
+    assert.deepEqual(files(h, "Both"), [true, true])
+    assert.match(h.gave("Both")[1]!, /You have all that "A" did\.\nYou have all that "B" did\./)
+    await h.say(q, "once")
+    await h.done("Both")
+    assert.ok(fs.existsSync(path.join(h.dir, "b.txt")))
+    // What is in the branch by now needn't be given, and whoever is given it hears that.
+    assert.match(await h.later("More", [write("e.txt", "e\n"), "say More done"], { changes: ["Both"] }), /- "Both": nothing that isn't in main already\./)
+    await h.done("More")
+    assert.match(h.gave("More")[0]!, /^"Both" has no changes that aren't in main already\.\n\n/)
+    assert.deepEqual(files(h, "More"), [true, true])
+  })
+
+  test("one that still works hands on what it has by then, and one can also begin after it", async (t) => {
+    const h = await kitchen(t), go = Promise.withResolvers<void>()
+    await h.later("A", [write("a.txt", "a\n"), () => go.promise, write("b.txt", "b\n"), "say A done"], { repository: "kitchen" })
+    await h.made("A", "a.txt")
+    assert.match(await h.later("Now", [write("n.txt", "n\n"), "say Now done"], { changes: ["A"] }), /- "A": 1 changed file, as of [0-9a-f]{7}\. It still works on them, and what it does from now on isn't in it\./)
+    await h.done("Now")
+    await h.later("After", [write("n.txt", "n\n"), "say After done"], { repository: "kitchen", then: "Tell them", after: [h.code("A")], changes: ["A"] })
+    assert.equal(h.db.prepare("SELECT state FROM tasks WHERE chat = ?").get(h.id("After"))!.state, "waiting")
+    go.resolve()
+    await h.done("After")
+    assert.deepEqual([files(h, "Now"), files(h, "After")], [[true, false], [true, true]])
+    // It stays what it was started as.
+    assert.equal(h.db.prepare("SELECT count(DISTINCT coalesce(together, chat)) AS n FROM tasks WHERE chat IN (?, ?)").get(h.id("A"), h.id("After"))!.n, 2)
+  })
+
+  test("what can't be handed on starts nothing and says why, and another bot's task is like none", async (t) => {
+    const h = await two(t), { a, ana } = h, n = () => h.db.prepare("SELECT count(*) AS n FROM tasks").get()!.n
+    await h.later("Talk", ["say Talked"], {})
+    await h.done("Talk")
+    const bot = h.db.prepare("SELECT bot FROM chats WHERE id = ?").get(h.chat)!.bot as string, before = n()
+    const other = async (changes: unknown, more: object = {}) => { const said = await h.later("No", [], { changes, ...more }); assert.equal(n(), before); return said }
+    assert.match(await other(["t-00000000"]), /You have no task "t-00000000"\. Use tasks without a code to see them\./)
+    assert.match(await other(["A", "Talk"]), /"Talk" worked in no repository, so it has no changes to begin with\./)
+    assert.match(await other({ code: "A" }), /"changes" has to be a list of titles or codes\./)
+    const garden = path.join(path.dirname(h.dir), "garden"), id = "6b0f5c1e-9a55-4c53-9f0a-0c8f2f1f7a11"
+    g(path.dirname(h.dir), "clone", "-q", h.dir, garden)
+    await a.ok(ana, "POST", "/v1/repositories", { id, folder: garden, setup: "", files: [] })
+    assert.match(await other(["A"], { repository: "garden" }), /Those tasks changed kitchen, and not garden\./)
+    const bots = (await a.ok(ana, "GET", "/v1/bots")).bots as { id: string }[], second = bots.find((b) => b.id !== bot)
+    if (second) h.db.prepare("UPDATE chats SET bot = ? WHERE id = ?").run(second.id, h.id("A"))
+    else { h.db.exec("PRAGMA foreign_keys = OFF"); h.db.prepare("UPDATE chats SET bot = 'another' WHERE id = ?").run(h.id("A")) }
+    assert.match(await other([h.code("A")]), /You have no task "t-\w+"\. Use tasks without a code/)
+  })
+
+  test("one that is deleted before the new one begins isn't in it, and that is said", async (t) => {
+    const h = await two(t), go = Promise.withResolvers<void>()
+    await h.later("Both", [() => go.promise, write("c.txt", "c\n"), "say Both done"], { changes: ["A", "B"] })
+    await h.a.ok(h.ana, "DELETE", `/v1/chats/${h.id("A")}`)
+    go.resolve()
+    await h.done("Both")
+    assert.match(h.gave("Both")[0]!, /^Your copy begins with the changes of "B", as they were when you were started\.\nA task whose changes you were to begin with was deleted, so they aren't in your copy\./)
+    assert.deepEqual(files(h, "Both"), [false, true])
+  })
+})
+
+describe("changes that didn't go together", { tags: ["code.beside"] }, () => {
+  /** A and B change the same line, and D begins after both. */
+  const conflict = (h: Awaited<ReturnType<typeof kitchen>>, D: Plan) => h.group({ A: [tea("A"), "say A done", "say A done, apart"], B: [() => h.done("A"), tea("B"), "say B done", "say B done, apart"], D }, { D: ["A", "B"] })
+
+  test("are no open work any more once a later task has both, and not that task's to wait for", async (t) => {
+    const h = await kitchen(t), told = await conflict(h, [write("d.txt", "d\n"), () => h.merge("D", "B"), "say D done"])
+    // Bringing them together is the part of D, so B isn't asked to, and its own part is done.
+    assert.deepEqual(h.gave("B").filter((x) => x.startsWith("Before you end")), [])
+    assert.match(h.gave("D")[0]!, /The changes of "B" aren't in it/)
+    const at = g(h.at("D"), "rev-parse", "--short=7", "HEAD")
+    assert.match(told, new RegExp(`The changes of these didn't go together, and have been brought together since, so don't start a task for that:\\n- "B" and "A" in tea\\.txt: "D" has all of both, as of ${at}\\. It hasn't brought that into the repository's branch yet\\.`))
+    assert.doesNotMatch(told, /don't go together/)
+  })
+
+  test("are in the branch once the task that has both has brought that in", async (t) => {
+    const h = await kitchen(t, { level: "trusted" }), told = await conflict(h, [write("d.txt", "d\n"), () => h.merge("D", "B"), { name: "repository", input: { do: "merge" } }, "say D done"])
+    assert.match(told, /"D" has all of both, as of [0-9a-f]{7}\. That is in the repository's branch\./)
+    assert.ok(fs.existsSync(path.join(h.dir, "d.txt")))
+  })
+
+  test("stay open work while the later task has only one of them, whatever it says", async (t) => {
+    const h = await kitchen(t), told = await conflict(h, [write("d.txt", "d\n"), "say Both are in", "say Both are in"])
+    assert.match(told, /The changes of these don't go together\. A task that begins after both gets them in one copy, to bring them together there:\n- "B" and "A" in tea\.txt/)
+    assert.doesNotMatch(told, /brought together since/)
+  })
+
+  test("are open again once one of the two has something newer", async (t) => {
+    const h = await kitchen(t)
+    await conflict(h, [write("d.txt", "d\n"), () => h.merge("D", "B"), "say D done"])
+    const group = h.db.prepare("SELECT together FROM tasks WHERE chat = ?").get(h.id("B"))!.together as string
+    assert.equal(apartIn(h.db, group)[0]!.by!.task, h.id("D"))
+    h.plan("B", [tea("B again"), "say B again", "say B again, apart"])
+    await h.a.send(h.ana, h.id("B"), "follow B again")
+    await until("its end", () => h.gave("B").some((x) => x.includes("tea.txt")) && h.gave("B").length > 3 && h.db.prepare("SELECT state FROM tasks WHERE chat = ?").get(h.id("B"))!.state === "done", long)
+    assert.deepEqual(apartIn(h.db, group).filter((x) => x.tasks.includes(h.id("A"))).map((x) => x.by), [undefined])
   })
 })

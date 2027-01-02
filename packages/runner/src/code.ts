@@ -216,19 +216,19 @@ export function openCode(o: { dir: string; shared?: boolean; idleMs?: number; pa
       return { files: [...new Set(e.out.split("\0").slice(1).filter(Boolean))] }
     }
   }
-  /** Other tasks in this repository, as the server names them. `at`: one state of it, if not its newest. `in`: the state that came in, if one did. */
-  type Other = { chat: string; branch: string; at?: string; in?: string }
-  const othersOf = (x: unknown): Other[] => list(x ?? [], "others", (one) => { const t = object(one, "other"); return { chat: isId(t.chat) ? t.chat : text(undefined, "chat"), branch: branchOf(t.branch), ...(t.at === undefined ? {} : { at: commitOf(t.at) }), ...(t.in === undefined ? {} : { in: commitOf(t.in) }) } })
+  /** Other tasks in this repository, as the server names them. `at`: one state of it, if not its newest. `newest`: with `at`, the newest state goes in as well. `in`: the state that came in, if one did. */
+  type Other = { chat: string; branch: string; at?: string; newest?: true; in?: string }
+  const othersOf = (x: unknown): Other[] => list(x ?? [], "others", (one) => { const t = object(one, "other"); return { chat: isId(t.chat) ? t.chat : text(undefined, "chat"), branch: branchOf(t.branch), ...(t.at === undefined ? {} : { at: commitOf(t.at) }), ...(t.newest === true ? { newest: true as const } : {}), ...(t.in === undefined ? {} : { in: commitOf(t.in) }) } })
 
-  /** `branch`: what is to be merged for it, if that isn't what its name says. */
-  type Begun = { chat: string | null; files: string[]; branch?: string }
+  /** `branch`: what is to be merged for it, if that isn't what its name says. `gone`: the state of it that was asked for isn't there any more. */
+  type Begun = { chat: string | null; files: string[]; branch?: string; gone?: true }
   /** What a new copy begins with: what those tasks did, in this order, and the newest state, also if that moved on since they began. What doesn't go together with what came before it is left out, and `files` says where. A helper is on what its task had, and on nothing that its task doesn't know of. `newest`: whether it needs that state, since something came in there. Otherwise it goes on from what those did also where that can't be had, and hears it. */
   async function begins(space: string, r: Repository, at: string, tip: string, all: Other[], how: Signal): Promise<{ now: string; from: Begun[]; there: { branch: string; now: string }[]; newest: boolean }> {
     const from: Begun[] = [], there: { branch: string; now: string }[] = []
     let now: string | undefined, came = false
     for (const o of all) {
       const its = o.at ?? (await save(space, r, o.chat, how))?.now
-      if (!its || await has(at, its, how) === undefined) continue
+      if (!its || await has(at, its, how) === undefined) { if (o.at) from.push({ chat: o.chat, files: [], gone: true }); continue }
       if (its === o.in || await inside(at, its, tip, how)) { came = true; continue } // it is there with the newest state
       there.push({ branch: o.branch, now: its })
       const both = now === undefined ? { to: its } : await together(at, now, its, `Take in ${o.branch}`, how)
@@ -236,7 +236,7 @@ export function openCode(o: { dir: string; shared?: boolean; idleMs?: number; pa
       from.push({ chat: o.chat, files: "to" in both ? [] : both.files })
     }
     if (now === undefined) return { now: tip, from, there, newest: true }
-    const helps = all.some((o) => o.at !== undefined), both = !helps ? await together(at, now, tip, `Take in ${r.base}`, how) : { to: now }
+    const helps = all.some((o) => o.at !== undefined && !o.newest), both = !helps ? await together(at, now, tip, `Take in ${r.base}`, how) : { to: now }
     if ("files" in both) from.push({ chat: null, files: both.files })
     return { now: "to" in both ? both.to : now, from, there, newest: came && !helps }
   }
@@ -487,7 +487,8 @@ export function openCode(o: { dir: string; shared?: boolean; idleMs?: number; pa
       if (x.live === true) await save(space, r, other, how).catch((e) => { if (!(e instanceof CantDo)) throw e })
       const now = await has(at, `${ref}/now`, how)
       // It changed nothing, or all of it came in.
-      if (!now || now === await has(at, `${ref}/from`, how) || (base && await inside(at, now, base, how))) continue
+      if (!now || now === await has(at, `${ref}/from`, how)) continue
+      if (base && await inside(at, now, base, how)) { all.push({ chat: other, now, inside: mine !== undefined && await inside(at, now, mine.now, how), files: [], came: true }); continue }
       const both = mine ? await together(at, mine.now, now, "Tried", how) : { files: [] }
       all.push({ chat: other, now, inside: mine !== undefined && await inside(at, now, mine.now, how), files: "files" in both ? both.files : [] })
     }

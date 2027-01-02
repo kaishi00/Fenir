@@ -8,12 +8,13 @@ import { hasPublicName } from "@fenir/home"
 import { object, parseChanges, parseHanded, parsePatch, text, type Changes, type Did, type Handed, type Handing, type Repository } from "@fenir/protocol"
 import { closing as shutting, type AskPerson } from "../approvals.ts"
 import { titled } from "../between.ts"
+import { begun as hasBegun } from "../together.ts"
 import { addDid, touch, type Chats } from "../chats.ts"
 import { reachOf, type Level } from "../command-tool.ts"
 import { Refused, type Commands } from "../commands.ts"
 import { OutcomeUnknown, reach, type RunnerAsks } from "../runner-asks.ts"
 import { NotFound, transaction, type Access, type Db, type Server } from "../storage.ts"
-import type { Tasks } from "../tasks.ts"
+import type { Given, Tasks } from "../tasks.ts"
 import { untagged } from "../outside.ts"
 import { mayUseWeb, writingIn } from "../web/pages.ts"
 import { beforeEnd, beginsWith, begunWith, news, reachable, toCompare, leftOut, type Begun, type Compared } from "./beside.ts"
@@ -208,7 +209,7 @@ export function openWork(server: Server, chats: Chats, commands: Commands, runne
   /** Those whose changes are in its own, and didn't come in yet. */
   async function within(a: Access, chat: string, signal?: AbortSignal): Promise<string[]> {
     const { db, r } = mine(a, chat), all = reachable(db, chat).map((o) => ({ chat: o.chat, live: false }))
-    return all.length ? (await ask(a, { do: "compare", ...about(r), chat, with: all }, { signal }) as Compared).all.filter((x) => x.inside).map((x) => x.chat) : []
+    return all.length ? (await ask(a, { do: "compare", ...about(r), chat, with: all }, { signal }) as Compared).all.filter((x) => x.inside && !x.came).map((x) => x.chat) : []
   }
 
   /** Carries it out, for exactly the changes that `state` names, and only while nothing else came since. `to`: where a push goes, as it was asked about. Who may is the caller's to check. Asked again, it finds what was done before. */
@@ -348,6 +349,24 @@ export function openWork(server: Server, chats: Chats, commands: Commands, runne
       if (!c?.repository) return undefined
       if (c.state === "new") await begin(a, chat, signal)
       return save(a, chat, signal)
+    },
+    /** What these have now, for a new task to begin with. Nothing of theirs changes, and nothing is pushed. `say`: that in words. Refused if one of them has nothing that could be handed on, with the reason. */
+    async given(a: Access, all: string[], signal: AbortSignal): Promise<{ repository: Repository; changes: Given[]; say: string }> {
+      const db = chats.open(a), its = (of: string) => `"${untagged(titled(db, of).title)}"`, rows = all.map((of) => {
+        const c = copyOf(db, of)
+        if (!c) throw new Refused(`${its(of)} worked in no repository, so it has no changes to begin with. What came of it can go into the goal.`)
+        if (c.repository === null) throw new Refused(`The repository that ${its(of)} worked in, ${c.name}, was removed from Fenir, and its changes with it.`)
+        if (!hasBegun(db, of)) throw new Refused(`${its(of)} hasn't begun, so it has no changes yet. Name it in "after" to begin once it has ended.`)
+        return { of, c, r: repository(a, c.repository) }
+      }), first = rows[0]!, other = rows.find((x) => x.r.id !== first.r.id)
+      if (other) throw new Refused(`${its(first.of)} worked in ${first.r.name} and ${its(other.of)} in ${other.r.name}. One task can only begin with changes of one repository.`)
+      const changes: Given[] = [], lines: string[] = []
+      for (const { of, c, r } of rows) {
+        const x = parseChanges({ ...object(await ask(a, { do: "changes", ...about(r), chat: of }, { signal, most: 4 << 20 }), "changes"), url: null, end: null, can: [] }), files = x.files.length + x.more, has = x.now !== null && files > 0 && !(c.ended !== null && c.now === x.now)
+        changes.push({ of, now: has ? x.now : null })
+        lines.push(has ? `${its(of)}: ${files.toLocaleString("en-US")} changed file${files === 1 ? "" : "s"}, as of ${x.now!.slice(0, 7)}.${tasks.works(db, of) ? " It still works on them, and what it does from now on isn't in it." : ""}` : `${its(of)}: nothing that isn't in ${r.base} already.`)
+      }
+      return { repository: first.r, changes, say: `It begins with these changes in ${first.r.name}:\n${lines.map((l) => `- ${l}`).join("\n")}` }
     },
     /** What it has to hear of other tasks in its repository, now that it changed this file. */
     crossed(a: Access, chat: string, path: string): string { const { db, r } = mine(a, chat); return news(db, chat, r.base, path) },

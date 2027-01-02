@@ -45,8 +45,10 @@ export type Places = {
   all(a: Access, chat: string, doer?: string): Repository[] | undefined
   /** By its name, folder or address. One that isn't there yet is added, and the person asked if they have to be. */
   get(a: Access, chat: string, message: string, what: string, signal: AbortSignal, doer?: string): Promise<Repository>
+  /** What tasks have changed in theirs, for a new one to begin with. Whether they are this bot's is the caller's to check. */
+  changes: Work["given"]
 }
-export function openPlaces(chats: Chats, work: Pick<Work, "list" | "look" | "add" | "ownsFolders">, levelOf: (a: Access, chat: string, doer?: string) => Level, ask: AskPerson): Places {
+export function openPlaces(chats: Chats, work: Pick<Work, "list" | "look" | "add" | "ownsFolders" | "given">, levelOf: (a: Access, chat: string, doer?: string) => Level, ask: AskPerson): Places {
   const all: Places["all"] = (a, chat, doer) => (levelOf(a, chat, doer) === "off" ? undefined : work.list(a))
   /** What the person wrote in this chat, as far as it isn't forgotten. */
   function named(a: Access, chat: string, place: string): boolean {
@@ -54,7 +56,7 @@ export function openPlaces(chats: Chats, work: Pick<Work, "list" | "look" | "add
     return db.prepare("SELECT id, text FROM messages WHERE chat = ? AND sender = 'person'").all(chat).some((m) => namesPlace(read(m.id as string, m.text as string), place))
   }
   return {
-    all,
+    all, changes: work.given,
     async get(a, chat, message, what, signal, doer) {
       const no = doer === undefined ? "You can't work in repositories." : `${chats.bot(a, doer).name} can't work in repositories for you: that takes commands, and it may do only what both of you may.`
       const there = all(a, chat, doer), known = () => work.list(a).find((r) => r.name === what) ?? work.list(a).find((r) => r.name.toLowerCase() === what.toLowerCase() || same(what, r.folder) || same(what, r.address) || same(what, r.remote))
