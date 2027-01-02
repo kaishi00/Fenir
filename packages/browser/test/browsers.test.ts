@@ -877,7 +877,7 @@ describe("files", { ...real, tags: ["browser.files"] }, () => {
       : `<h1>Shop</h1>${Object.keys(scripts).map((s) => `<iframe name=${s.slice(1)} src='http://other.test${s}'></iframe>`).join("")}<iframe name=own></iframe><script>frames.own.document.body.innerHTML = "${field("Own")}"</script>`))
     const b = p.browsers
     let page = (await b.act("nova", "c1", { do: "open", address: "http://site.test/" })).page!
-    await until("all of them", async () => { page = (await b.act("nova", "c1", { do: "read" })).page!; return ["Data", "Blob", "Blank", "Own"].every((x) => page.text.includes(`${x} paper`)) })
+    await until("all of them", async () => { page = (await b.act("nova", "c1", { do: "read" })).page!; return ["Data", "Blob", "Blank", "Own"].every((x) => page.text.includes(`${x} paper`)) }).catch((e: Error) => { throw new Error(`${e.message}. The page said:\n${page.text}`) })
     const site = async (line: RegExp) => (await b.act("nova", "c1", { do: "attach", ref: ref(page.text, line), page: page.number })).site
     assert.deepEqual([await site(/Data paper/), await site(/Blob paper/), await site(/Blank paper/), await site(/Own paper/)], [undefined, "http://other.test", undefined, "http://site.test"])
   })

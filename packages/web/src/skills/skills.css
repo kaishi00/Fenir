@@ -53,5 +53,5 @@
 .picked button:hover { color: var(--ink); }
 .with-skills { justify-self: end; max-width: 84%; padding-top: 6px; overflow-wrap: anywhere; }
 .skill-card-text { max-height: 16rem; overflow: auto; }
-@media (max-width: 760px) { .picked li { min-height: 44px; } .picked button { width: 44px; height: 44px; } }
+:where([data-phone]) { .picked li { min-height: 44px; } .picked button { width: 44px; height: 44px; } }
 @media (forced-colors: active) { .slash, .picked li, .skill-text, .skill-raw, .skill-needs { border: 1px solid ButtonBorder; } }

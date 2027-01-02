@@ -20,6 +20,13 @@ const plain = (text: string): string =>
 /** Where something is missing. What it is goes along as `gap`: in here, a search would find its words. */
 const joined = (head: string, gap: Gap, tail: string) => ({ text: `${plain(head).replace(/\n$/, "")}\n[…]\n${plain(tail)}`, gap })
 const inCharacter = (byte: number | undefined) => byte !== undefined && (byte & 0xc0) === 0x80
+/** How much of it there is before a character that isn't all in it. What follows in the file may be from further on. */
+function wholeCharacters(text: Buffer): number {
+  let at = text.length - 1
+  while (at > text.length - 4 && inCharacter(text[at])) at--
+  const first = text[at]!, length = first >= 0xf0 ? 4 : first >= 0xe0 ? 3 : first >= 0xc0 ? 2 : 1
+  return at + length > text.length ? at : text.length
+}
 /** How many lines end in this part of a file. It can be much longer than what fits in memory. */
 async function linesIn(file: fs.FileHandle, from: number, to: number): Promise<number> {
   const some = Buffer.alloc(2 ** 20)
@@ -49,14 +56,16 @@ export async function wholeOutput(records: Records, id: string): Promise<{ text:
       for (let read = 1; at < length && read; at += read) read = (await file.read(all, at, length - at, from + at)).bytesRead
       return all.subarray(0, at)
     }
-    if (size <= keptOfBeginning + keptOfEnd) return { text: plain((await part(0, size)).toString("utf8")) }
-    const head = await part(0, keptOfBeginning + 1), tail = await part(size - keptOfEnd, keptOfEnd)
+    // Of one from another machine, the middle may have stayed there, with the number of lines that end in it (far.ts).
+    const left = await fs.readFile(path.join(records.folder(id), "cut.json"), "utf8").then((t) => JSON.parse(t) as { bytes: number; lines: number }, () => ({ bytes: 0, lines: 0 }))
+    if (size <= keptOfBeginning + keptOfEnd && !left.bytes) return { text: plain((await part(0, size)).toString("utf8")) }
+    const head = await part(0, keptOfBeginning), tail = await part(size - keptOfEnd, keptOfEnd)
     let to = head.lastIndexOf(10, keptOfBeginning - 1) + 1, skip = tail.indexOf(10) + 1
     const atLine = to > keptOfBeginning - near
-    if (!atLine) for (to = keptOfBeginning; to > keptOfBeginning - 3 && inCharacter(head[to]);) to--
+    if (!atLine) to = wholeCharacters(head)
     if (!skip || skip > near) for (skip = 0; skip < 3 && inCharacter(tail[skip]);) skip++
-    const from = size - tail.length + skip, before = await linesIn(file, 0, to), last = before + await linesIn(file, to, from)
+    const from = size - tail.length + skip, before = await linesIn(file, 0, to), last = before + await linesIn(file, to, from) + left.lines
     const first = before + (atLine ? 1 : 2) // of the lines that are missing as a whole
-    return joined(head.subarray(0, to).toString("utf8"), { ...(first <= last ? { from: first, to: last } : {}), bytes: from - to }, tail.subarray(skip).toString("utf8"))
+    return joined(head.subarray(0, to).toString("utf8"), { ...(first <= last ? { from: first, to: last } : {}), bytes: from - to + left.bytes }, tail.subarray(skip).toString("utf8"))
   } finally { await file.close() }
 }

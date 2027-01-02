@@ -12,6 +12,7 @@ import { fits } from "./menu.tsx"
 import { Slide } from "./slide.tsx"
 import { askMine, Over } from "./state.ts"
 import { allOf, rich, say } from "../words.ts"
+import { rectOf } from "../look/size.ts"
 
 export type Picked = { id: string; name: string }
 const spot = (where: string) => `${where} skills`
@@ -43,7 +44,7 @@ export function useSlash({ page, bot, text, onText }: { page: string; bot: Bot |
   useLayoutEffect(() => setFind(undefined), [page]) // the list stays when the bots only come after one began to type
   useLayoutEffect(() => {
     if (!open || !list.current) return
-    list.current.style.maxHeight = `${Math.max(120, Math.min(280, list.current.parentElement!.getBoundingClientRect().top - 24))}px`
+    list.current.style.maxHeight = `${Math.max(120, Math.min(280, rectOf(list.current.parentElement!).top - 24))}px`
     move(list.current, [{ transform: "scale(.94)", opacity: 0 }, { transform: "none", opacity: 1 }], 160)
   }, [open])
   useLayoutEffect(() => { if (open) list.current?.querySelector("[data-chosen]")?.scrollIntoView({ block: "nearest" }) }, [now, open])

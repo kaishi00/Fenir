@@ -266,7 +266,8 @@
      "own": "America/New_York",
      "here": null
     },
-    "fails": 3
+    "fails": 3,
+    "checks": []
    }
   },
   {
@@ -315,7 +316,8 @@
      "next": 1767605400000,
      "undo": false,
      "wants": null,
-     "last": null
+     "last": null,
+     "now": null
     }
    }
   },
@@ -362,14 +364,16 @@
       "next": 1767605400000,
       "undo": false,
       "wants": null,
-      "last": null
+      "last": null,
+      "now": null
      }
     ],
     "zone": {
      "own": "America/New_York",
      "here": null
     },
-    "fails": 3
+    "fails": 3,
+    "checks": []
    }
   },
   {
@@ -869,6 +873,7 @@
        "due": 1767605400000,
        "state": "came",
        "more": 0,
+       "busy": false,
        "done": null,
        "run": {
         "task": "chat-3",
@@ -879,16 +884,22 @@
         "how": "done",
         "used": 27,
         "old": false,
-        "tried": false
+        "tried": false,
+        "checking": null,
+        "asked": 1767606000000,
+        "began": null,
+        "took": null
        }
-      }
+      },
+      "now": null
      }
     ],
     "zone": {
      "own": "America/New_York",
      "here": null
     },
-    "fails": 3
+    "fails": 3,
+    "checks": []
    }
   },
   {
@@ -975,6 +986,7 @@
       "due": 1767605400000,
       "state": "came",
       "more": 0,
+      "busy": false,
       "done": null,
       "run": {
        "task": "chat-3",
@@ -985,15 +997,21 @@
        "how": "done",
        "used": 27,
        "old": false,
-       "tried": false
+       "tried": false,
+       "checking": null,
+       "asked": 1767606000000,
+       "began": null,
+       "took": null
       }
-     }
+     },
+     "now": null
     },
     "comings": [
      {
       "due": 1767605400000,
       "state": "came",
       "more": 0,
+      "busy": false,
       "done": null,
       "run": {
        "task": "chat-3",
@@ -1004,7 +1022,11 @@
        "how": "done",
        "used": 27,
        "old": false,
-       "tried": false
+       "tried": false,
+       "checking": null,
+       "asked": 1767606000000,
+       "began": null,
+       "took": null
       }
      }
     ],
@@ -1350,6 +1372,7 @@
           "next": 1767610800000,
           "undo": false,
           "last": null,
+          "now": null,
           "wants": null
          }
         }
@@ -1472,6 +1495,7 @@
           "next": 1767610800000,
           "undo": false,
           "last": null,
+          "now": null,
           "wants": null
          }
         }
@@ -1558,7 +1582,8 @@
          "next": 1767610800000,
          "undo": false,
          "wants": null,
-         "last": null
+         "last": null,
+         "now": null
         }
        }
       ],
@@ -1613,7 +1638,8 @@
       "next": 1767610800000,
       "undo": false,
       "wants": null,
-      "last": null
+      "last": null,
+      "now": null
      },
      {
       "words": "say It stays dry until Thursday.",
@@ -1644,6 +1670,7 @@
        "due": 1767605400000,
        "state": "came",
        "more": 0,
+       "busy": false,
        "done": null,
        "run": {
         "task": "chat-3",
@@ -1654,16 +1681,22 @@
         "how": "done",
         "used": 27,
         "old": false,
-        "tried": false
+        "tried": false,
+        "checking": null,
+        "asked": 1767606000000,
+        "began": null,
+        "took": null
        }
-      }
+      },
+      "now": null
      }
     ],
     "zone": {
      "own": "America/New_York",
      "here": null
     },
-    "fails": 3
+    "fails": 3,
+    "checks": []
    }
   },
   {
@@ -1777,6 +1810,7 @@
            "due": 1767610800000,
            "state": "came",
            "more": 0,
+           "busy": false,
            "done": null,
            "run": {
             "task": "chat-4",
@@ -1787,7 +1821,33 @@
             "how": null,
             "used": 0,
             "old": false,
-            "tried": false
+            "tried": false,
+            "checking": null,
+            "asked": 1767613680000,
+            "began": null,
+            "took": null
+           }
+          },
+          "now": {
+           "due": 1767610800000,
+           "state": "came",
+           "more": 0,
+           "busy": false,
+           "done": null,
+           "run": {
+            "task": "chat-4",
+            "to": "inbox",
+            "inbox": false,
+            "delivered": null,
+            "acted": null,
+            "how": null,
+            "used": 0,
+            "old": false,
+            "tried": false,
+            "checking": null,
+            "asked": 1767613680000,
+            "began": null,
+            "took": null
            }
           },
           "wants": null
@@ -2328,6 +2388,7 @@
            "due": 1767610800000,
            "state": "came",
            "more": 0,
+           "busy": false,
            "done": null,
            "run": {
             "task": "chat-4",
@@ -2338,9 +2399,14 @@
             "how": "done",
             "used": 27,
             "old": false,
-            "tried": false
+            "tried": false,
+            "checking": null,
+            "asked": 1767613680000,
+            "began": null,
+            "took": null
            }
           },
+          "now": null,
           "wants": null
          }
         }
@@ -2589,6 +2655,7 @@
        "due": 1767605400000,
        "state": "came",
        "more": 0,
+       "busy": false,
        "done": null,
        "run": {
         "task": "chat-3",
@@ -2599,16 +2666,22 @@
         "how": "done",
         "used": 27,
         "old": false,
-        "tried": false
+        "tried": false,
+        "checking": null,
+        "asked": 1767606000000,
+        "began": null,
+        "took": null
        }
-      }
+      },
+      "now": null
      }
     ],
     "zone": {
      "own": "America/New_York",
      "here": null
     },
-    "fails": 3
+    "fails": 3,
+    "checks": []
    }
   },
   {

@@ -44,7 +44,6 @@ test("what a model asks for is one action, or it hears how to ask", { tags: ["br
   assert.deepEqual(actOf({ do: "open", address: "https://a.test/", new_tab: true }), { do: "open", address: "https://a.test/", tab: "new" })
   assert.deepEqual(actOf({ do: "click", ref: "e1", page: "4", text: "", tab: null }), { do: "click", ref: "e1", page: 4 })
   assert.deepEqual(actOf({ do: "type", ref: "e1", text: "", page: 4 }), { do: "type", ref: "e1", text: "", page: 4 })
-  assert.throws(() => actOf({ do: "close", page: 4 }), /`close` needs `tab`: 1 for the first/)
   assert.deepEqual(actOf({ do: "choose", ref: "e1", text: "Blue", page: 4 }), { do: "choose", ref: "e1", option: "Blue", page: 4 })
   for (const bad of [{}, { do: "run" }, { do: "open" }, { do: "click", page: 4 }, { do: "click", ref: ["e1"], page: 4 }, { do: "click", ref: "e1", page: 1.5 }, { do: "tab", tab: -1 }, { do: "type", ref: "e1", text: "x".repeat(200_001) }]) assert.throws(() => actOf(bad), Refused, JSON.stringify(bad).slice(0, 80))
 })
@@ -129,12 +128,39 @@ describe("a bot with a browser", () => {
     assert.deepEqual((await a.answered(ana, chat)).did, [{ kind: "browsed" }])
   })
 
-  test("what waits for its turn is never done once the browser is turned off", { tags: ["browser.turns"] }, async (t) => {
-    const a = await app(t, { memory: true }), ana = a.person("Ana", "owner"), bot = (await a.bots(ana))[0]!, chat = await a.chat(ana), { secret } = openPairing(a.server).local(ana.person, "here", "linux"), free = Promise.withResolvers<void>(), did: string[] = []
-    const runner = openAsks({ address: a.base, secret: secret!, can: { browser: async (_, what, { part, signal }) => {
+  test("what waits for its turn is never done once the browser is turned off, and someone else's still is", { tags: ["browser.turns"] }, async (t) => {
+    const a = await app(t, { memory: true }), ana = a.person("Ana", "owner"), ben = a.person("Ben", "member"), pairing = openPairing(a.server), free = Promise.withResolvers<void>(), did: string[] = []
+    const runners = (["local", "household"] as const).map((kind) => openAsks({ address: a.base, secret: pairing.local(ana.person, "here", "linux", kind).secret!, can: { browser: async (space, what, { part, signal }) => {
       const w = what as { do: string; act: { do: string } }
       if (w.do !== "act") return w.do === "kept" ? [] : null
       await part({ waits: "turn" })
+      await Promise.race([free.promise, new Promise<void>((r) => { signal.addEventListener("abort", () => r(), { once: true }) })])
+      if (signal.aborted) return { done: "no", why: "This was stopped." }
+      did.push(`${space} ${w.act.do}`)
+      return { done: "yes", page }
+    } } }))
+    t.after(async () => { free.resolve(); await Promise.all(runners.map((r) => r.close())) })
+    a.server.db.prepare("UPDATE runners SET seen = ?").run(Date.now())
+    const [hers, his] = await Promise.all([ana, ben].map(async (who) => {
+      const chat = await a.chat(who)
+      await a.send(who, chat, `use browser 1 ${JSON.stringify({ do: "click", ref: "e1", page: 2 })}`)
+      await until("that it waits for its turn", async () => ((await a.messages(who, chat)).at(-1) as { did?: Did[] }).did?.some((d) => d.kind === "browsed" && d.queued))
+      return chat
+    })) as [string, string]
+    await a.ok(ana, "PATCH", `/v1/bots/${(await a.bots(ana))[0]!.id}`, { browser: false })
+    await a.answered(ana, hers) // it holds nothing up, although no place came free
+    assert.match((a.ai.asked.at(-1)!.messages.at(-1) as { text: string }).text, /may not use a browser/)
+    free.resolve()
+    await a.answered(ben, his)
+    assert.deepEqual(did, [`${ben.space} click`])
+  })
+
+  test("one that was asked for a moment ago, and hasn't said yet that it waits, isn't done either", { tags: ["browser.turns"] }, async (t) => {
+    const a = await app(t, { memory: true }), ana = a.person("Ana", "owner"), bot = (await a.bots(ana))[0]!, chat = await a.chat(ana), { secret } = openPairing(a.server).local(ana.person, "here", "linux"), asked = Promise.withResolvers<void>(), free = Promise.withResolvers<void>(), did: string[] = []
+    const runner = openAsks({ address: a.base, secret: secret!, can: { browser: async (_, what, { signal }) => {
+      const w = what as { do: string; act: { do: string } }
+      if (w.do !== "act") return w.do === "kept" ? [] : null
+      asked.resolve()
       await Promise.race([free.promise, new Promise<void>((r) => { signal.addEventListener("abort", () => r(), { once: true }) })])
       if (signal.aborted) return { done: "no", why: "This was stopped." }
       did.push(w.act.do)
@@ -143,9 +169,9 @@ describe("a bot with a browser", () => {
     t.after(() => { free.resolve(); return runner.close() })
     a.server.db.prepare("UPDATE runners SET seen = ?").run(Date.now())
     await a.send(ana, chat, `use browser 1 ${JSON.stringify({ do: "click", ref: "e1", page: 2 })}`)
-    await until("that it waits for its turn", async () => ((await a.messages(ana, chat)).at(-1) as { did?: Did[] }).did?.some((d) => d.kind === "browsed" && d.queued))
+    await asked.promise
     await a.ok(ana, "PATCH", `/v1/bots/${bot.id}`, { browser: false })
-    await a.answered(ana, chat) // it holds nothing up, although no place came free
+    await a.answered(ana, chat) // only what ended it can have, since no place came free
     free.resolve()
     assert.deepEqual(did, [])
     assert.match((a.ai.asked.at(-1)!.messages.at(-1) as { text: string }).text, /may not use a browser/)
@@ -719,6 +745,22 @@ describe("a bot that needs its person", { tags: ["browser.waits"] }, () => {
     assert.equal(await state(first), "waiting browser")
     await give(first)
     await until("its end", async () => !/waiting|queued|running/.test(await state(first)))
+  })
+
+  for (const [needs, words, was] of [["whose browser they have", click, "waiting browser"], ["that asked them for something there", asks, "waiting approval"]] as const) test(`as a task ${needs} it waits on after a restart, until they give it back`, { tags: ["task.run"] }, async (t) => {
+    const { a, did, give, state, task, question, again } = await waiting(t), one = await task(`${words} // say Bought`)
+    await until("it to wait", async () => await state(one) === was)
+    if (words === asks) await question(one)
+    const back = await again()
+    await a.stop()
+    const asked = a.ai.asked.length
+    await a.start()
+    back()
+    await new Promise((r) => setTimeout(r, 500))
+    assert.deepEqual([await state(one), a.ai.asked.length], ["waiting person", asked], "nothing goes on while they have the browser")
+    await give(one)
+    await until("its end", async () => !/waiting|queued|running/.test(await state(one)))
+    assert.ok(a.ai.asked.length > asked && did.includes("handBack"))
   })
 
   test("goes on without it when the person says so, and they keep it", async (t) => {

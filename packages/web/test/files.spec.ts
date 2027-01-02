@@ -37,8 +37,9 @@ test("a file goes while one still writes, and its message shows at once", { tag:
 })
 
 test("a message can be only a file", async ({ page, open }) => {
-  await open("files", { ...inChat, after: "PUT /v1/files/file-2/bytes?at=0" })
+  const server = await open("files", { ...inChat, after: "PUT /v1/files/file-2/bytes?at=0" })
   await add(page, { name: "Shopping list for the weekend and the days after it.md", mimeType: "", buffer: Buffer.from("# Shopping\n\n- Milk\n- Bread\n") })
+  await expect.poll(() => files(server.asked)).toHaveLength(2) // the recording has its bytes before the message, and the app waits for neither
   await button(page, "Send").click()
   await expect(answers(page)).toHaveCount(2)
   await expect(sent(page).last()).toContainText("Shopping list for the weekend")

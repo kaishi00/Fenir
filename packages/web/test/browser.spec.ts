@@ -111,6 +111,19 @@ test("the page takes the size and the sharpness that it is shown in, and follows
   expect((await fits()).width).toBeGreaterThan(first.width)
 })
 
+test("where everything is shown larger the page is too, and as sharp as before", { tag: ["@browser.sharp", "@app.size"] }, async ({ page, open }, { project }) => {
+  test.skip(project.name === "phone", "nothing fits in less than it has")
+  await page.addInitScript(() => {
+    const get = Storage.prototype.getItem
+    Storage.prototype.getItem = function (key) { return key.startsWith("fenir.size") ? JSON.stringify({ all: 150 }) : get.call(this, key) }
+  })
+  await page.setViewportSize({ width: 1920, height: 1200 })
+  const sizes: { width: number; height: number; sharp: number }[] = []
+  await page.route("**/browser/size", (r) => { sizes.push(r.request().postDataJSON()); return r.fulfill({ json: {} }) })
+  const s = await watched(page, open), sharp = await page.evaluate(() => devicePixelRatio * 1.5)
+  await expect.poll(async () => { const box = (await s.panel.locator(".page-frame").boundingBox())!, at = sizes.at(-1); return at && [Math.abs(at.width * 1.5 - box.width) < 2, Math.abs(at.height * 1.5 - box.height) < 2, at.sharp === sharp] }).toEqual([true, true, true])
+})
+
 test("a press that ends beside the page ends at its edge", { tag: "@browser.takeover" }, async ({ page, open }, { project }) => {
   test.skip(project.name === "phone", "a mouse")
   const s = await watched(page, open)

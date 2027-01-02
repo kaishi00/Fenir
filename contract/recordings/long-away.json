@@ -660,6 +660,18 @@
       "kind": "changed",
       "what": "repositories"
      }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "machines"
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "away"
+     }
     }
    ]
   },
