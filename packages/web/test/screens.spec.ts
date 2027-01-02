@@ -6,8 +6,8 @@ import type { Page } from "@playwright/test"
 import { between } from "./between.ts"
 import { coding, kitchen } from "./coding.ts"
 import { looks, machines, nas } from "./machining.ts"
-import { full, outside } from "./outsiding.ts"
 import * as drawn from "./drawn.ts"
+import { full, outside } from "./outsiding.ts"
 import { browser } from "./notify-browser.ts"
 import { painted } from "../../../e2e/paint.ts"
 import * as recordings from "./recordings.ts"
@@ -116,10 +116,10 @@ const screens: Record<string, (page: Page, open: Open) => Promise<unknown>> = {
     await page.getByRole("menuitem", { name: "Home" }).click()
   },
   "Machines": async (page, open) => { await machines(page, open, [nas], () => looks.other); await page.getByText("Shows another identity").waitFor(); await button(page, "Remove nas").click() },
-  "outside events": async (page, open) => { await outside(page, open, full); await button(page, "Set up GitHub").click(); await page.getByText("Payload URL").first().waitFor() },
-  "connecting something": async (page, open) => { await outside(page, open, { sources: [], waits: [], events: [] }); await button(page, "Connect something").click(); await page.getByRole("radio", { name: "Another service" }).click() },
   "adding a machine": async (page, open) => { await machines(page, open, [nas], () => looks.out, [{ host: "backup" }]); await button(page, "Add a machine").click(); await page.getByLabel("Address").fill("pi.local"); await button(page, "Look at it").click(); await page.getByText("Line to add", { exact: true }).last().waitFor() },
   "Home with tasks": (_, open) => open("tasks", { signedIn: true, after: "POST /v1/tasks #6" }),
+  "outside events": async (page, open) => { await outside(page, open, full); await button(page, "Set up GitHub").click(); await page.getByText("Payload URL").first().waitFor() },
+  "connecting something": async (page, open) => { await outside(page, open, { sources: [], waits: [], events: [] }); await button(page, "Connect something").click(); await page.getByRole("radio", { name: "Another service" }).click() },
   "messages that wait": async (page, open) => {
     const server = await open("while-working", { signedIn: true, after: "POST /v1/chats/chat-2/stop", path: "/chat/chat-2" })
     await expect(button(page, "Send “say When you can”")).toBeVisible()

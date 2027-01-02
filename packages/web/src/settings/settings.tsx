@@ -101,11 +101,11 @@ const values: Partial<Record<Id, () => ReactNode>> = {
     if (!most) return null // nothing, or nothing that a provider counted, which is no zero
     return <><i className="spark-line">{days.map((n, i) => <i key={i} style={n ? { height: `${n / most * 100}%` } : { visibility: "hidden" }} />)}</i>{inShort(days.reduce((a, b) => a + b))}</>
   },
-  outside: () => useList("events")?.sources.length,
   machines: () => useList("machines")?.length,
   updates: () => { const s = useList("newer"); return s && (s.owner?.newest ? say("{version} is ready", { version: s.owner.newest }) : s.version) },
   people: () => { const all = useList("people"); return all && (all.length > 4 ? all.length : <i className="initials">{all.map((p) => <span key={p.id} className="person" data-letter={[...p.name][0]} />)}</i>) },
   away: () => { const a = useList("away"); return a && shortly(a) },
+  outside: () => useList("events")?.sources.length,
 }
 const services: Record<Web["service"], string> = { parallel: "Parallel", searxng: "SearXNG" }
 
