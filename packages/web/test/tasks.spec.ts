@@ -257,6 +257,20 @@ test("another device's number shows here, and one that ended or went meanwhile i
   await expect(row(/Sort the garage/)).toHaveCount(0)
 })
 
+test("one that Fenir keeps breaking down in says when it tries again, and does so at once if one wants that", { tag: "@task.recover" }, async ({ page, open }) => {
+  const until = 1767604500000 + 7 * 24 * 3600_000
+  await page.clock.setFixedTime(until - 600_000)
+  await open(JSON.parse(JSON.stringify(recording("tasks")), (_, x) => (x?.state === "waiting" && x.why === "person" ? { ...x, why: "stopped-twice", until } : x)) as ReturnType<typeof recording>, beside)
+  let pressed = 0
+  await page.route("**/v1/tasks/*/begin", (r) => { pressed++; return r.fulfill({ json: {} }) })
+  await theTasks(page).click()
+  await expect(panel(page).getByRole("link", { name: /Find a plumber/ })).toContainText("Waiting to try again")
+  await panel(page).getByRole("link", { name: /Find a plumber/ }).click()
+  await expect(page.getByText(/Fenir stopped unexpectedly more than once in the same step\. It tries again at \d+:\d\d [AP]M\./)).toBeVisible()
+  await page.getByRole("button", { name: "Try now" }).click()
+  await expect.poll(() => pressed).toBe(1)
+})
+
 test("one that waits for a file says that, and not that others go first", { tag: "@task.wait" }, async ({ page, open }) => {
   const server = await open("tasks", beside)
   await theTasks(page).click()

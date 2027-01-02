@@ -77,7 +77,7 @@ describe("read on one device, read on all", { tags: ["chat.read"] }, () => {
   test("an answer that broke off when the server stopped is unread", async (t) => {
     const a = await app(t), ana = a.person("Ana", "owner"), chat = await a.chat(ana)
     await a.send(ana, chat, "hang")
-    a.db(ana).prepare("UPDATE messages SET starts = 3 WHERE state = 'writing'").run() // it broke off so often that it doesn't go on by itself
+    a.db(ana).prepare("UPDATE messages SET began = NULL WHERE state = 'writing'").run() // as one of an older Fenir, which doesn't go on by itself
     await a.stop()
     await a.start()
     const c = await get(a, ana, chat)

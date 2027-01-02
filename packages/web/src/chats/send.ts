@@ -125,6 +125,10 @@ export async function dropWaiting(chat: string, id: string, files: boolean): Pro
 export async function stop(chat: string, message: string): Promise<void> {
   putMessage(parseMessage((await askMine("POST", `/v1/chats/${chat}/stop`, { message }) as { message: unknown }).message))
 }
+/** One that waits before it goes on does so now. */
+export async function goOnNow(chat: string, message: string): Promise<void> {
+  putMessage(parseMessage((await askMine("POST", `/v1/chats/${chat}/now`, { message }) as { message: unknown }).message))
+}
 /** Asks for an answer again that broke off or never came. Only ever because someone pressed for it. */
 export async function again(chat: string, message: string): Promise<void> {
   sentAt.set(chat, Date.now())

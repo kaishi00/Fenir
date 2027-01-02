@@ -68,7 +68,7 @@ function Need({ id }: { id: string }) {
     {!task ? <Question chat={chat} bot={bot} /> : <>
       {task.task.last && <p className="need-says">{plain(task.task.last)}</p>}
       {task.task.why === "browser" && bot ? <Yours chat={id} bot={bot} /> : task.task.why !== "person" && <TaskLine chat={task} />}
-      {(task.task.why === "person" || task.task.why === "stopped-twice") && <Answer chat={id} name={name} title={title} />}
+      {task.task.why === "person" && <Answer chat={id} name={name} title={title} />}
     </>}
   </article>
 }

@@ -204,7 +204,7 @@ describe("keeping up", { tags: ["chat.reconnect"], concurrency: 2 }, () => {
     // A server that stops takes the rest with it, and the app hears so when it is back.
     const place = f.place!, state = f.state
     assert.equal(state.chats[stuck]!.doing, "thinking")
-    a.db(ana).prepare("UPDATE messages SET starts = 3 WHERE state = 'writing'").run() // it broke off so often that it doesn't go on by itself
+    a.db(ana).prepare("UPDATE messages SET began = NULL WHERE state = 'writing'").run() // as one of an older Fenir, which doesn't go on by itself
     await a.stop()
     await a.start()
     const back = a.follow(ana, { after: place, state })

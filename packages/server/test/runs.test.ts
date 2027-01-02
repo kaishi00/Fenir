@@ -6,7 +6,7 @@ import { setTimeout as pause } from "node:timers/promises"
 import { parseInbox, parseSchedule, parseSchedules, type Coming, type Message, type Schedule } from "@fenir/protocol"
 import { until } from "../../runner/test/helpers.ts"
 import type { Tool } from "../src/answers.ts"
-import { app, model } from "./app.ts"
+import { app, crash, model } from "./app.ts"
 import { saveList } from "../src/accounts.ts"
 import { carrier } from "./carrier.ts"
 import { openai, streams } from "./openai.ts"
@@ -97,6 +97,20 @@ describe("a scheduled task", { tags: ["schedule.run"] }, () => {
     clock.now = first + day
     await until("the next day", async () => (await one(asks)).comings.length === 2)
     assert.deepEqual((await one(asks)).comings.map((c) => c.state), ["skipped", "came"])
+  })
+
+  test("one that the server breaks down in again and again tells the person once", async (t) => {
+    const { a, ana, clock, set, run, fenir } = await setup(t), id = await set("hang")
+    clock.now = first
+    const task = await run(id, first, "running")
+    for (let n = 1; n <= 6; n++) {
+      await until("the request", () => a.ai.asked.length === n)
+      await crash(a, ana)
+      if (n === 1) continue
+      await run(id, first, "waiting")
+      assert.equal((await fenir(task)).filter((m) => m.card?.kind === "task").length, n < 4 ? 0 : 1)
+      await a.ok(ana, "POST", `/v1/tasks/${task}/begin`, {})
+    }
   })
 
   test("a restart at any moment starts none twice, delivers none twice, and catches up once", async (t) => {

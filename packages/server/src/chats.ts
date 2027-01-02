@@ -25,7 +25,7 @@ const undone = new Error("undone")
 /** What an answer says that was cut off by a stop of the server. */
 export const cutOff = "Fenir stopped while this was being written."
 /** The same, if that happened again and again, so that it may be this answer that does it. */
-export const cutOften = "Fenir stopped several times while this was being written, so it doesn't go on by itself any more."
+export const brokeOften = "Fenir stopped unexpectedly more than once while this was being written."
 const page = 50, sessionsPage = 100, longestTitle = 200
 
 type ChatRow = Chosen & { id: string; bot: string; kind: Chat["kind"]; n: number; title: string; created: number; active: number; read: number; next: string | null; parent: string | null }
@@ -107,11 +107,11 @@ export function goalOf(db: Db, chat: string): string {
 export function openChats(server: Server, now: () => number = Date.now) {
   /** Answers being written now, whole. `thinking`: since when their model shows that it thinks. They are saved only every second, so this is ahead of the database. */
   const live = new Map<string, { space: string; chat: string; text: string; thinking?: number; /** It saw a file that is deleted now, so what it thinks isn't saved. */ private?: true; /** How many were deleted. */ gone?: number }>()
-  const opened = new Set<string>()
+  const opened = new Map<string, Db>()
   const shown = new Map<Did["kind"], (a: Access, id: string, did: DidId) => Did | undefined>([["searched", () => ({ kind: "searched" })], ["browsed", () => ({ kind: "browsed" })]])
   /** A card can change after it was sent, as when what it is about gets another name. */
   const cards = new Map<string, (a: Access, card: never, text: string) => { card: Card; text?: string }>()
-  const openers: ((db: Db, space: string) => void)[] = [], listeners: ((space: string) => void)[] = []
+  const openers: ((db: Db, space: string, broke: boolean) => void)[] = [], listeners: ((space: string) => void)[] = []
   /** What goes with a chat or a bot, before its messages do. In the same transaction. Each gives what to do once that is saved. */
   type Goes = (db: Db, a: Access, what: { chat?: string; bot?: string }, keep: boolean) => () => void
   const goers: Goes[] = []
@@ -120,10 +120,11 @@ export function openChats(server: Server, now: () => number = Date.now) {
     if (a.space !== server.personalSpace(a.person)) throw new NotFound() // nobody shares a bot or a chat
     const db = server.space(a)
     if (!opened.has(a.space)) {
+      const broke = db.prepare("SELECT ended FROM starts ORDER BY nr DESC LIMIT 1").get()?.ended === null
       db.prepare("INSERT INTO starts (id, n) SELECT ?, n FROM counter").run(randomUUID())
       transaction(db, () => { if (!db.prepare("SELECT 1 FROM bots").get()) addWithChat(db, randomUUID(), first) })
-      for (const f of openers) f(db, a.space)
-      opened.add(a.space) // if any of it failed, the next one tries again
+      for (const f of openers) f(db, a.space, broke)
+      opened.set(a.space, db) // if any of it failed, the next one tries again
     }
     return db
   }
@@ -209,7 +210,10 @@ export function openChats(server: Server, now: () => number = Date.now) {
   return {
     open, live, saved,
     /** Called with each space the first time this server opens it, before anyone reads it. */
-    onOpen: (f: (db: Db, space: string) => void) => { openers.push(f) },
+    /** `broke`: the server wasn't stopped on purpose the last time. */
+    onOpen: (f: (db: Db, space: string, broke: boolean) => void) => { openers.push(f) },
+    /** The server stops on purpose. Last, so that what goes wrong in there counts as well. */
+    close(): void { for (const db of opened.values()) if (db.isOpen) db.prepare("UPDATE starts SET ended = ? WHERE nr = (SELECT max(nr) FROM starts)").run(now()) },
     /** How something of this kind that a tool did is shown now, by its ID. */
     showsDid: (kind: Did["kind"], f: (a: Access, id: string, did: DidId) => Did | undefined): void => { shown.set(kind, f) },
     showsCard<K extends Card["kind"]>(kind: K, f: (a: Access, card: Extract<Card, { kind: K }>, text: string) => { card: Card; text?: string }): void { cards.set(kind, f) },

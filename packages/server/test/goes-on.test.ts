@@ -5,7 +5,7 @@ import { wholeOf, type Tool } from "../src/answers.ts"
 import type { Approvals } from "../src/approvals.ts"
 import { writingIn } from "../src/web/pages.ts"
 import { until } from "../../runner/test/helpers.ts"
-import { app, type App, type Device } from "./app.ts"
+import { app, crash, type App, type Device } from "./app.ts"
 
 const never = () => new Promise<never>(() => {})
 /** Ana's Fenir with a tool that does something and never ends the first time, and one that first asks her. */
@@ -24,7 +24,8 @@ async function setup(t: TestContext, o: Parameters<typeof app>[1] = {}) {
       return { text: "offered" }
     } },
   ] }), ana = a.person("Ana", "owner"), chat = await a.chat(ana)
-  return { a, ana, chat, ran, by, had, async restart() { await a.stop(); await a.start() } }
+  return { a, ana, chat, ran, by, had, async restart() { await a.stop(); await a.start() },
+    crash: () => crash(a, ana) }
 }
 const last = async (a: App, d: Device, chat: string) => { const m = (await a.messages(d, chat)).at(-1)!; assert.equal(m.from, "model"); return m as Extract<typeof m, { from: "model" }> }
 /** What the model got, in short. */
@@ -146,32 +147,87 @@ describe("an answer that was under way when the server stopped", { tags: ["chat.
     assert.equal(a.ai.asked.length, 2)
   })
 
-  test("one that is there each time the server stops waits for the person in the end, who can have it go on", async (t) => {
+  test("one that is there each time the server breaks down waits longer each time, and the person can have it go on at once", async (t) => {
+    const { a, ana, chat, crash, restart } = await setup(t), rows = () => a.db(ana).prepare("SELECT until, problem FROM messages WHERE state = 'writing'").get() as { until: number | null; problem: string | null }
+    a.ai.means["Wait"] = "hang"
+    await a.send(ana, chat, "Wait")
+    const { id } = await last(a, ana, chat), now = () => a.ok(ana, "POST", `/v1/chats/${chat}/now`, { message: id }), waits: number[] = [], notices = () => Number(a.db(ana).prepare("SELECT count(*) AS n FROM notices").get()!.n)
+    await until("the request", () => a.ai.asked.length === 1)
+    await crash() // once is nothing: it goes on by itself, at once
+    await until("the request", () => a.ai.asked.length === 2)
+    for (let n = 3; n <= 9; n++) {
+      const at = Date.now()
+      await crash()
+      const m = await last(a, ana, chat)
+      assert.deepEqual([m.id, m.state, m.problem], [id, "writing", "Fenir stopped unexpectedly more than once while this was being written."])
+      waits.push(Math.round((m.until! - at) / 1000))
+      await new Promise((r) => setTimeout(r, 50))
+      assert.equal(a.ai.asked.length, n - 1, "it asks nothing meanwhile")
+      assert.equal(notices(), n === 5 ? 1 : 0, "the person is told once, when it takes longer than a moment")
+      await now()
+      assert.equal(notices(), 0, "and not any more once it goes on")
+      await until("the request", () => a.ai.asked.length === n)
+      assert.deepEqual({ ...rows() }, { until: null, problem: null })
+    }
+    assert.ok([8, 32, 128, 512, 2048, 3600, 3600].every((s, i) => Math.abs(s - waits[i]!) <= 5), String(waits))
+    await crash()
+    const { until: then } = rows()
+    for (const again of [restart, crash]) { await again(); assert.equal(rows().until, then, "a stop while it waits changes nothing") }
+    a.ai.means["Wait"] = "say Here"
+    await now()
+    const m = await a.answered(ana, chat)
+    assert.deepEqual([m.id, m.state, m.text, m.problem], [id, "done", "Here", undefined])
+    await now() // a late press does nothing
+    assert.equal(a.ai.asked.length, 10)
+  })
+
+  test("one that goes on by itself after each of them never does a step again whose end nobody knows", async (t) => {
+    const { a, ana, chat, ran, crash } = await setup(t)
+    a.ai.plans.set("list", [{ name: "note", input: { text: "milk" } }]) // after that it hangs
+    await a.send(ana, chat, "follow list")
+    await until("the tool", () => ran.length)
+    const { id } = await last(a, ana, chat)
+    for (let n = 2; n <= 5; n++) {
+      await crash()
+      if (n > 2) await a.ok(ana, "POST", `/v1/chats/${chat}/now`, { message: id })
+      await until("the request", () => a.ai.asked.length === n)
+      const results = a.ai.asked.at(-1)!.messages.filter((x) => x.from === "tool").map((x) => x.text)
+      assert.equal(results.length, 1)
+      assert.match(results[0]!, /isn't known whether it took effect/)
+    }
+    assert.deepEqual(ran, ["milk"])
+  })
+
+  test("nobody waits for one because Fenir was restarted on purpose, however often", async (t) => {
     const { a, ana, chat, restart } = await setup(t)
     a.ai.means["Wait"] = "hang"
     await a.send(ana, chat, "Wait")
-    for (let n = 1; n <= 3; n++) { await until("the request", () => a.ai.asked.length === n); await restart() }
-    await until("the request", () => a.ai.asked.length === 4)
-    await restart()
-    const m = await a.answered(ana, chat)
-    assert.deepEqual([m.state, m.problem], ["interrupted", "Fenir stopped several times while this was being written, so it doesn't go on by itself any more."])
-    await new Promise((r) => setTimeout(r, 200))
-    assert.equal(a.ai.asked.length, 4)
-    a.ai.means["Wait"] = "say Here"
-    await a.ok(ana, "POST", `/v1/chats/${chat}/again`, { message: m.id })
-    assert.equal((await a.answered(ana, chat)).text, "Here")
+    for (let n = 1; n <= 6; n++) { await until("the request", () => a.ai.asked.length === n); await restart() }
+    await until("the request", () => a.ai.asked.length === 7)
+    assert.equal((await last(a, ana, chat)).problem, undefined)
   })
 
-  test("one that got further each time isn't held up by that, however often the server stops", async (t) => {
-    const { a, ana, chat, restart } = await setup(t)
+  test("it can be stopped while it waits for that", async (t) => {
+    const { a, ana, chat, crash } = await setup(t)
+    a.ai.means["Wait"] = "hang"
+    await a.send(ana, chat, "Wait")
+    const { id } = await last(a, ana, chat)
+    for (const n of [1, 2]) { await until("the request", () => a.ai.asked.length === n); await crash() }
+    await a.ok(ana, "POST", `/v1/chats/${chat}/stop`, { message: id })
+    const m = await a.answered(ana, chat)
+    assert.deepEqual([m.id, m.state, a.ai.asked.length], [id, "stopped", 2])
+  })
+
+  test("one that got further each time isn't held up by that, however often the server breaks down", async (t) => {
+    const { a, ana, chat, crash } = await setup(t)
     for (let n = 1; n <= 5; n++) {
       a.ai.means["Tell it"] = `slow Part ${n}.\n\n${"On and on. ".repeat(80)}`
       if (n === 1) await a.send(ana, chat, "Tell it")
-      else await restart()
+      else await crash()
       await until(`part ${n}`, () => String(a.db(ana).prepare("SELECT text FROM messages WHERE state = 'writing'").get()?.text).includes(`Part ${n}.\n\nOn`))
     }
     a.ai.means["Tell it"] = "say The end."
-    await restart()
+    await crash()
     const m = await a.answered(ana, chat)
     assert.deepEqual([m.state, m.text], ["done", "Part 1.\n\nPart 2.\n\nPart 3.\n\nPart 4.\n\nPart 5.\n\nThe end."])
   })

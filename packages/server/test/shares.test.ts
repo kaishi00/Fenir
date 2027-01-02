@@ -220,7 +220,7 @@ describe("a shared model", { tags: ["models.shared"] }, () => {
     await until("the request", () => p.asked.length === 1)
     const waiting = parseUses(await a.ok(ana, "GET", `${at}/uses`))
     assert.deepEqual([waiting.length, waiting[0]!.totals.unknown.requests, waiting[0]!.totals.unknown.input > 0], [1, 1, true])
-    a.db(ben).prepare("UPDATE messages SET starts = 3 WHERE state = 'writing'").run() // it broke off so often that it doesn't go on by itself
+    a.db(ben).prepare("UPDATE messages SET began = NULL WHERE state = 'writing'").run() // as one of an older Fenir, which doesn't go on by itself
     await a.stop()
     await a.start()
     await a.answered(ben, chats.ben)
