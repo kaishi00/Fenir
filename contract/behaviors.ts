@@ -91,6 +91,10 @@ export const behaviors: Record<string, Behavior> = {
     promise: "The link that the installer shows begins setting up Fenir without anyone typing a code. Once Fenir is set up, it lets nobody in.",
     joined: true,
   },
+  "account.first-chat": {
+    promise: "Setting up Fenir takes an account and a model, and then the first chat opens. It offers the rest there, each until it is done, or until the owner puts it away. Nothing of that goes to a model.",
+    joined: true,
+  },
   "account.end-session": {
     promise: "A device that is signed out loses access at once, from any other device.",
   },

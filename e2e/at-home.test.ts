@@ -17,9 +17,7 @@ test("Ana sets up Fenir at its address in the home, and is still there when she 
   await page.getByLabel("Choose a password").fill("Ana's own password")
   await page.getByRole("button", { name: "Continue" }).click()
   await page.getByRole("button", { name: "Later" }).click()
-  await expect(page.getByRole("heading", { name: "May bots search the web?" })).toBeVisible()
-  await page.getByRole("button", { name: "Later" }).click()
-  await home(page, "Ana")
+  await expect(page.getByRole("heading", { name: "Hello, Ana" })).toBeVisible()
   for (const to of ["notify", "people", "away"]) { await page.goto(`${url}/settings/${to}`); await expect(page.locator("main h1, h1").first()).toBeVisible() }
   await expect(page.getByText(url, { exact: true })).toBeVisible()
   await expect(page.getByRole("switch", { name: "Only over HTTPS" })).toHaveAttribute("aria-disabled", "true")
