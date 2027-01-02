@@ -136,10 +136,11 @@ export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "
   }
   /** In the caller's transaction. What was still to come of it is only what `at` says from here on, and a notice that nobody got yet goes. */
   function put(db: Db, id: string, v: Planned, state: Schedule["state"], at: { next: number | null; last: string | null; again?: number | null }, was: Was | null, yes: Agreed | null): void {
+    const r = rowOf(db, id), timing = (x: Pick<Planned, "at" | "zone" | "repeat" | "missed">) => JSON.stringify([x.at, x.zone, x.repeat, x.missed])
     db.prepare("UPDATE schedules SET yes = ?, words = ?, at = ?, zone = ?, repeat = ?, missed = ?, job = ?, state = ?, version = version + 1, next = ?, again = ?, last = ?, was = ?, wants = NULL, fails = 0 WHERE id = ?")
       .run(yes, v.words, v.at, v.zone, v.repeat && JSON.stringify(v.repeat), v.missed, v.job && JSON.stringify(v.job), state, at.next, at.again ?? null, at.last, was && JSON.stringify(was), id)
     db.prepare("UPDATE comings SET act = NULL, old = 1 WHERE schedule = ? AND reaches IS NOT NULL AND delivered IS NULL").run(id) // a run that is under way ends as it was set, and nothing follows from it
-    nextOut(db, id)
+    if (r.state !== state || timing(valuesOf(r)) !== timing(v)) nextOut(db, id) // other words alone leave out nothing
     noMore(db, id)
     showAgain(db, id)
   }

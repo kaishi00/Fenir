@@ -2,6 +2,7 @@
 // What it's called and how long it takes is the phone's, so both apps move alike. None of it ever holds back a word.
 import { calm, move } from "../motion.ts"
 import { forward } from "../words.ts"
+import { rectOf } from "../look/size.ts"
 
 /** Where the message box was for messages that were just sent from it, so that they come out of it. */
 export const flights = new Map<string, DOMRect>()
@@ -69,7 +70,7 @@ function copy(of: HTMLElement, plain: boolean, kept = false): HTMLElement {
 export function pour(e: HTMLElement): void {
   if (calm()) return
   const below = copy(e, true, true)
-  Object.assign(below.style, { left: `${e.offsetLeft}px`, top: `${e.offsetTop}px`, width: `${e.getBoundingClientRect().width}px` })
+  Object.assign(below.style, { left: `${e.offsetLeft}px`, top: `${e.offsetTop}px`, width: `${rectOf(e).width}px` })
   e.before(below)
   const a = move(e, pours(), 340, { easing: "cubic-bezier(.4,.1,.3,1)" })
   if (a) a.onfinish = a.oncancel = () => below.remove(); else below.remove()
@@ -81,15 +82,15 @@ export function fly(e: HTMLElement, from: DOMRect, kept: boolean): void {
   const all = document.createElement("div"), below = copy(e, true, kept), look = getComputedStyle(e)
   all.className = "flight"
   for (const n of ["--c", "--on-c"]) all.style.setProperty(n, look.getPropertyValue(n))
-  all.style.width = `${e.getBoundingClientRect().width}px`
+  all.style.width = `${rectOf(e).width}px`
   all.append(below)
   if (!kept) { const above = copy(e, false); all.append(above); move(above, pours(), 340, { delay: 50, easing: "cubic-bezier(.4,.1,.3,1)" }) }
   app.append(all)
   e.style.opacity = "0"
   // Both have a margin of their own around the words.
-  const x = forward() > 0 ? from.x + 17.5 - parseFloat(look.paddingLeft) : from.right - 17.5 + parseFloat(look.paddingRight) - e.getBoundingClientRect().width, y = from.y + 13 - parseFloat(look.paddingTop), began = performance.now()
+  const x = forward() > 0 ? from.x + 17.5 - parseFloat(look.paddingLeft) : from.right - 17.5 + parseFloat(look.paddingRight) - rectOf(e).width, y = from.y + 13 - parseFloat(look.paddingTop), began = performance.now()
   const step = (now: number) => {
-    const t = calm() ? 1 : Math.max(0, Math.min(1, (now - began) / 420)), to = e.getBoundingClientRect(), up = 1 - (1 - t) ** 3.4, aside = t * t * (3 - 2 * t)
+    const t = calm() ? 1 : Math.max(0, Math.min(1, (now - began) / 420)), to = rectOf(e), up = 1 - (1 - t) ** 3.4, aside = t * t * (3 - 2 * t)
     if (t < 1 && e.isConnected) {
       all.style.transform = `translate(${x + (to.x - x) * aside}px,${y + (to.y - y) * up}px)`
       requestAnimationFrame(step)
