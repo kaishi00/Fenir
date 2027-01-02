@@ -447,11 +447,16 @@ describe("watching", { ...real, tags: ["browser.takeover"] }, () => {
   test("pictures come while the page changes, a slow one gets the newest, and it ends", async (t) => {
     const p = await person(t, { "/": `<title>Clock</title><h1 id=x></h1><script>let n=0;setInterval(()=>x.textContent=++n,30)</script>` }), b = p.browsers
     await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
-    const quick: Picture[] = [], slow: Picture[] = [], end = new AbortController()
+    const quick: Picture[] = [], slow: Picture[] = [], end = new AbortController(), ready = Promise.withResolvers<void>(), pictures = (all: Picture[]) => all.filter((x) => x.jpeg)
     await b.watch("nova", "c1", (x) => void quick.push(x), end.signal)
-    await b.watch("nova", "c1", async (x) => { slow.push(x); await pause(400) }, end.signal)
-    await until("pictures", () => quick.filter((x) => x.jpeg).length > 20 && slow.length > 3, 20_000)
-    assert.ok(slow.length < quick.length / 2)
+    // It takes nothing more until the other had many. Counting both for a while would depend on the computer, since all pictures come slower once one is slow.
+    await b.watch("nova", "c1", async (x) => { slow.push(x); if (x.jpeg) await ready.promise }, end.signal)
+    await until("pictures", () => pictures(slow).length === 1 && pictures(quick).length > 20, 20_000)
+    const had = pictures(slow).length, before = pictures(quick).length
+    ready.resolve()
+    await until("the newest", () => pictures(slow).length > 1, 20_000)
+    assert.equal(had, 1)
+    assert.ok(!pictures(quick).slice(0, before - 1).some((x) => x.jpeg!.equals(pictures(slow)[1]!.jpeg!)))
     const last = quick.at(-1)!
     assert.deepEqual([last.jpeg!.subarray(0, 2).toString("hex"), last.address, last.title, last.turn], ["ffd8", "http://site.test/", "Clock", "bot"])
     end.abort()
