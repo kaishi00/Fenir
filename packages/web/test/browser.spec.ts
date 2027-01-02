@@ -85,6 +85,60 @@ test("nothing goes to a page that was out of sight until its next picture is the
   expect(s.acts.filter((x) => typeof x === "object")).toEqual([{ do: "answer", yes: true }, { do: "text", text: "c" }])
 })
 
+test("the page takes the size and the sharpness that it is shown in, and follows the panel", { tag: "@browser.sharp" }, async ({ page, open }, { project }) => {
+  const sizes: { width: number; height: number; sharp: number }[] = []
+  await page.route("**/browser/size", (r) => { sizes.push(r.request().postDataJSON()); return r.fulfill({ json: {} }) })
+  const s = await watched(page, open), frame = s.panel.locator(".page-frame"), fits = async () => {
+    const box = (await frame.boundingBox())!, sharp = await page.evaluate(() => devicePixelRatio)
+    await expect.poll(() => sizes.at(-1)).toEqual({ width: Math.round(box.width), height: Math.round(box.height), sharp })
+    return sizes.at(-1)!
+  }
+  const first = await fits()
+  // All the room that the panel has is the page's.
+  expect(first.height).toBeGreaterThan((await s.panel.boundingBox())!.height * 0.6)
+  // A page of that shape fills it, and one of another shape is there whole.
+  s.show({ picture: { ...s.picture, n: 2, title: "Fits", width: first.width, height: first.height } })
+  await expect(page.getByRole("img", { name: "Fits" })).toBeVisible()
+  const now = (await page.getByRole("img", { name: "Fits" }).boundingBox())!
+  expect([Math.abs(now.width - first.width) < 2, Math.abs(now.height - first.height) < 2]).toEqual([true, true])
+  s.show({ picture: { ...s.picture, n: 3, title: "Tall", width: 500, height: 3000 } })
+  await expect(page.getByRole("img", { name: "Tall" })).toBeVisible()
+  expect((await page.getByRole("img", { name: "Tall" }).boundingBox())!.height).toBeLessThan(first.height + 2)
+  if (project.name === "phone") return
+  const { width, height } = page.viewportSize()!
+  await page.setViewportSize({ width: width + 200, height: height + 100 })
+  await expect.poll(() => sizes.at(-1)!.height).toBeGreaterThan(first.height)
+  expect((await fits()).width).toBeGreaterThan(first.width)
+})
+
+test("a phone that is turned while one writes into the page gets a page of the new width, and its keyboard changes nothing", { tag: "@browser.sharp" }, async ({ page, open }, { project }) => {
+  test.skip(project.name !== "phone", "only there the keyboard takes room")
+  const sizes: { width: number; height: number }[] = []
+  await page.route("**/browser/size", (r) => { sizes.push(r.request().postDataJSON()); return r.fulfill({ json: {} }) })
+  const s = await watched(page, open), { width, height } = page.viewportSize()!
+  s.show({ picture: { ...s.picture, n: 2, turn: "person" } })
+  await s.panel.getByRole("textbox", { name: /page/i }).focus()
+  await expect.poll(() => sizes.length).toBe(1)
+  await page.setViewportSize({ width, height: height - 250 })
+  await page.waitForTimeout(500)
+  expect(sizes.length).toBe(1)
+  await page.setViewportSize({ width: 700, height: 500 })
+  await expect.poll(() => sizes.at(-1)!.width).toBeGreaterThan(sizes[0]!.width)
+})
+
+test("where everything is shown larger the page is too, and as sharp as before", { tag: ["@browser.sharp", "@app.size"] }, async ({ page, open }, { project }) => {
+  test.skip(project.name === "phone", "nothing fits in less than it has")
+  await page.addInitScript(() => {
+    const get = Storage.prototype.getItem
+    Storage.prototype.getItem = function (key) { return key.startsWith("fenir.size") ? JSON.stringify({ all: 150 }) : get.call(this, key) }
+  })
+  await page.setViewportSize({ width: 1920, height: 1200 })
+  const sizes: { width: number; height: number; sharp: number }[] = []
+  await page.route("**/browser/size", (r) => { sizes.push(r.request().postDataJSON()); return r.fulfill({ json: {} }) })
+  const s = await watched(page, open), sharp = await page.evaluate(() => devicePixelRatio * 1.5)
+  await expect.poll(async () => { const box = (await s.panel.locator(".page-frame").boundingBox())!, at = sizes.at(-1); return at && [Math.abs(at.width * 1.5 - box.width) < 2, Math.abs(at.height * 1.5 - box.height) < 2, at.sharp === sharp] }).toEqual([true, true, true])
+})
+
 test("a press that ends beside the page ends at its edge", { tag: "@browser.takeover" }, async ({ page, open }, { project }) => {
   test.skip(project.name === "phone", "a mouse")
   const s = await watched(page, open)
