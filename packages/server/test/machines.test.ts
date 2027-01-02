@@ -297,7 +297,7 @@ describe("other machines", { skip }, () => {
     await until("it to end there", () => { try { process.kill(pid, 0); return false } catch { return true } })
   })
 
-  test("one that nobody knows the end of isn't offered again where the bot may run nothing now, or another machine has its name", { tags: ["machine.lost", "commands.unknown"] }, async (t) => {
+  test("one that nobody knows the end of isn't offered again where the bot may run nothing now, or another machine has its name", { tags: ["machine.lost", "commands.doubt"] }, async (t) => {
     for (const change of ["off", "replaced"]) {
       const h = await home(t, "trusted"), nas = await h.add()
       await h.use({ command: `${tally(h.tally)}; sleep 3`, machine: "nas" })
@@ -344,7 +344,7 @@ describe("other machines", { skip }, () => {
     assert.deepEqual([c!.code, c!.why, c!.output!.head, h.count()], [0, null, "over\n", 1])
   })
 
-  test("when nobody can say how one there ended, the person is asked, and nothing runs again by itself", { tags: ["machine.lost", "commands.unknown"] }, async (t) => {
+  test("when nobody can say how one there ended, the person is asked, and nothing runs again by itself", { tags: ["machine.lost", "commands.doubt"] }, async (t) => {
     const h = await home(t, "trusted")
     await h.add()
     await h.use({ command: `${tally(h.tally)}; sleep 3`, machine: "nas" })

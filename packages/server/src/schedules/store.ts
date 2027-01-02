@@ -59,7 +59,7 @@ function runId(person: string, schedule: string, due: number): string {
 }
 const comingCells = "due, state, more, done, task, reaches, inbox, delivered, acted, how, old, tried, checking, at, began, took, away, late, busy"
 type ComingRow = Omit<Coming, "run" | "busy"> & { task: string | null; reaches: Run["to"] | null; inbox: number; delivered: number | null; acted: string | null; how: Run["how"]; old: number; tried: number; checking: number; at: number; began: number | null; took: number | null; away: string | null; late: number | null; busy: number }
-const comingOf = (db: Db, { due, state, more, done, task, reaches, inbox, delivered, acted, how, old, tried, checking, at, began, took, away, late, busy }: ComingRow): Coming => ({ due, state, more, busy: busy === 1, done, run: reaches === null ? null : { task, to: reaches, inbox: inbox === 1, delivered, acted, how, used: task === null ? 0 : usedIn(db, task, delivered), old: old === 1, tried: tried === 1, checking: checking ? { away, late, stopping: checking === 2 } : null, asked: at, began, took } })
+const comingOf = (db: Db, { due, state, more, done, task, reaches, inbox, delivered, acted, how, old, tried, checking, at, began, took, away, late, busy }: ComingRow): Coming => ({ due, state, more, busy: busy > 0, ...(busy === 2 ? { waits: true } : {}), done, run: reaches === null ? null : { task, to: reaches, inbox: inbox === 1, delivered, acted, how, used: task === null ? 0 : usedIn(db, task, delivered), old: old === 1, tried: tried === 1, checking: checking ? { away, late, stopping: checking === 2 } : null, asked: at, began, took } })
 /** By which one's clock goes now. */
 const zoneOf = (db: Db, r: { zone: string | null }): string => r.zone ?? ownZone(db) ?? "UTC"
 /** Each time that the person had something forgotten which this says. */
@@ -108,7 +108,7 @@ export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "
   function shown(db: Db, r: Row): Schedule {
     const last = db.prepare(`SELECT ${comingCells} FROM comings WHERE schedule = ? ORDER BY due DESC LIMIT 1`).get(r.id) as ComingRow | undefined, open = atWork(db, r.id), wants = r.wants === null ? null : JSON.parse(r.wants) as Wants
     const next = r.next === null ? r.again : r.again === null ? r.next : Math.min(r.next, r.again)
-    return { ...valuesOf(r), id: r.id, bot: r.bot, chat: chatOf(db, r), zone: zoneOf(db, r), own: r.zone === null, state: r.state, version: r.version, next, undo: r.was !== null, wants: wants && { what: wants.what, ...(wants.set ? { set: wants.set } : {}) }, last: last ? comingOf(db, last) : null, now: open === undefined ? null : comingOf(db, db.prepare(`SELECT ${comingCells} FROM comings WHERE schedule = ? AND due = ?`).get(r.id, open) as ComingRow) }
+    return { ...valuesOf(r), id: r.id, bot: r.bot, chat: chatOf(db, r), zone: zoneOf(db, r), own: r.zone === null, state: r.state, version: r.version, next, undo: r.was !== null, wants: wants && { what: wants.what, ...(wants.set ? { set: wants.set } : {}) }, last: last ? comingOf(db, last) : null, now: open === undefined ? null : comingOf(db, db.prepare(`SELECT ${comingCells} FROM comings WHERE schedule = ? AND due = ?`).get(r.id, open) as unknown as ComingRow) }
   }
   chats.showsDid("schedule", (a, id): Did | undefined => { const db = chats.open(a), r = db.prepare("SELECT * FROM schedules WHERE id = ?").get(id) as Row | undefined; return r && { kind: "schedule", schedule: shown(db, r) } })
   chats.showsCard("reminder", (a, card) => {
@@ -136,9 +136,11 @@ export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "
   }
   /** In the caller's transaction. What was still to come of it is only what `at` says from here on, and a notice that nobody got yet goes. */
   function put(db: Db, id: string, v: Planned, state: Schedule["state"], at: { next: number | null; last: string | null; again?: number | null }, was: Was | null, yes: Agreed | null): void {
+    const r = rowOf(db, id), timing = (x: Pick<Planned, "at" | "zone" | "repeat" | "missed">) => JSON.stringify([x.at, x.zone, x.repeat, x.missed])
     db.prepare("UPDATE schedules SET yes = ?, words = ?, at = ?, zone = ?, repeat = ?, missed = ?, job = ?, state = ?, version = version + 1, next = ?, again = ?, last = ?, was = ?, wants = NULL, fails = 0 WHERE id = ?")
       .run(yes, v.words, v.at, v.zone, v.repeat && JSON.stringify(v.repeat), v.missed, v.job && JSON.stringify(v.job), state, at.next, at.again ?? null, at.last, was && JSON.stringify(was), id)
     db.prepare("UPDATE comings SET act = NULL, old = 1 WHERE schedule = ? AND reaches IS NOT NULL AND delivered IS NULL").run(id) // a run that is under way ends as it was set, and nothing follows from it
+    if (r.state !== state || timing(valuesOf(r)) !== timing(v)) nextOut(db, id) // other words alone leave out nothing
     noMore(db, id)
     showAgain(db, id)
   }
@@ -210,6 +212,10 @@ export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "
   const accountOf = (db: Db, bot: string) => db.prepare("SELECT coalesce(c.account, b.account) AS account FROM chats c JOIN bots b ON b.id = c.bot WHERE c.id = ?").get(botChat(db, bot))!.account as string | null
   /** Its bot set it while it followed up on something, and does nothing of the kind now. */
   const isOff = (db: Db, r: { follow: string | null; bot: string }): boolean => r.follow !== null && !followsUp(db, r.bot)
+  /** One that waited for the one before doesn't come any more. */
+  function nextOut(db: Db, id: string): void { db.prepare("UPDATE comings SET busy = 1 WHERE schedule = ? AND busy = 2").run(id) }
+  /** Those of which one waited, and nothing of them is going on any more. */
+  const canGoOn = (db: Db): string[] => db.prepare("SELECT DISTINCT schedule FROM comings WHERE busy = 2").all().map((c) => c.schedule as string).filter((id) => !isAtWork(db, id))
   /** Starts the task of one that came, or leaves it out: one of a schedule runs at a time, and one whose words were forgotten has nothing to do any more. */
   function run(a: Access, db: Db, r: Row, due: number, at: number, tried = false): boolean {
     const job = valuesOf(r).job
@@ -262,7 +268,7 @@ export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "
       transaction(chats.open(a), () => showAgain(chats.open(a), schedule))
       chats.saved(a.space)
       o.tell?.(a.person)
-    }), db = chats.open(a), at = now()
+    }, () => mine()?.checking === 2), db = chats.open(a), at = now()
     transaction(db, () => {
       const c = db.prepare("UPDATE comings SET checking = 0, away = NULL, took = iif(?3, ?4 - coalesce(began, ?4), NULL) WHERE schedule = ?1 AND due = ?2 AND checking > 0 RETURNING old, tried").get({ 1: schedule, 2: due, 3: Number(end.kind === "ended"), 4: ended ?? at }) as { old: number; tried: number } | undefined, r = rowOf(db, schedule), job = valuesOf(r).job
       const over = (how: Run["how"], found: string | null) => db.prepare("UPDATE comings SET how = ?, delivered = ?, found = ? WHERE schedule = ? AND due = ?").run(how, at, found, schedule, due)
@@ -289,6 +295,7 @@ export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "
     o.tell?.(a.person)
     o.came?.(a.person)
     tasks.next(a)
+    wind(a) // the next one can have waited for it
   }
 
   /** One that is due comes, or is left out because Fenir was off. In the caller's transaction. */
@@ -317,13 +324,19 @@ export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "
     showAgain(db, r.id)
   }
 
-  /** Begins it, or leaves it out while the one before isn't over. Several left out after each other are one line, so that a long run doesn't bury what came before it. */
+  /** Begins it. While the one before isn't over it waits for that, or is left out, as its schedule says for what it misses. Only the newest waits, and those before it are one line with it, so that a long run doesn't bury what came before. */
   function leftOut(a: Access, db: Db, r: Row, due: number, at: number): void {
-    const busy = isAtWork(db, r.id)
-    if (!isOff(db, r) && run(a, db, r, due, at)) return
-    const before = busy ? db.prepare("SELECT due, more, busy FROM comings WHERE schedule = ? AND due < ? ORDER BY due DESC LIMIT 1").get(r.id, due) as { due: number; more: number; busy: number } | undefined : undefined
-    if (before?.busy) db.prepare("DELETE FROM comings WHERE schedule = ? AND due = ?").run(r.id, before.due)
-    db.prepare("UPDATE comings SET state = 'skipped', busy = ?, more = more + ? WHERE schedule = ? AND due = ?").run(Number(busy), before?.busy ? before.more + 1 : 0, r.id, due)
+    const busy = isAtWork(db, r.id), runs = !isOff(db, r) && run(a, db, r, due, at)
+    const before = db.prepare("SELECT due, more, busy FROM comings WHERE schedule = ? AND due < ? ORDER BY due DESC LIMIT 1").get(r.id, due) as { due: number; more: number; busy: number } | undefined, joins = before !== undefined && (busy ? before.busy > 0 : before.busy === 2)
+    if (joins) db.prepare("DELETE FROM comings WHERE schedule = ? AND due = ?").run(r.id, before.due)
+    db.prepare("UPDATE comings SET state = ?, busy = ?, more = more + ? WHERE schedule = ? AND due = ?").run(runs ? "came" : "skipped", runs || !busy ? 0 : r.missed === "once" ? 2 : 1, joins ? before.more + 1 : 0, r.id, due)
+  }
+  /** Begins the one that waited for the one before. */
+  function goOn(a: Access, db: Db, id: string, at: number): void {
+    const r = rowOf(db, id), { due } = db.prepare("SELECT max(due) AS due FROM comings WHERE schedule = ? AND busy = 2").get(id) as { due: number }
+    if ((r.state === "on" || r.state === "over") && due > cameBefore && !isOff(db, r) && run(a, db, r, due, at)) db.prepare("UPDATE comings SET state = 'came', busy = 0, at = ? WHERE schedule = ? AND due = ?").run(at, id, due)
+    nextOut(db, id)
+    showAgain(db, id)
   }
 
   /** Looks at the checks that aren't over: whether their computer is there, and whether one takes much longer than it used to. It ends none. */
@@ -379,8 +392,10 @@ export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "
     // Something that goes wrong each time would go on using tokens for nothing.
     const fails = counts && state === "failed" ? c.fails + 1 : 0, most = mostFails(db), stops = most !== null && fails >= most && db.prepare("SELECT 1 FROM schedules WHERE id = ? AND next IS NOT NULL").get(c.schedule) !== undefined
     if (fails) db.prepare("UPDATE schedules SET fails = ? WHERE id = ?").run(fails, c.schedule)
+    if (stops) nextOut(db, c.schedule)
     if (stops) db.prepare("UPDATE schedules SET state = 'paused', next = NULL, again = NULL, fails = 0, was = NULL, version = version + 1 WHERE id = ?").run(c.schedule)
     // Part of it may have been what they wait for, so only all of it ends it.
+    if (counts && c.tell === "once" && state === "done") nextOut(db, c.schedule)
     if (counts && c.tell === "once" && state === "done") db.prepare("UPDATE schedules SET state = 'over', next = NULL, again = NULL, was = NULL, wants = NULL, version = version + 1 WHERE id = ?").run(c.schedule)
     if (!good || c.reaches === "inbox") here(stops ? `${fails === 1 ? "It failed" : `It failed ${fails} times in a row`}, so it is paused. Look at what went wrong above, and turn it on again under Coming up.` : undefined)
     const to = c.reaches === "chat" ? c.chat ?? botChat(db, c.bot) : botChat(db, c.bot), acts = good && c.act !== null && !isHidden(db, c.schedule) && !isOff(db, c) && (c.follow === null || mayUse(db, c.bot, accountOf(db, c.bot)))
@@ -390,9 +405,9 @@ export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "
     slow(db, c.schedule, at)
     showAgain(db, c.schedule)
     return true
-  }, (a) => { if (told.delete(chats.open(a))) o.tell?.(a.person) })
+  }, (a) => { if (told.delete(chats.open(a))) { o.tell?.(a.person); wind(a) } })
 
-  // One timer for everyone. By person: when the first of theirs is due, or Infinity while there is only a check to look at.
+  // One timer for everyone. By person: when the first of theirs is due, or Infinity while there is only something under way to look at.
   const first = new Map<string, { a: Access; at: number }>()
   let timer: NodeJS.Timeout | undefined, closed = false
   const failed = (e: unknown) => { if (!closed) console.error(`Reminders failed: ${(e as Error).name} ${(e as NodeJS.ErrnoException).code ?? ""}`) }
@@ -402,8 +417,8 @@ export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "
     for (const { id } of chats.open(a).prepare("SELECT s.id FROM comings c JOIN schedules s ON s.id = c.schedule WHERE c.checking = 1 AND s.follow IS NOT NULL AND (s.state = 'canceled' OR (s.state = 'over' AND c.old = 1))").all()) stopRun(a, id as string)
     checks.stopLeft(a)
     const set = chats.open(a).prepare("SELECT min(at) AS at FROM (SELECT min(next) AS at FROM schedules UNION ALL SELECT min(again) FROM schedules)").get()!.at as number | null, other = o.also?.next(a) ?? null
-    const at = set === null || other === null ? set ?? other : Math.min(set, other)
-    if (at === null && !chats.open(a).prepare("SELECT 1 FROM comings WHERE checking > 0").get()) first.delete(a.person)
+    const at = canGoOn(chats.open(a)).length ? 0 : set === null || other === null ? set ?? other : Math.min(set, other)
+    if (at === null && !chats.open(a).prepare("SELECT 1 FROM comings WHERE checking > 0 UNION ALL SELECT 1 FROM comings WHERE busy = 2").get()) first.delete(a.person)
     else first.set(a.person, { a, at: at ?? Infinity })
     wait()
   }
@@ -414,7 +429,7 @@ export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "
   }
   function look(): void {
     let bad = false
-    for (const { a, at } of [...first.values()]) try { if (at <= now()) due(a); watch(a) } catch (e) {
+    for (const { a, at } of [...first.values()]) try { if (at <= now() || canGoOn(chats.open(a)).length) due(a); watch(a) } catch (e) {
       if (e instanceof NotFound) first.delete(a.person) // they are gone
       else { failed(e); bad = true }
     }
@@ -425,6 +440,7 @@ export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "
     const db = chats.open(a), at = now()
     let some = false
     for (const { id } of db.prepare("SELECT id FROM schedules WHERE next <= ?1 OR again <= ?1 ORDER BY coalesce(min(next, again), next, again)").all({ 1: at })) { transaction(db, () => come(a, db, rowOf(db, id as string), at)); some = true }
+    for (const id of canGoOn(db)) { transaction(db, () => goOn(a, db, id, at)); some = true }
     if (some) { chats.saved(a.space); o.tell?.(a.person); o.came?.(a.person); tasks.next(a) }
     o.also?.look(a, () => { try { wind(a) } catch (e) { if (!(e instanceof NotFound)) failed(e) } })
     lookFirst(a)
@@ -444,10 +460,10 @@ export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "
     },
     close(): void { closed = true; clearTimeout(timer); closing.abort() },
 
-    /** Those that can still come, the next one first, and those that wait for the person's yes. `all`: also what is over. */
+    /** Those that can still come, the next one first, those whose last check still runs, and those that wait for the person's yes. `all`: also what is over. */
     list(a: Access, all = false): Schedule[] {
       const db = chats.open(a)
-      return (db.prepare(`SELECT * FROM schedules WHERE ${all ? "state <> 'declined'" : "state IN ('proposed', 'on', 'paused')"} ORDER BY coalesce(min(next, again), next, again, 9e15), created DESC`).all() as Row[]).map((r) => shown(db, r))
+      return (db.prepare(`SELECT * FROM schedules WHERE ${all ? "state <> 'declined'" : "state IN ('proposed', 'on', 'paused') OR (state = 'over' AND id IN (SELECT schedule FROM comings WHERE checking > 0 UNION SELECT schedule FROM comings WHERE busy = 2))"} ORDER BY coalesce(min(next, again), next, again, 9e15), created DESC`).all() as Row[]).map((r) => shown(db, r))
     },
     /** Which of these the person paused, canceled or said no to, rather than a bot for what came of something. */
     unwanted(a: Access, ids: string[]): Schedule[] { const db = chats.open(a); return (db.prepare("SELECT * FROM schedules WHERE id IN (SELECT value FROM json_each(?)) AND (state = 'declined' OR (state IN ('paused', 'canceled') AND ended = 1))").all(JSON.stringify(ids)) as Row[]).map((r) => shown(db, r)) },
@@ -498,11 +514,12 @@ export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "
       wind(a)
       return s
     },
-    /** Ends what of it is under way, and nothing else about it. */
-    stop(a: Access, id: string): Schedule {
+    /** Ends what of it is under way, and nothing else about it. `due`: the one that the person looked at, so that they never end the one after it. */
+    stop(a: Access, id: string, due?: number): Schedule {
       const db = chats.open(a)
       rowOf(db, id)
       if (!isAtWork(db, id)) throw new Refused("Nothing of it is going on now.")
+      if (due !== undefined && atWork(db, id) !== due) throw new Refused("That one is over. The next one is going on now.")
       stopRun(a, id)
       transaction(db, () => showAgain(db, id))
       saved(a)

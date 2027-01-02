@@ -708,6 +708,21 @@ describe("a bot that helps", () => {
     await until("the fourth to work", () => db.prepare("SELECT 1 FROM tasks t JOIN helps x ON x.task = t.chat WHERE t.state = 'done'").get() !== undefined, 5000)
     assert.equal(await next(), null, "nothing failed any more")
   })
+  test("after many that failed it still looks a day later, if that helps in time", async (t) => {
+    const h = await setup(t, { looks: (r, n) => {
+      const last = r.messages.at(-1)!
+      return last.from !== "tool" ? start(r, { title: `Try ${n}`, goal: "fail" }) : finish(r, last.text.startsWith("Started") ? "I try it." : undefined)
+    } }), id = await h.promise(h.home, "say Look at the drivers tomorrow", { what: "The drivers", at: "2027-01-05T09:00", until: "2027-01-07T20:00" }), db = h.a.db(h.ana)
+    h.clock.now = at("2027-01-05T09:00")
+    for (let n = 1; n <= 7; n++) {
+      await h.ended(n)
+      await until("it to fail", () => db.prepare("SELECT count(*) AS n FROM tasks t JOIN helps x ON x.task = t.chat WHERE t.state = 'failed'").get()!.n === n, 5000)
+      h.clock.now = (await h.one(id))!.next!
+    }
+    // The seventh failed at 16:30 the day before. This is the look in the morning of the last day, when it is too soon to try again.
+    await h.ended(8)
+    assert.deepEqual([h.clock.now, (await h.one(id))!.next], [at("2027-01-07T09:00"), at("2027-01-07T16:30")])
+  })
   test("starts none again that the person stopped", async (t) => {
     assert.deepEqual(await circles(t, Array(3).fill("hang"), true), [0, 3, 3])
   })
