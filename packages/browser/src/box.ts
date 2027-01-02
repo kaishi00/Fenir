@@ -8,16 +8,21 @@ import fs from "node:fs"
 import net from "node:net"
 import os from "node:os"
 import path from "node:path"
+import { setTimeout as pause } from "node:timers/promises"
 import { promisify } from "node:util"
-import { chromium, selectors, type BrowserContext } from "playwright-core"
+import { chromium, selectors, type BrowserContext, type ConnectOverCDPTransport } from "playwright-core"
 import { NoBrowser, type Place } from "./place.ts"
 import { placesIn } from "./secrets.ts"
 
-export type { BrowserContext, CDPSession, Dialog, Download, Frame, Locator, Page } from "playwright-core"
+export type { BrowserContext, CDPSession, Dialog, Download, Frame, Locator, Page, Request, Response } from "playwright-core"
 
 /** How a picture's covered places are found. It runs beside the page's own scripts, which can't see or change it. */
-const places = selectors.register("fenir-at", placesIn, { contentScript: true })
-places.catch(() => {})
+let placed: Promise<void> | undefined
+const places = () => placed ??= selectors.register("fenir-at", placesIn, { contentScript: true })
+const names = new WeakMap<BrowserContext, string>()
+let joined = 0
+/** What finds them there. Playwright tells pages that it joined only what is registered after that, and takes each name once. */
+export const placesOf = (context: BrowserContext): string => names.get(context) ?? "fenir-at"
 /** Only inside the box, where nothing else is. */
 const port = 3128
 const quote = (s: string) => `'${s.replaceAll("'", `'\\''`)}'`
@@ -46,9 +51,30 @@ export async function checkBox(program: string): Promise<string | undefined> {
   }
 }
 
+/** Why no browser can run here, if none can. */
+export const cannot = async (place: Place, program = process.env.FENIR_CHROMIUM ?? chromium.executablePath()): Promise<string | undefined> => await place.check() ?? await checkBox(program)
+
+/** Pages that run already, as in Fenir's app. `over`: how they are driven. `downloads`: where what they offer arrives. */
+export async function joinPages(over: ConnectOverCDPTransport, downloads: string): Promise<BrowserContext> {
+  // They are a person's real pages, so nothing about them is pretended.
+  const browser = await chromium.connectOverCDP(over, { artifactsDir: downloads, isLocal: true, noDefaults: true }), [context] = browser.contexts()
+  if (!context) throw new NoBrowser("The app's browser didn't start.")
+  // Every browser that is open is told, one after the other, and one that is just ending stops that. It is told no more once it has.
+  for (;;) {
+    const name = `fenir-at-${++joined}`
+    try { await selectors.register(name, placesIn, { contentScript: true }) } catch (e) {
+      if (!/closed/.test((e as Error).message) || !browser.isConnected()) throw e
+      await pause(20)
+      continue
+    }
+    names.set(context, name)
+    return context
+  }
+}
+
 /** `own`: the folder of this one profile. */
 export async function startChromium(place: Place & { wayOut: string }, own: string, program = process.env.FENIR_CHROMIUM ?? chromium.executablePath()): Promise<BrowserContext> {
-  const why = await place.check() ?? await checkBox(program)
+  const why = await cannot(place, program)
   if (why) throw new NoBrowser(why)
   // A filter that ended can leave its socket behind.
   const filter = net.connect(place.wayOut)
@@ -64,7 +90,7 @@ export async function startChromium(place: Place & { wayOut: string }, own: stri
   const inside = `socat TCP-LISTEN:${port},bind=127.0.0.1,fork,reuseaddr UNIX-CONNECT:/run/way-out & until grep -q ':${port.toString(16).toUpperCase().padStart(4, "0")} ' /proc/net/tcp; do sleep 0.01; done; exec "$@"`
   fs.writeFileSync(start, `#!/bin/sh\nexec bwrap ${[...box(path.dirname(program), own, place.wayOut), "--", "/bin/sh", "-c", inside, "_", program].map(quote).join(" ")} "$@"\n`, { mode: 0o700 })
   try {
-    await places
+    await places()
     return await chromium.launchPersistentContext(path.join(own, "data"), {
       executablePath: start, headless: true, chromiumSandbox: true, env: { PATH: process.env.PATH ?? "/usr/bin:/bin" }, timeout: 30_000,
       viewport: { width: 1280, height: 800 }, acceptDownloads: true, downloadsPath: path.join(own, "downloads"),

@@ -15,8 +15,8 @@ export const readers: Record<string, Source> = {
   "application/pdf": { file: new URL("./pdf.ts", import.meta.url), library: pdfjs },
   "application/zip": { file: new URL("./office.ts", import.meta.url), with: new URL("../zip.ts", import.meta.url) },
 }
-/** `f`: a file that has text for bots to read. */
-export const withText = "f.type NOT LIKE 'image/%' AND f.type NOT LIKE 'audio/%' AND f.type NOT LIKE 'video/%'"
+/** `f`: a file that has text for bots to read. A recording has once it is heard, unless the person spoke in it themselves. */
+export const withText = "(f.heard IS 'done' OR (f.type NOT LIKE 'image/%' AND f.type NOT LIKE 'audio/%' AND f.type NOT LIKE 'video/%'))"
 export const isPicture = (type: string) => type.startsWith("image/")
 /** Where the lines of a picture end that begin at `at`: at the next mark that isn't part of them. */
 function linesEnd(jpeg: Buffer, at: number): number {
@@ -46,6 +46,16 @@ export function bare(jpeg: Buffer): { bytes: Buffer; wide: number; high: number 
     at = end
   }
   return undefined
+}
+/** With more points than this, a picture takes too much of a phone to be shown by itself. */
+const mostPoints = 50e6
+/** How large a picture is, for those that browsers show. Undefined if it doesn't say. */
+export function sizeIn(b: Buffer, type: string): { wide: number; high: number } | undefined {
+  const word = (at: number) => b.toString("latin1", at, at + 4)
+  const [wide, high] = type === "image/jpeg" ? Object.values(bare(b) ?? {}).slice(1) as number[]
+    : b.length < 30 ? [] : type === "image/png" ? [b.readUInt32BE(16), b.readUInt32BE(20)] : type === "image/gif" ? [b.readUInt16LE(6), b.readUInt16LE(8)] : type !== "image/webp" ? []
+    : word(12) === "VP8X" ? [b.readUIntLE(24, 3) + 1, b.readUIntLE(27, 3) + 1] : word(12) === "VP8L" ? [(b.readUInt32LE(21) & 0x3fff) + 1, (b.readUInt32LE(21) >>> 14 & 0x3fff) + 1] : word(12) === "VP8 " ? [b.readUInt16LE(26) & 0x3fff, b.readUInt16LE(28) & 0x3fff] : []
+  return wide && high && wide * high <= mostPoints ? { wide, high } : undefined
 }
 /** Kinds that a browser may be told of. Any other is only bytes to it. */
 const known = new Set(["application/pdf", "image/png", "image/jpeg", "image/gif", "image/webp"])
@@ -98,9 +108,11 @@ export async function played(file: string, looks: string): Promise<string> {
       return `${/V_(?:VP|AV1|MPEG|THEORA|MS)/.test(begins) ? "video" : "audio"}/${kind}`
     }
     if (looks !== "video/mp4" && looks !== "video/quicktime") return looks
-    // Such a file is made of boxes, and the one called "moov" says what is in it. It can be the last. In it, each track is a box that says early what it is, before tables that can be long.
+    // Such a file is made of boxes, and the one called "moov" says what is in it. It can be the last. In it, each track says what it is in a box of its own, beside tables that can be long.
     for await (const moov of boxes(0, Infinity)) if (moov.name === "moov") {
-      for await (const track of boxes(moov.at + moov.head, moov.end)) if (track.name === "trak" && /hdlr[^]{8}vide/.test((await read(track.at, Math.min(track.end - track.at, 65_536))).toString("latin1"))) return looks
+      for await (const track of boxes(moov.at + moov.head, moov.end)) if (track.name === "trak")
+        for await (const media of boxes(track.at + track.head, track.end)) if (media.name === "mdia")
+          for await (const says of boxes(media.at + media.head, media.end)) if (says.name === "hdlr" && (await read(says.at + says.head + 8, 4)).toString("latin1") === "vide") return looks
       return "audio/mp4"
     }
     throw new Refused("This recording isn't whole, so nothing can play it.")

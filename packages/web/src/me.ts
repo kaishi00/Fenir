@@ -11,8 +11,13 @@ export type Getting =
   /** Not known yet. `lost`: the server can't be reached. */
   | { at: "looking"; lost: boolean }
   | { at: "in"; me: Me }
+  /** Set up just now, with steps left to do. */
+  | { at: "begins"; me: Me; step: FirstStep }
   /** `ended`: this device was signed out from somewhere else. */
   | { at: "out"; setUp: boolean; ended: boolean }
+
+/** The steps that come once the server is set up, as gate.tsx shows them. */
+export type FirstStep = "first" | "web"
 
 function parseMe(x: unknown): Me {
   const m = object(x, "me")
@@ -28,6 +33,12 @@ export const getting = store<Getting>(saved ? { at: "in", me: saved } : names().
 export const me = (): Me | undefined => { const g = getting.get(); return g.at === "in" ? g.me : undefined }
 wear(saved?.person)
 
+/** Which step someone who just set Fenir up is at, so that loading the page again goes on there. */
+export const firstStep = {
+  of: (m: Me): FirstStep | undefined => read("fenir.first", (x) => { const { person, step } = x as { person?: unknown; step?: unknown }; return person === m.person && (step === "first" || step === "web") ? step : undefined }),
+  set: (m: Me, step: FirstStep) => void kept.set("fenir.first", JSON.stringify({ person: m.person, step })),
+}
+
 /** Everything on this device that belongs to whoever was signed in. Their look isn't secret, and waits for them. */
 function forget(): void {
   kept.drop("fenir.me")
@@ -41,6 +52,7 @@ export function enter(m: Me): void {
   dropStart()
   if (me()?.session !== m.session) entered.times++
   if (me() && me()!.person !== m.person) { forget(); void quiet() }
+  kept.drop("fenir.first")
   kept.set("fenir.me", JSON.stringify(m))
   kept.set("fenir.names", JSON.stringify([m.name, ...names().filter((n) => n !== m.name)].slice(0, 6)))
   wear(m.person)
@@ -64,7 +76,7 @@ function here(setUp: boolean): void {
 }
 
 /** The server is the only one that ends a session. A lost connection doesn't. */
-signedOut.tell = () => { if (me()) leave(true) }
+signedOut.tell = () => { if (me()) leave(true); else if (getting.get().at === "begins") getting.set({ at: "out", setUp: true, ended: true }) }
 export async function signOut(): Promise<void> {
   // First of all, and without a connection too: from here on nothing of theirs comes up on this device.
   const told = telling.get() !== undefined
@@ -125,6 +137,8 @@ export async function look(): Promise<void> {
     const asked = house()
     asked.catch(() => {}) // counts only if nobody is signed in
     const m = await mine
+    const step = m && firstStep.of(m)
+    if (step && getting.get().at !== "in") return getting.set({ at: "begins", me: m, step })
     if (m && getting.get().at !== "in") return enter(m)
     here(await asked)
   } catch {
@@ -139,6 +153,6 @@ export const dropAll = (): void => { for (const n of [...theirs, "fenir.log"]) k
 export const tidy = (): void => { for (const n of theirs) if (read(n, (x) => (x as { person?: string }).person) !== me()?.person) kept.drop(n) }
 
 // Another tab signed out, or signed in as someone else. Starting again leaves nothing of the last person behind.
-addEventListener("storage", (e) => { if (e.key === "fenir.me" && read("fenir.me", parseMe)?.person !== me()?.person) { entered.times++; kept.drop("fenir.log"); location.reload() } })
+addEventListener("storage", (e) => { if (e.key === "fenir.me" && read("fenir.me", parseMe)?.person !== me()?.person) { entered.times++; kept.drop("fenir.log"); if (me() && location.pathname !== "/join") history.replaceState(null, "", "/") /* where they were is theirs too, but for an invitation */; location.reload() } })
 addEventListener("online", () => void look())
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") void look() })

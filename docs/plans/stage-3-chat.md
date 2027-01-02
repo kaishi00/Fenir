@@ -8,7 +8,7 @@ For whoever builds a part. The [plan](https://claude.ai/artifact/5AJY4RY8s2UMoeB
 | 2. Drawing | First, below |
 | 3. Pictures in answers | After pictures in files and page reading in web search |
 | 4. Sound and video | After files. First step below |
-| 5. Files from a bot's working folder | After files that bots make |
+| 5. Files from a bot's working folder | After files that bots make. At the end |
 | 6. Recordings sent to a model as sound | After 4. The first try on Eric's plan needs a separate yes |
 | 7. Pages one can touch | Off until leak tests pass in Safari, Firefox and Chromium, WebRTC included |
 
@@ -82,13 +82,44 @@ Tests: `long-html.test.ts`, `web-pages.test.ts`, `gate/cases/web.ts`, `packages/
 
 # Part 4: Sound and video
 
-First step, sending and playing. What a bot gets of a recording comes next, and until then it gets the name and hears that it can't hear it. The message box says so before one sends.
+First step, sending and playing.
 
 - **Told by the first bytes,** in `packages/protocol/src/media.ts`, by the app and the server alike. As large as the owner allows (`/v1/largest`, in the settings under People; 500 MB at first, or no limit), where other files stay at 25 MB, so a large file has to show what it is with its first piece. Once all is there, `played` in `kept/types.ts` looks whether an MP4 or WebM has a picture or only sound, and reads at most 4 MB for that.
 - **Played from `GET /v1/files/:file/content`,** which answers with the part that is asked for (`Range`). So it plays before all of it has loaded, and one can jump. Nobody but its owner gets any of it, as with every file.
 - **The player is the browser's own.** Only one that is near the screen asks for its length and first picture, and one that starts stops the others.
 - **A file with the least left goes first** when several upload, so a photo doesn't wait for a video. Those of a message that was sent go before the others.
 
-Not yet: what is said in it as text, stills from a video, voice messages. Not tried: Safari and an iPhone, and a real 500 MB file. A browser that can't play a kind offers to download it.
+Not tried: Safari and an iPhone, and a real 500 MB file. A browser that can't play a kind offers to download it.
 
 Tests: `files.test.ts` ("sound and video"), `packages/web/test/files.spec.ts`, `e2e/web-play.test.ts`. The recordings are in `e2e/media/`.
+
+Second step, what is said in it, as text.
+
+- **On Fenir's own computer.** FFmpeg takes the sound out and TinyASR hears it, both as WebAssembly in a closed-off process of their own (`packages/server/src/heard/`): it reads the one file, writes the sound beside it, and has no network. So nothing has to be installed, on any system. Neither comes with Fenir: with the first recording it fetches what it needs, each file pinned by its SHA-256 (`files.ts`). That is about 40 MB, and 30 to 40 MB more for each language. FFmpeg is GPL and runs as a program of its own.
+- **Another recognizer** only has to do what `Hears` in `hearing.ts` says.
+- **As many recordings at once as there is memory for,** and of each person at least one, at low priority. A further one begins while 1 GB is free, which the owner can change or take away in Settings under Models. What somebody just spoke is heard beside them, so a voice message waits for no recording. Only the message with the recording waits for it, and one can go on without. A long one is heard an hour at a time and lets the others go in between, so it can be of any length. What can pass is tried again, later each time up to an hour: a download that failed, a full disk, a program that the system ended for its memory. The recording waits and says so. One that fails three times at the same part, each time with enough memory free, can't be written out.
+- **A video is also seen.** The same decoder takes stills out of it before it is heard: one a second, or spread evenly over a longer one, as many as about 8,000 tokens hold (18 of a wide video), each 768 points at its longer side. They go to the model with the message, like the pictures of it, and it hears which moments they are. They stand in one file beside the video, `<disk>.stills`.
+- **The language** is found among those that the person speaks. The app gives the browser's as a first guess, and Settings has them. One that was heard wrong is heard again as the right one.
+- **A recording is a file:** its bot gets the words with times, as something from outside. **A voice message is the person speaking:** its words are the text of their message, in every way like typed ones. "Edit first" puts them into the message box instead, and the recording goes.
+- The owner can turn it off, which also deletes what was fetched. Then a bot gets the name alone, and the message box says so.
+
+`node scripts/hear.ts en,yue <files>` tries the real programs. Tried on Linux, with M4A, WAV and WebM. Not tried: Safari and an iPhone, Mac, Windows, real English and Mandarin voices. The microphone needs HTTPS or the same computer, as browsers want it.
+
+**More of a video.** With `see_video` (`heard/tool.ts`) a bot gets one moment, 1,280 points at its longer side, or six moments of a stretch side by side in one picture. It takes under a second and doesn't wait for recordings that are being heard. The picture is for that answer only, like one of its browser. The tool is offered only in a chat that has a video, also one that the bot gave or downloaded, and only to a model that is known to see. So other chats pay nothing for it, and a chat's requests begin differently once, when its first video comes.
+
+Tests: `hearing.test.ts`, `authority.test.ts`, `packages/web/test/voice.spec.ts`.
+
+# Part 5: Files from a bot's folder
+
+`run` takes `give`: files of the chat's folder that the person gets below the answer, with the command or alone. So it costs no request more, and a chat without commands pays nothing for it.
+
+- **The bytes go from the runner to the server in pieces,** over the connection for things that are done at once (`hand` in the runner's `jobs.ts`, `fetch` in the server's). They go straight to the disk, so a long video is never in memory. The rest is what a download from a page does too (`got` in `kept/store.ts`). How large it is comes first, so that one without room is refused before it is copied.
+- **Only from that chat's own folder.** A command in a box can put a link there that leads out of it, and can change the folder at any moment, also between a look at a name and opening it. So the file is opened and read in that job's own box (`hand` in the runner's `desk/inside.mts`), where no name leads to anything that the command couldn't read itself. Without a box it is read only where there can be none, and so nothing runs in one. A second name for a file (a hard link) is refused, and the bot is told to copy it. For anything outside, the bot hears only that there is no such file.
+- **Given after a command that ended with 0.** Otherwise the bot is told, and can give it all the same.
+- Any number of files, each as large as the owner lets sound and video be (500 MB until they change it), in the person's own room. The bot is told how to get a larger one: in parts, or with that setting, which can be off. One over 25 MB that is no sound or video is only there to be saved: nobody looks into it.
+- A picture that browsers can show has its size read on the server, so the chat doesn't jump, and is shown as it is. One with more than 50 million points can only be downloaded. Pictures that a page gave show in the same way.
+- Nobody asks first: it is the person's own chat, and the file is copied to them alone.
+- A chat can have its files on several computers. The one that ran its last command is asked first, and one that isn't connected doesn't hide what another has.
+- A file given twice is there twice.
+
+Tests: `packages/server/test/give.test.ts`, `e2e/web-give.test.ts`.

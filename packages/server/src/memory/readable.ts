@@ -24,4 +24,6 @@ export const isHidden = (db: Db, p: { message: string; start: number; length: nu
   db.prepare("SELECT 1 FROM hidden WHERE message = ? AND start < ? AND start + length > ?").get(p.message, p.start + p.length, p.start) !== undefined
 
 /** How often this chat's bot has forgotten something. If it is another number when something comes back, that may hold what is forgotten now. */
-export const forgotIn = (db: Db, chat: string): number => Number(db.prepare("SELECT b.forgot FROM bots b JOIN chats c ON c.bot = b.id WHERE c.id = ?").get(chat)?.forgot ?? 0)
+export const forgotIn = (db: Db, chat: string): number => Number(db.prepare("SELECT sum(b.forgot) AS forgot FROM chats c JOIN bots b ON b.id IN (c.bot, (SELECT giver FROM tasks WHERE chat = c.id)) WHERE c.id = ?").get(chat)?.forgot ?? 0)
+/** That, and how often a skill that this chat has read has changed. */
+export const changesIn = (db: Db, chat: string): number => forgotIn(db, chat) + Number(db.prepare("SELECT skills FROM chats WHERE id = ?").get(chat)?.skills ?? 0)

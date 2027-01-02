@@ -64,7 +64,7 @@ test("the installer's link has the code already, and an old one asks for the new
   expect(new URL(page.url()).pathname + new URL(page.url()).hash).toBe("/")
 })
 
-test("a page that is loaded anew after setting up is the owner's app, and the used code is gone", { tag: "@account.start-link" }, async ({ page, open }) => {
+test("a page that is loaded anew goes on with the set-up, and the used code is gone at the end", { tag: "@account.start-link" }, async ({ page, open }) => {
   await open("set-up", { path: "/start#WRONG-CODE" })
   await page.getByLabel("Name").fill("Ana")
   await secret(page, "Choose a password").fill(password)
@@ -75,6 +75,9 @@ test("a page that is loaded anew after setting up is the owner's app, and the us
   await button(page, "Continue").click()
   await expect(page.getByText("Step 2 of 3")).toBeVisible()
   await page.reload()
+  await expect(page.getByText("Step 2 of 3")).toBeVisible()
+  await button(page, "Later").click()
+  await button(page, "Later").click()
   await expect(page.getByRole("heading", { name: "What’s on your mind, Ana?" })).toBeVisible()
   await expect.poll(() => new URL(page.url()).pathname + new URL(page.url()).hash).toBe("/")
 })
@@ -88,8 +91,9 @@ test("the installer's link works where someone was signed in to the Fenir before
 test("the installer's newer link counts in a page that has the older one open", { tag: "@account.start-link" }, async ({ page, open }) => {
   await open("set-up", { path: "/start#OLD" })
   await page.getByLabel("Name").fill("Ann")
-  await page.evaluate(() => { location.hash = "#WRONG-CODE" })
-  await expect(page.getByLabel("Name")).toHaveValue("") // it began anew
+  await page.evaluate(() => { document.title = "before"; location.hash = "#WRONG-CODE" })
+  await expect(page).not.toHaveTitle("before") // it began anew
+  await expect(page.getByLabel("Name")).toHaveValue("Ann")
   await page.evaluate(() => { location.hash = "#code-1" })
   await page.waitForLoadState()
   await expect(page.getByLabel("Name")).toBeVisible()
@@ -100,6 +104,63 @@ test("the installer's link only leads to signing in once Fenir is set up", { tag
   await open("sign-in", { path: "/start#code-1" })
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible()
   expect(new URL(page.url()).pathname + new URL(page.url()).hash).toBe("/")
+})
+
+test("loading the page again during the set-up goes on at the same step, with what was typed", { tag: "@account.sign-in" }, async ({ page, open }) => {
+  const server = await open("set-up")
+  await page.getByLabel("Set-up code").fill("WRONG-CODE")
+  await button(page, "Continue").click()
+  await page.getByLabel("Name").fill("Ana")
+  await page.reload()
+  await expect(page.getByLabel("Name")).toHaveValue("Ana")
+  await secret(page, "Choose a password").fill(password)
+  await button(page, "Continue").click() // the code came along, or it couldn't be refused
+  await expect(problem(page)).toContainText("This code is wrong or was used")
+  await page.reload()
+  await expect(page.getByLabel("Set-up code")).toHaveValue("WRONG-CODE")
+  await page.getByLabel("Set-up code").fill("code-1")
+  await button(page, "Continue").click()
+  await secret(page, "Choose a password").fill(password)
+  await button(page, "Continue").click()
+  await expect(page.getByRole("heading", { name: "What should answer?" })).toBeVisible()
+  await expect(page.getByText("Do you have a Claude plan?")).toBeVisible()
+  expect(await page.evaluate(() => sessionStorage.getItem("fenir.set-up"))).toBeNull()
+  await page.reload()
+  await expect(page.getByRole("heading", { name: "What should answer?" })).toBeVisible()
+  await button(page, "Later").click()
+  await expect(page.getByRole("heading", { name: "May bots search the web?" })).toBeVisible()
+  await page.reload()
+  await expect(page.getByRole("heading", { name: "May bots search the web?" })).toBeVisible()
+  await button(page, "Later").click()
+  await expect(page.getByRole("heading", { name: "What’s on your mind, Ana?" })).toBeVisible()
+  await page.reload()
+  await expect(page.getByRole("heading", { name: "What’s on your mind, Ana?" })).toBeVisible()
+  expect(server.asked.filter((a) => a === "POST /v1/set-up")).toHaveLength(2)
+})
+
+test("a name from before doesn’t cost what was typed, and a session that ended leads to signing in", { tag: "@account.end-session" }, async ({ page, open }) => {
+  const server = await open("set-up")
+  await page.getByLabel("Set-up code").fill("WRONG-CODE")
+  await button(page, "Continue").click()
+  await page.getByLabel("Name").fill("Ana")
+  await page.evaluate(() => localStorage.setItem("fenir.names", '["Ben"]'))
+  server.slowMs = 400 // until it answers, this looks like a Fenir that is set up
+  await page.reload()
+  await expect(page.getByText("Who’s here?")).toBeVisible()
+  await expect(page.getByLabel("Name")).toHaveValue("Ana")
+  server.slowMs = 0
+  await secret(page, "Choose a password").fill(password)
+  await button(page, "Continue").click()
+  await page.getByLabel("Set-up code").fill("code-1")
+  await button(page, "Continue").click()
+  await secret(page, "Choose a password").fill(password)
+  await button(page, "Continue").click()
+  await expect(page.getByRole("heading", { name: "What should answer?" })).toBeVisible()
+  await page.reload()
+  await expect(page.getByRole("heading", { name: "What should answer?" })).toBeVisible()
+  server.end()
+  await button(page, "Later").click()
+  await expect(page.getByText("This device was signed out. Your chats are safe in Fenir.")).toBeVisible()
 })
 
 test("a server that can’t say who gets the words doesn’t hold up the last step", { tag: "@web.search" }, async ({ page, open }) => {
@@ -193,9 +254,14 @@ test("another tab of the same browser follows when someone else comes in", async
   const other = await context.newPage()
   await other.goto(server.url)
   await expect(other.getByRole("heading", { name: "What’s on your mind, Ana?" })).toBeVisible()
+  // An invitation that is open there stays.
+  const invited = await context.newPage()
+  await invited.goto(`${server.url}/join#code-1`)
+  await expect(invited.getByRole("heading", { level: 1 }).or(invited.getByRole("button")).first()).toBeVisible()
   await settings(page).click()
   await signOut(page)
   await expect(other.getByRole("heading", { name: "Who’s here?" })).toBeVisible()
+  await expect(invited).toHaveURL(/\/join#code-1$/)
 })
 
 test("an invitation greets by name and brings that person in", { tag: "@account.sign-in" }, async ({ page, open }) => {

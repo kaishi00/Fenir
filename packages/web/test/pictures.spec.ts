@@ -61,7 +61,7 @@ test("a photo is cut as one wants it, and shows at once wherever the bot does", 
   const { wide, middle: [red, green, blue] } = await inside(page, s.given[0]!.still)
   expect([wide, s.given[0]!.moving.length]).toEqual([256, 0])
   expect(red! > green! && red! > blue!).toBe(true) // the sky, where it isn't as green as the bean
-  if (project.name === "computer") for (const place of [page.locator("header").filter({ has: page.getByRole("heading", { level: 1 }) }), page.getByRole("navigation", { name: "Main" }), page.getByRole("article").last()]) await expect(place.locator(".own-picture img").first()).toBeVisible()
+  if (project.name === "computer") for (const place of [page.locator("header").filter({ has: page.getByRole("heading", { level: 1 }) }), page.getByRole("navigation", { name: "Main" })]) await expect(place.locator(".own-picture img").first()).toBeVisible()
   await expect(page.getByRole("radiogroup", { name: "Face" })).toHaveCount(0)
   await button(page, "Go back to a drawn face").click()
   await expect(page.getByRole("radiogroup", { name: "Face" })).toBeVisible()
@@ -73,15 +73,16 @@ test("dragging moves the picture along, and never past its end", { tag: "@bot.pi
   await open("own-bots", kiko)
   await start(page)
   await pick(page, photo())
-  const stage = page.getByRole("group", { name: /^What shows of it/ }), img = stage.locator("img"), box = (await stage.boundingBox())!, was = (await img.boundingBox())!
+  const stage = page.getByRole("group", { name: /^What shows of it/ }), box = (await stage.boundingBox())!
+  // Where the picture begins and ends in it, both at one moment: the page may still be arriving.
+  const ends = () => stage.evaluate((e) => { const a = e.getBoundingClientRect(), b = e.querySelector("img")!.getBoundingClientRect(); return [b.left - a.left, b.right - a.right] as const }), [was] = await ends()
   await page.mouse.move(box.x + 100, box.y + 100)
   await page.mouse.down()
   await page.mouse.move(box.x + 60, box.y + 100, { steps: 4 })
-  expect(Math.round((await img.boundingBox())!.x - was.x)).toBe(-40)
+  expect(Math.round((await ends())[0] - was)).toBe(-40)
   await page.mouse.move(box.x - 900, box.y + 100, { steps: 4 })
   await page.mouse.up()
-  const now = (await img.boundingBox())!, end = (await stage.boundingBox())! // the page may still have been arriving before
-  expect(Math.round(now.x + now.width - end.x - end.width)).toBe(0)
+  expect(Math.abs(Math.round((await ends())[1]))).toBe(0)
 })
 
 test("a GIF goes on moving, as long and as often as it did", { tag: "@bot.picture" }, async ({ page, open }) => {

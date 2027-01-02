@@ -1,20 +1,22 @@
 // Making a bot. What is filled in stays on this device until it is made.
 import { most, object, parseBot, personalities, shapes, type Bot, type Choice, type Look } from "@fenir/protocol"
 import { useId, useRef, useState } from "react"
-import { go, place } from "../places.ts"
+import { become } from "../frame/tabs.ts"
 import { NoAnswer } from "../server.ts"
+import { useList } from "../settings/lists.ts"
 import { arrows } from "../settings/settings.tsx"
 import { useGlide } from "../motion.ts"
 import { useStore } from "../store.ts"
 import { OwnPicture } from "../faces/chooser.tsx"
 import { sendPictures, useHasPicture } from "../faces/pictures.ts"
+import { say } from "../words.ts"
 import { Colors, Face, Faces, unused } from "./bot.tsx"
 import { letGoOf, type, useEdit, written } from "./edits.ts"
 import { useBots } from "./lists.tsx"
 import { ModelMenu } from "./model.tsx"
 import { newId } from "../ids.ts"
 import { app, asMe, Over, putBots } from "./state.ts"
-import { costs, hints, Room, tokensIn } from "./texts.tsx"
+import { Costs, hints, tokensIn, useCarried } from "./texts.tsx"
 
 type Start = (typeof personalities)[number]["id"]
 /** `texts`: the starting points as the person wrote over them, so that looking at another one loses nothing. */
@@ -37,12 +39,11 @@ function Form({ bots }: { bots: Bot[] }) {
   useGlide(starts)
   const put = (o: Partial<Draft>) => { setProblem(""); type("new", JSON.stringify({ ...d, ...o })) }
   const start = personalities.find((p) => p.id === d.start) ?? personalities[0], who = d.texts[start.id] ?? start.text, model = d.model ?? bots[0]?.model ?? null, called = d.name.trim()
-  const long = d.instructions.trim().length > most.instructions || who.trim().length > most.personality
+  const carried = useCarried(model), about = useList("profile") ?? ""
   async function make(e: React.FormEvent) {
     e.preventDefault()
     if (busy) return
     if (!called) { setProblem("Give it a name first."); name.current?.focus(); return }
-    if (long) { setProblem("One of the texts is too long."); return }
     setBusy(true)
     setProblem("")
     try {
@@ -63,7 +64,7 @@ function Form({ bots }: { bots: Bot[] }) {
       putBots([bot])
       sendPictures() // which shows already
       letGoOf("new")
-      if (place.get().id === "bot") go({ id: "chat", chat: bot.chat })
+      become({ id: "bot" }, { id: "chat", chat: bot.chat })
     } catch (e) {
       if (e instanceof Over) return
       setProblem(e instanceof NoAnswer ? `${e.message} What you wrote is kept here. Try again when it’s back.` : (e as Error).message)
@@ -79,16 +80,16 @@ function Form({ bots }: { bots: Bot[] }) {
     </div>
     <section className="long"><label className="label" htmlFor={`${id}-what`}>What it’s for</label>
       <textarea id={`${id}-what`} className="input" value={d.instructions} placeholder={hints.instructions} onChange={(e) => put({ instructions: e.target.value })} />
-      <p className="small muted">Its job, in your own words. It can stay empty, and you can change it any time.{d.instructions.length > most.instructions * 0.8 && <> <Room text={d.instructions} max={most.instructions} /></>}</p></section>
+      <p className="small muted">Its job, in your own words. It can stay empty, and you can change it any time.</p></section>
     <section className="long"><h2 className="label" id={`${id}-who`}>Personality</h2>
       <div className="which starts" role="radiogroup" aria-labelledby={`${id}-who`} ref={starts} onKeyDown={arrows}>{personalities.map((p) => { const on = p === start; return <button key={p.id} type="button" className="pick" role="radio" aria-checked={on} tabIndex={on ? 0 : -1} {...(on ? { "data-chosen": "" } : {})} onClick={() => put({ start: p.id })}><b>{p.name}</b><span className="small muted">{p.about}</span></button> })}</div>
       <label className="unseen" htmlFor={`${id}-text`}>Personality, in words</label>
       <textarea id={`${id}-text`} className="input" value={who} placeholder={hints.personality} onChange={(e) => put({ texts: { ...d.texts, [start.id]: e.target.value } })} />
-      <p className="small muted">This is what it reads about itself. Write over anything. <Room text={who} max={most.personality} /></p></section>
+      <p className="small muted">This is what it reads about itself. Write over anything.</p></section>
     <section><h2 className="label">Model</h2>
       <div className="all-models"><ModelMenu bot={undefined} chat={undefined} picked={model} goes="for everything with this bot" side="left" onPick={(m) => put({ model: m })} onProblem={setModelProblem} /></div>
       <p className="problem small" role="alert">{modelProblem}</p></section>
-    <div className="make-end"><button className="button first" aria-disabled={busy}>{busy ? "Making it" : called ? `Make ${called}` : "Make it"}</button><p className="small muted">{costs(tokensIn(d.instructions, who))}</p></div>
+    <div className="make-end"><button className="button first" aria-disabled={busy}>{busy ? "Making it" : called ? `Make ${called}` : "Make it"}</button><p className="small muted"><Costs here={tokensIn(d.instructions, who)} others={tokensIn(about)} of={carried} bot={called || say("This bot", "one that has no name yet")} /></p></div>
     <p className="problem" role="alert">{problem}</p>
   </form>
 }

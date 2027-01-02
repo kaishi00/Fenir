@@ -65,8 +65,9 @@
       },
       "notices": true,
       "web": true,
-      "browser": false,
-      "commands": "contained"
+      "browser": true,
+      "commands": "contained",
+      "administers": false
      }
     ]
    }
@@ -189,7 +190,8 @@
      "has": 0,
      "created": 1767604020000,
      "state": "arriving",
-     "chats": []
+     "chats": [],
+     "bots": []
     }
    }
   },
@@ -218,7 +220,8 @@
      "has": 1520,
      "created": 1767604020000,
      "state": "reading",
-     "chats": []
+     "chats": [],
+     "bots": []
     }
    }
   },
@@ -253,7 +256,8 @@
      "has": 1520,
      "created": 1767604020000,
      "state": "ready",
-     "chats": []
+     "chats": [],
+     "bots": []
     }
    }
   },
@@ -596,7 +600,8 @@
      "has": 0,
      "created": 1767604260000,
      "state": "arriving",
-     "chats": []
+     "chats": [],
+     "bots": []
     }
    }
   },
@@ -646,7 +651,8 @@
      "created": 1767604260000,
      "state": "failed",
      "problem": "Fenir can't read this kind of file. PDF, Word (.docx), Excel (.xlsx), pictures (JPEG, PNG, GIF, WebP and HEIC), sound, video, text, Markdown, tables as CSV, code and web pages work.",
-     "chats": []
+     "chats": [],
+     "bots": []
     }
    }
   },
@@ -670,7 +676,8 @@
      "has": 0,
      "created": 1767604440000,
      "state": "arriving",
-     "chats": []
+     "chats": [],
+     "bots": []
     }
    }
   },
@@ -699,7 +706,8 @@
      "has": 27,
      "created": 1767604440000,
      "state": "reading",
-     "chats": []
+     "chats": [],
+     "bots": []
     }
    }
   },
@@ -734,7 +742,8 @@
      "has": 27,
      "created": 1767604440000,
      "state": "ready",
-     "chats": []
+     "chats": [],
+     "bots": []
     }
    }
   },
@@ -1007,6 +1016,12 @@
       "state": "ready",
       "chats": [
        "chat-2"
+      ],
+      "bots": [
+       {
+        "id": "bot-1",
+        "given": false
+       }
       ]
      },
      {
@@ -1019,6 +1034,12 @@
       "state": "ready",
       "chats": [
        "chat-2"
+      ],
+      "bots": [
+       {
+        "id": "bot-1",
+        "given": false
+       }
       ]
      }
     ],
@@ -1043,6 +1064,12 @@
       "state": "ready",
       "chats": [
        "chat-2"
+      ],
+      "bots": [
+       {
+        "id": "bot-1",
+        "given": false
+       }
       ]
      },
      {
@@ -1054,7 +1081,8 @@
       "created": 1767604260000,
       "state": "failed",
       "problem": "Fenir can't read this kind of file. PDF, Word (.docx), Excel (.xlsx), pictures (JPEG, PNG, GIF, WebP and HEIC), sound, video, text, Markdown, tables as CSV, code and web pages work.",
-      "chats": []
+      "chats": [],
+      "bots": []
      },
      {
       "id": "file-1",
@@ -1066,6 +1094,12 @@
       "state": "ready",
       "chats": [
        "chat-2"
+      ],
+      "bots": [
+       {
+        "id": "bot-1",
+        "given": false
+       }
       ]
      }
     ],
@@ -1090,6 +1124,12 @@
       "state": "ready",
       "chats": [
        "chat-2"
+      ],
+      "bots": [
+       {
+        "id": "bot-1",
+        "given": false
+       }
       ]
      }
     ],
@@ -1235,6 +1275,12 @@
       "state": "ready",
       "chats": [
        "chat-2"
+      ],
+      "bots": [
+       {
+        "id": "bot-1",
+        "given": false
+       }
       ]
      },
      {
@@ -1246,7 +1292,8 @@
       "created": 1767604260000,
       "state": "failed",
       "problem": "Fenir can't read this kind of file. PDF, Word (.docx), Excel (.xlsx), pictures (JPEG, PNG, GIF, WebP and HEIC), sound, video, text, Markdown, tables as CSV, code and web pages work.",
-      "chats": []
+      "chats": [],
+      "bots": []
      },
      {
       "id": "file-1",
@@ -1258,6 +1305,12 @@
       "state": "ready",
       "chats": [
        "chat-2"
+      ],
+      "bots": [
+       {
+        "id": "bot-1",
+        "given": false
+       }
       ]
      }
     ],
@@ -1343,7 +1396,8 @@
       "created": 1767604260000,
       "state": "failed",
       "problem": "Fenir can't read this kind of file. PDF, Word (.docx), Excel (.xlsx), pictures (JPEG, PNG, GIF, WebP and HEIC), sound, video, text, Markdown, tables as CSV, code and web pages work.",
-      "chats": []
+      "chats": [],
+      "bots": []
      },
      {
       "id": "file-1",
@@ -1355,6 +1409,12 @@
       "state": "ready",
       "chats": [
        "chat-2"
+      ],
+      "bots": [
+       {
+        "id": "bot-1",
+        "given": false
+       }
       ]
      }
     ],
@@ -1397,6 +1457,12 @@
       "state": "ready",
       "chats": [
        "chat-2"
+      ],
+      "bots": [
+       {
+        "id": "bot-1",
+        "given": false
+       }
       ]
      }
     ],
@@ -1439,7 +1505,8 @@
       "created": 1767604260000,
       "state": "failed",
       "problem": "Fenir can't read this kind of file. PDF, Word (.docx), Excel (.xlsx), pictures (JPEG, PNG, GIF, WebP and HEIC), sound, video, text, Markdown, tables as CSV, code and web pages work.",
-      "chats": []
+      "chats": [],
+      "bots": []
      },
      {
       "id": "file-1",
@@ -1449,7 +1516,13 @@
       "has": 1520,
       "created": 1767604020000,
       "state": "ready",
-      "chats": []
+      "chats": [],
+      "bots": [
+       {
+        "id": "bot-1",
+        "given": true
+       }
+      ]
      }
     ],
     "next": null

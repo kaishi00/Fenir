@@ -6,6 +6,7 @@ import { openEndpoint, providers, type Asker, type Endpoint } from "@fenir/engin
 import { parseAsked, parseSpent, type Asked, type Part, type Tokens } from "@fenir/protocol"
 import { provider } from "../../../e2e/provider.ts"
 import { until } from "../../runner/test/helpers.ts"
+import { spent } from "../src/tokens.ts"
 import { app, type App, type Device } from "./app.ts"
 import { json } from "./openai.ts"
 
@@ -29,7 +30,7 @@ describe("counts", { tags: ["tokens.every-request"] }, () => {
       await a.ok(ana, "PATCH", `/v1/chats/${chat}`, { model: { account, model: "small" } })
       let sent = 0
       const last = async () => { const all = await asked(a, ana, chat); assert.equal(all.length, sent); return all[0]!.count }
-      const ends = async (text: string) => { await a.send(ana, chat, text); const m = await a.answered(ana, chat); sent++; const count = await last(); assert.deepEqual(m.count ?? null, count, text); return count }
+      const ends = async (text: string) => { await a.send(ana, chat, text); const m = await a.troubled(ana, chat); sent++; const count = await last(); assert.deepEqual(m.count ?? null, count, text); return count }
       const long = "This is what arrived of it, and it is long enough to count."
 
       assert.deepEqual(await ends(`say ${long}`), { kind: "final", tokens: { input: 20, output: 15, cached: 5 } })
@@ -106,6 +107,31 @@ describe("counts", { tags: ["tokens.every-request"] }, () => {
       ["chat", { parts: { rules: 450, tools: 250, chat: 600 }, split: 1300, told: 1070, thought: 30 }],
       ["task", { parts: { rules: 20, chat: 20 }, split: 40, told: 40, thought: 0 }],
     ])
+  })
+
+  test("years of them come by the person's own months, and add up to what the days do", async (t) => {
+    const a = await app(t), ana = a.person("Ana", "owner"), ben = a.person("Ben"), at = Date.UTC(2023, 11, 31, 23, 30)
+    for (let i = 0; i < 60; i++) row(a, ana, { started: at + i * 20 * 24 * hour, tokens: { input: 100 + i, output: 1, cached: i }, parts: { rules: 1, chat: 2 } })
+    const days = await totals(a, ana), months = await totals(a, ana, "since=0&by=month"), input = (all: typeof days) => all.reduce((n, d) => n + d.totals.final.input, 0)
+    assert.equal(months.at(-1)!.day, "2023-12")
+    assert.equal(new Set(months.map((m) => m.day)).size, months.length)
+    assert.deepEqual(months.map((m) => m.day), months.map((m) => m.day).sort().reverse(), "the last one first")
+    assert.ok(months.length < days.length && input(months) === input(days) && input(days) === 60 * 100 + 59 * 30)
+    assert.equal(months.reduce((n, m) => n + m.made.split, 0), input(days))
+    assert.equal((await totals(a, ana, "since=0&by=month&zone=Europe/Berlin")).at(-1)!.day, "2024-01", "it was the new year there")
+    assert.deepEqual(await totals(a, ben, "since=0&by=month"), [], "another person's are theirs")
+    assert.equal((await a.call(ana, "GET", "/v1/tokens?since=0&by=week")).status, 400)
+  })
+
+  test("adding up years of them lets everything else go on meanwhile", async (t) => {
+    const a = await app(t), ana = a.person("Ana", "owner")
+    for (let i = 0; i < 100; i++) row(a, ana, { started: Date.UTC(2024, 0, 1) + i * 7 * 24 * hour, tokens: { input: 1, output: 1, cached: null } })
+    let turns = 0, done = false
+    const count = () => { turns++; if (!done) setImmediate(count) }
+    setImmediate(count)
+    assert.equal((await spent(space(a, ana), 0, "UTC", "month")).reduce((n, m) => n + m.totals.final.input, 0), 100)
+    done = true
+    assert.ok(turns > 20, `${turns}`)
   })
 
   test("a chat's requests come a page at a time, and its totals stay when it is deleted", async (t) => {

@@ -42,7 +42,7 @@ export function openReach(home: Home, o: { reach: () => Reach; fenir: () => Feni
           return nameOf(host!) === nameOf(name) && (at === undefined ? port === 80 || port === 443 : port === Number(at))
         })
         if (itself && administer) return false
-        if (level === "closed") return itself || await home.has(address) // Fenir can have a name on the internet
+        if (level === "closed") return itself || await home.has(address, name, port) // Fenir can have a name on the internet
         return itself || (level === "others" && its)
       } catch { return true }
     },

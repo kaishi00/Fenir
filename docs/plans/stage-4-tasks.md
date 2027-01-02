@@ -10,9 +10,9 @@ Eric approved the plan on 2026-12-30. Runs with real models and installs on Eric
 | --- | --- | --- |
 | 1. Tasks on the server | First | Built, see below |
 | 2. Commands with approvals | After the isolation work has its own account for commands and its box on Linux | Built, see below |
-| 3. Coding in a repository | After 2 | |
-| 4. Screens | After 1 | Built, see below. Commands have theirs, and changes to code get theirs with that part |
-| 5. SSH | After 2 | |
+| 3. Coding in a repository | After 2 | Built, see below |
+| 4. Screens | After 1 | Built, see below. Commands and code have theirs with their own parts |
+| 5. SSH | After 2 | [Section 5](#5-other-machines-over-ssh) |
 | 6. Mac and Windows as extra computers, optional | After 3 | |
 | 7. Tried with real models | After 4, with Eric's yes to its tokens | |
 
@@ -76,7 +76,7 @@ The person changes both numbers of tokens, or takes them away, for one of them o
 | `GET /v1/tasks` | `before`, `bot`, `from`, `words`, `open`. Says `atOnce` too |
 | `PUT /v1/tasks/at-once` | `n` |
 | `PATCH /v1/tasks/budget` | `one` and `together`, in tokens, or null for no limit. Counts for the next ones, and for those that there are, unless the person gave them a number of their own |
-| `POST /v1/tasks` | `id`, `from`, `goal`, `title`, `most`. The same ID never starts two |
+| `POST /v1/tasks` | `id`, `from`, `goal`, `title`, `most`, `skills`. The same ID never starts two |
 | `PATCH /v1/tasks/:task` | `most` |
 | `POST /v1/tasks/:task/stop` | |
 
@@ -91,7 +91,7 @@ Reading a task, writing to it, its model and deleting it go through the routes o
 - **A command's output of up to 8,000 bytes goes to the model unchanged.** A longer one is shortened once, and its first lines say how much is shown, the code to read on with, and whether reading on is needed or what was left out only repeats what is shown. What was too long to keep is named with its line numbers, there and in every search. Both are Eric's points. Part 7 counts how often a model reads on and how long it takes, against the full output, before the wording is settled.
 - **The command tool waits a moment for the whole output.** `commands.queue` takes the chat, and `commands.view` gives the reading code at once and, after the end, `whole`: `shown`, `coming`, `saved` or `lost`. The result itself has only the beginning and the end of a longer output, so the shortened text is made from the saved one. `lost` is for good, and the bot is told so.
 - **What was forgotten:** a report repeats a task's words, and a title can say what the task is about. So a report is made from what models may still read, and a title that names it hides all of the goal. Something new that repeats a task's words has to go through `readable` or `titleFor` too.
-- **Skills:** the list of a bot's skills goes into `taskSystem` as it does into `systemOf`.
+- **Skills:** the list of a bot's skills is in `taskSystem` as it is in `systemOf`. `work: "learning"` on a tool gives it to a task only while it answers `/learn`, see [stage-3-skills.md](stage-3-skills.md), part C.
 
 ### Tests
 
@@ -114,7 +114,7 @@ Reading a task, writing to it, its model and deleting it go through the routes o
 | The setting, for each bot | Asks | Reaches |
 | --- | --- | --- |
 | `off` | | It has no such tool |
-| `contained`, which every bot starts with | Before a site that isn't allowed yet | The folder of its chat, and sites that were allowed |
+| `contained`, which every bot starts with | Before an address in the home, and before each site while the bot may not use the web | The folder of its chat, public sites while the bot may use the web, and what was allowed |
 | `ask`, only for the owner's | Before every command that isn't always allowed | All that the owner's account on that computer can |
 | `trusted`, only for the owner's | Never | The same |
 
@@ -147,6 +147,43 @@ Reading a task, writing to it, its model and deleting it go through the routes o
 - [x] In its box a real command changes nothing outside its folder.
 - [ ] With real models: whether they read on when it is needed. That is part 7.
 
+## 3. Coding in a repository
+
+| Where | What |
+| --- | --- |
+| `packages/server/src/code/work.ts` | The records: repositories, and for each task its copy. It decides when one is made, cleared and made again, and who may do what with the changes |
+| `packages/server/src/code/adding.ts` | How a bot gets to a repository that isn't there yet, and when it asks |
+| `packages/server/src/code/tools.ts` | What a bot has in such a task, and nowhere else: `read_file`, `search_files`, `edit_file`, `write_file` and `repository` |
+| `packages/runner/src/code.ts` | Git, as the account that runs that person's commands. It keeps a store of its own for each repository |
+| `packages/runner/src/desk/` | A small helper in the box that touches the files of a copy |
+| `packages/web/src/chats/code.tsx`, `settings/repositories.tsx` | The changes beside a task with "Looks good", and the repositories |
+
+### Rules
+
+- **Nothing outside the box runs Git in a copy.** The helper in the box puts the changes in a bundle, and the runner reads that into its own store, with hooks and filters off. What stands in a copy is only data there.
+- **A state has a name:** the commit that all of it comes to, with what wasn't committed. The list, each file, a question and "Looks good" say which one they mean. If there is another by then, nothing is done. A question about a push names the address where it goes at that moment, and the yes is for that one.
+- **Asked again, nothing is done twice.** Bringing in, pushing, opening and merging first look whether it was done.
+- **The owner's own folder** changes only by a merge that Git itself calls safe. Else the branch is brought in, and the person hears why. Their own hooks don't run. If their settings have Git run programs on files, only the branch is brought in too.
+- **Files need no question,** whatever is chosen for commands, because they are touched in the box. The set-up command runs once for each copy, without a question: outside the box only for a bot that may do everything without asking, because it runs what is in the repository and the bot can have changed that. If it fails the bot hears that and goes on.
+- **Sites of a repository** need no question in its tasks. Each begins with the usual registries of packages. They are what its commands and its set-up command reach while the bot may not use the web. With the web, all public sites are open anyway.
+- **After 14 days** without use a copy goes, to save room on the disk, once all changes to the code were saved. Files that Git ignores aren't saved, and the bot is told so. Each repository has its own number of days, and without one its copies stay as long as their tasks. The next message makes it again, from what was saved, or from the newest state if all of it was brought in or merged.
+- **Members and guests** add addresses only, get their changes as a download, and never push.
+- **A bot adds a repository itself if the person named it** (Eric, 2027-01-01): its folder or address stands in their own words in that chat. One that it has from a page, a file or its own guess needs their yes first, unless the bot may do everything without asking. Nothing is read there before that. An address that is there already, however it is written, is used as it is.
+
+### Left open
+
+- Files that Git LFS keeps elsewhere, and submodules, aren't fetched into a copy.
+- What GitHub's checks say of a pull request doesn't wake the bot.
+- A pull request is opened with the program `gh` on Fenir's computer. Without it the person gets a link that opens one.
+
+### Tests
+
+- [x] Two tasks change one repository at once, and its folder stays as it was until "Looks good". `packages/server/test/code.test.ts`, `e2e/web-code.test.ts`
+- [x] One whose copy was cleared goes on with all its changes.
+- [x] Hooks, settings, filters and links that were planted in a copy do nothing outside it. `packages/runner/test/code.test.ts`
+- [x] Nobody reaches another person's repository, copy or changes. `gate/cases/code.ts`
+- [ ] With the real GitHub, and with real models. That is part 7.
+
 ## 4. Screens
 
 `packages/web/src/chats/tasks.tsx` has all of it.
@@ -157,3 +194,47 @@ Reading a task, writing to it, its model and deleting it go through the routes o
 - **`status.tsx` alone picks a sign,** also for tasks (`taskSays`).
 - **Saved on the device:** the tasks that were loaded stay, as chats do. After everything had to be loaded again, a page of the list says which of them are gone (`putTasks`).
 - **New things that a task shows,** such as changes to code, go into the task's own chat or its profile (`AboutTask`), not into the list.
+
+## 5. Other machines over SSH
+
+| Where | What |
+| --- | --- |
+| `packages/runner/src/ssh.ts` | How a machine is reached and looked at, Fenir's own key, and what the owner's SSH settings suggest |
+| `packages/runner/src/far.ts` | One command there: started once, followed, and its result picked up |
+| `packages/server/src/machines.ts` | The machines that the owner added. `command-tool.ts` asks before a command there |
+| `packages/web/src/settings/machines.tsx` | Adding, looking again, confirming another identity and removing |
+
+### Rules
+
+- **Only the owner has machines.** `machines.ts` gives nobody else any, `limits.ts` refuses the command, and a runner for everyone else refuses it too.
+- **Keys stay with the runner on Fenir's own computer.** It uses the owner's SSH as it is. When none of their keys is let in, it makes one of its own in its folder and gives the line to add. The server only has a machine's address and its public key.
+- **A machine has to show the key that the owner saw,** whatever else that computer's SSH knows of its name. Another key gets no command until the owner confirms exactly that one.
+- **Fenir's own computer can be one of them** (Eric, 2027-01-01), for bots that may run commands outside the box there, which is the same setting as without SSH. It can be another account, such as root, so the page says what that means. A bot that stays in the box has no use of it, also where "always" was given before, and where Fenir and its commands have one account it can't be added. It is known by its SSH key, looked at when it is added and when another identity is confirmed.
+- **A command goes on there by itself** in `~/.fenir/commands/<its ID>`. Every connection tries to start it, and the folder `run` in there, which can be made only once, lets one start count. Its time limit is kept there too.
+- **Nothing is started again on a guess.** `sent.json` is written before anything goes there, with which start of the machine it was. If `run` is gone after that, though it was seen there or the machine started anew meanwhile, how it ended is unknown, and the person is asked. `run` is on the disk there before the command begins.
+- **A machine that is away ends nothing.** Fenir tries again, later each time. What wasn't sent begins once the machine is back, if the person still allows it: the runner asks the server again at that moment. What was sent is picked up whenever that is. Only another identity ends it, or the person.
+- **A stop stays** until the machine says that it is over there, also after Fenir started anew. The card says that it isn't confirmed. The person can stop waiting for it: then how it ended is unknown, and Fenir still goes on trying.
+- **A folder there goes only once its result is saved here.** If the connection is lost just then, the next command there removes it.
+- **A runner that comes back** gives such a command a new holder, which follows it. One that wasn't seen there yet could still start, so the server is asked first.
+- **A machine without an ordinary shell,** such as a router, gets the command as it is, and only once it let Fenir in and the server said then that it still may run. If the connection is lost there, how it ended is unknown. SSH sends such a command as soon as it is let in, so it connects only to Fenir's own process (`between.ts`), which passes on what it can show to be from before that and holds back the rest until the server answered. Without that process there is no connection, and if it can't tell, such as with a full disk, it holds back too.
+- **A question names the machine and shows the command.** "Always on this machine" counts for one bot until it is taken back or the machine is removed.
+
+### Values
+
+Between two tries 1, 2, 4 seconds and so on, at most a minute, without an end. There the machine says something at least every ten seconds, and a connection that is silent for a minute is made anew.
+
+### Left open
+
+- No passwords: a command that asks for one fails, as `sudo` does. A key with a passphrase works only with an agent that the runner can reach.
+- A machine that ends everything of an account when its last connection closes ends such a command too. Then how it ended is unknown.
+- `pull`, `push` and files between the two computers have no tool. A bot uses commands for them.
+
+### Tests
+
+- [x] The connection cut at many moments, Fenir started again, a holder killed: it runs once and its result comes. `packages/runner/test/machines.test.ts`, `packages/server/test/machines.test.ts`, `e2e/web-machines.test.ts`
+- [x] Another identity, a machine that is away before the command is sent, while it runs and while it is to be stopped, and a folder that is gone there or has lost its `run`, as after a power cut.
+- [x] Nobody but the owner reaches a machine or hears of one. `gate/cases/machines.ts`
+- [x] Tried by hand with BusyBox in place of the usual programs, as many a NAS has them, and without `setsid`, as on a Mac.
+- [x] From a real PC to a real Mac, by `scripts/stage4/other-machine.ts`: ten minutes long, with the connection cut twice and Fenir started again meanwhile.
+- [x] That Mac started anew while a command ran: it ran once, and its end is unknown.
+- [ ] With a real NAS.

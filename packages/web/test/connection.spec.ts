@@ -1,5 +1,5 @@
 // What someone notices of a slow connection, or of none.
-import { answers, atHome, box, button, chat, expect, listens, lists, says, sent, settings, tab, test, write } from "./app.ts"
+import { answers, atHome, box, button, chat, expect, listens, lists, password, says, secret, sent, settings, tab, test, write } from "./app.ts"
 
 const inChat = { signedIn: true, after: "POST /v1/chats/chat-2/messages", path: "/chat/chat-2" }
 const saved = (page: import("@playwright/test").Page) => page.evaluate(() => new Promise<unknown[]>((done) => { const r = indexedDB.open("fenir"); r.onsuccess = () => { if (!r.result.objectStoreNames.contains("saved")) return done([]); const k = r.result.transaction("saved").objectStore("saved").getAllKeys(); k.onsuccess = () => { r.result.close(); done(k.result) } } }))
@@ -30,10 +30,14 @@ test("the saved copy is there at once with a server that takes 3 seconds, and wh
 test("a message is in the chat at once, waits without a connection, and arrives once", { tag: "@app.slow-connection" }, async ({ page, open }) => {
   const server = await open("first-chat", { ...inChat, after: "PATCH /v1/chats/chat-2" })
   await expect(answers(page)).toHaveCount(1)
-  server.slowMs = 1500
+  // The server has it only once both were seen, so neither can come from its answer.
+  const seen = Promise.withResolvers<void>()
+  await page.route("**/v1/chats/chat-2/messages", async (r) => { await seen.promise; await r.fallback() })
   await write(page, "And again?")
-  await expect(chat(page).getByText("Sending")).toBeVisible({ timeout: 500 })
   await expect(chat(page).getByText("And again?").first()).toBeVisible()
+  await expect(chat(page).getByText("Sending")).toBeVisible()
+  expect(server.asked).not.toContain("POST /v1/chats/chat-2/messages")
+  seen.resolve()
   await expect(answers(page)).toHaveCount(2)
   expect(server.asked.filter((a) => a === "POST /v1/chats/chat-2/messages")).toHaveLength(1)
   expect(server.zones).toEqual([await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone)]) // so the model knows which day it is there
@@ -245,6 +249,17 @@ test("what an older version left out also comes back in a chat that is opened on
   await expect(its.first()).toBeVisible()
 })
 
+/** A new version, until the browser has changed to it, which it does in its own time. */
+async function comes(page: import("@playwright/test").Page, server: { newer?: boolean }): Promise<void> {
+  test.setTimeout(45_000)
+  server.newer = true
+  await page.evaluate(async () => {
+    navigator.serviceWorker.addEventListener("controllerchange", () => { (window as any).came = true })
+    await (await navigator.serviceWorker.getRegistration())!.update()
+  })
+  await page.waitForFunction(() => (window as any).came, null, { timeout: 25_000 })
+}
+
 test.describe("with the app kept on the device", () => {
   test.use({ serviceWorkers: "allow" })
   test("Fenir opens at once when the server takes 3 seconds for everything, and without one", { tag: "@app.saved-copy" }, async ({ page, open }) => {
@@ -309,7 +324,11 @@ test.describe("with the app kept on the device", () => {
   for (const writes of [false, true]) test(`back after ten minutes, a page ${writes ? "with something half written stays as it is" : "moves to a new version"}`, { tag: "@app.saved-copy" }, async ({ page, open }) => {
     const server = await open("reminders", { signedIn: true, after: "POST /v1/schedules/schedule-2/answer", path: "/coming-up" }), old = () => page.evaluate(() => (window as any).old === true).catch(() => true), words = page.getByLabel("What to remind you of")
     await button(page, "Add a reminder").click()
-    if (writes) await words.pressSequentially("Water the")
+    if (writes) {
+      await words.pressSequentially("Water the")
+      // A field that one wrote in later, and that is gone again.
+      await page.evaluate(() => { const e = document.body.appendChild(document.createElement("input")); e.dispatchEvent(new Event("input", { bubbles: true })); e.remove() })
+    }
     await page.waitForFunction(() => navigator.serviceWorker.controller !== null)
     await page.evaluate(() => { (window as any).old = true; navigator.serviceWorker.addEventListener("controllerchange", () => { (window as any).came = true }) })
     server.newer = true
@@ -329,6 +348,77 @@ test.describe("with the app kept on the device", () => {
     await expect(words).toHaveValue("Water the")
     await page.getByRole("link", { name: "Home", exact: true }).click()
     await expect.poll(old).toBe(false)
+  })
+  for (const step of ["first", "set-up", "web", "in"] as const) test(`a new version that came while someone is setting Fenir up opens ${{ first: "after the code", "set-up": "once the server is set up", web: "before the last step", in: "on coming in" }[step]}`, { tag: "@app.saved-copy" }, async ({ page, open }) => {
+    const server = await open("set-up"), old = () => page.evaluate(() => (window as any).old === true).catch(() => true), note = page.getByText("Fenir was updated, and this page is still the old version.")
+    const comes = async () => {
+      await page.waitForFunction(() => navigator.serviceWorker.controller !== null)
+      await page.evaluate(() => { (window as any).old = true })
+      server.newer = true
+      await page.evaluate(async () => { await (await navigator.serviceWorker.getRegistration())!.update() })
+      await expect(note).toBeVisible()
+      expect(await old()).toBe(true)
+    }
+    await page.getByLabel("Set-up code").fill("WRONG-CODE")
+    if (step === "first") { await comes(); await button(page, "Continue").click(); return expect.poll(old).toBe(false) }
+    await button(page, "Continue").click()
+    await page.getByLabel("Name").fill("Ana")
+    await secret(page, "Choose a password").fill(password)
+    await button(page, "Continue").click()
+    await page.getByLabel("Set-up code").fill("code-1")
+    await button(page, "Continue").click()
+    await secret(page, "Choose a password").fill(password)
+    if (step === "set-up") await comes()
+    await button(page, "Continue").click()
+    if (step === "set-up") return expect.poll(old).toBe(false)
+    await expect(page.getByRole("heading", { name: "What should answer?" })).toBeVisible()
+    if (step === "web") await comes()
+    await button(page, "Later").click()
+    if (step === "web") return expect.poll(old).toBe(false)
+    await expect(page.getByRole("heading", { name: "May bots search the web?" })).toBeVisible()
+    await comes()
+    await button(page, "Later").click()
+    await expect.poll(old).toBe(false)
+  })
+  test("where a page can’t move to a new version by itself, it says so, and asks before something half written is lost", { tag: "@app.saved-copy" }, async ({ page, open }) => {
+    const server = await open("reminders", { signedIn: true, after: "POST /v1/schedules/schedule-2/answer", path: "/coming-up" }), old = () => page.evaluate(() => (window as any).old === true).catch(() => true)
+    await button(page, "Add a reminder").click()
+    await page.getByLabel("What to remind you of").pressSequentially("Water the")
+    await page.waitForFunction(() => navigator.serviceWorker.controller !== null)
+    await page.evaluate(() => { (window as any).old = true })
+    await expect(page.getByText("Fenir was updated")).toHaveCount(0)
+    await comes(page, server)
+    await button(page, "Load the new version").click()
+    await expect(page.getByText("What you haven’t finished on this page would be lost.")).toBeVisible()
+    await expect(page.getByLabel("What to remind you of")).toHaveValue("Water the")
+    expect(await old()).toBe(true)
+    await button(page, "Load it anyway").click()
+    await expect.poll(old).toBe(false)
+  })
+  test("the new version waits for a request that is on its way, and the set-up goes on behind it", { tag: "@app.saved-copy" }, async ({ page, open }) => {
+    const server = await open("set-up"), old = () => page.evaluate(() => (window as any).old === true).catch(() => true), answer = Promise.withResolvers<void>()
+    await page.getByLabel("Set-up code").fill("WRONG-CODE")
+    await button(page, "Continue").click()
+    await page.getByLabel("Name").fill("Ana")
+    await secret(page, "Choose a password").fill(password)
+    await button(page, "Continue").click()
+    await page.getByLabel("Set-up code").fill("code-1")
+    await button(page, "Continue").click()
+    await secret(page, "Choose a password").fill(password)
+    await button(page, "Continue").click()
+    await button(page, "Later").click()
+    await page.route("**/v1/web", async (r) => { if (r.request().method() === "PUT") await answer.promise; await r.fallback() })
+    await page.waitForFunction(() => navigator.serviceWorker.controller !== null)
+    await page.evaluate(() => { (window as any).old = true })
+    await button(page, "Turn it on").click()
+    await comes(page, server)
+    await button(page, "Load the new version").click()
+    await expect(button(page, "Loading the new version")).toBeVisible()
+    await page.waitForTimeout(300)
+    expect(await old()).toBe(true)
+    answer.resolve()
+    await expect.poll(old).toBe(false)
+    expect(await page.evaluate(() => [!!localStorage.getItem("fenir.me"), localStorage.getItem("fenir.first")])).toEqual([true, null])
   })
   test("a newer version that already came opens without waiting for another", async ({ page, open }) => {
     const server = await open("first-chat", { ...inChat, path: "/settings/account" })

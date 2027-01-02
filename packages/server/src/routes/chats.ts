@@ -33,6 +33,7 @@ route("chat-change", "PATCH", "/v1/chats/:chat", (c) => {
   const how = model === undefined ? {} : { model, ...c.answers.checkModel(a, c.params.chat!, model) }
   const chat = c.chats.change(a, c.params.chat!, { ...title, ...how })
   if (chat.next) c.reader.look(a, chat.id)
+  c.answers.chose(a, chat.id)
   if (model !== undefined) c.pins.used(a, chat.next ? c.chats.wouldUse(a, chat.id, chat.next.model) : c.chats.modelOf(a, chat.id)) // which is its bot's again, if it has none of its own now
   return { chat }
 })
@@ -41,8 +42,9 @@ route("chat-remove", "DELETE", "/v1/chats/:chat", async (c) => {
   const a = account(c), chat = c.params.chat!, keep = c.query.get("files") === "keep", all = [chat, ...c.chats.tasksOf(a, chat)], gone = () => {
     for (const x of all) c.answers.drop(a, x)
     c.browser.gone(a)
+    if (coded) c.work.gone(a)
     c.tasks.next(a) // it can be one that others waited for
-  }
+  }, coded = all.some((x) => c.work.of(a, x))
   if (c.query.get("forget") === "true") {
     const problem = await c.memory.removeWith(a, chat, gone, keep)
     return problem === undefined ? undefined : { problem }
@@ -58,11 +60,13 @@ route("messages", "GET", "/v1/chats/:chat/messages", (c) => c.chats.messages(acc
 route("chat-command-stop", "POST", "/v1/chats/:chat/commands/:id/stop", (c) => {
   const a = account(c)
   c.chats.get(a, c.params.chat!)
-  c.commands.requestStop(a, c.params.id!, c.params.chat!)
+  // `wait`: false once the person doesn't wait any more for a machine that is away to say that it did.
+  if ((c.body as { wait?: unknown } | undefined)?.wait === false) c.commands.giveUp(a, c.params.id!, c.params.chat!)
+  else c.commands.requestStop(a, c.params.id!, c.params.chat!)
   return {}
 })
 /** What its commands made or changed in their own folder goes. The chat stays. */
-route("chat-command-files", "DELETE", "/v1/chats/:chat/commands/files", async (c) => { const a = account(c); await c.jobs.empty(a, c.chats.get(a, c.params.chat!).id) })
+route("chat-command-files", "DELETE", "/v1/chats/:chat/commands/files", async (c) => { const a = account(c), { id } = c.chats.get(a, c.params.chat!); await c.work.away(a, id, () => c.jobs.empty(a, id)) })
 /** All that it printed, to save it. */
 route("chat-command-output", "GET", "/v1/chats/:chat/commands/:id/output", (c) => {
   const text = c.long.printed(account(c), c.params.chat!, c.params.id!)
@@ -85,8 +89,9 @@ function wayIn(b: Record<string, unknown>): [How, string | undefined] {
 }
 /** `zone`: where the person is, such as Europe/Berlin. The model hears what day and time it is there. `files`: the IDs of those that go with it. They can still be on their way. */
 route("message-send", "POST", "/v1/chats/:chat/messages", (c) => {
-  const a = account(c), b = object(c.body, "body"), zone = parseZone(b.zone), at = c.now()
-  const sent = c.answers.send(a, c.params.chat!, id(b.id), text(b.text, "text"), zone, b.files === undefined ? [] : list(b.files, "files", (x) => id(x, "file")), ...wayIn(b))
+  const a = account(c), b = object(c.body, "body"), zone = parseZone(b.zone), at = c.now(), [how, answer] = wayIn(b)
+  const ids = (x: unknown, what: string, each: string) => (x === undefined ? [] : list(x, what, (y) => id(y, each)))
+  const sent = c.answers.send(a, c.params.chat!, id(b.id), text(b.text, "text"), zone, { files: ids(b.files, "files", "file"), skills: ids(b.skills, "skills", "skill"), how, answer })
   if (typeof b.zone === "string" && sent.created >= at) c.schedules.seen(a, zone) // one that is sent again says nothing new
   return "from" in sent ? { message: sent } : { waiting: sent, chat: c.chats.get(a, c.params.chat!) }
 })

@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { apply, emptyState, loaded, parseChats, parseMessage, parseNext, parseUpdate, readUpdates, type AppState, type Bot, type Chat, type Message, type Update } from "../src/index.ts"
 
-const bot: Bot = { id: "b", n: 2, name: "Fenir", model: null, chat: "c", created: 1, personality: "", instructions: "", face: null, notices: true, web: true, browser: false, commands: "contained" }
+const bot: Bot = { id: "b", n: 2, name: "Fenir", model: null, chat: "c", created: 1, personality: "", instructions: "", face: null, notices: true, web: true, browser: false, commands: "contained", administers: false }
 const chat = (n: number, title = "A"): Chat => ({ id: "c", bot: "b", kind: "session", n, title, model: null, created: 1, active: 1, doing: "nothing", ended: null, read: 0, answered: null })
 const answer = (n: number, text: string, state: "writing" | "done" = "writing"): Message => ({ id: "m2", chat: "c", n, created: 2, text, from: "model", model: { account: "a", model: "m" }, state })
 const question: Message = { id: "m1", chat: "c", n: 1, created: 1, text: "Hi", from: "person" }
@@ -65,6 +65,11 @@ test("a piece that arrives late never shortens an answer", { tags: ["chat.reconn
   const writing = run(emptyState, { kind: "message", message: answer(3, "All of") })
   assert.deepEqual(run(writing, text(0, "All")), writing)
   assert.equal(run(writing, text(3, " of it")).messages.c![0]!.text, "All of it")
+})
+
+test("between whom changes to code don't go together gets to an app", { tags: ["code.beside"] }, () => {
+  const m: Message = { id: "m3", chat: "c", n: 3, created: 3, text: "Go on", from: "fenir", card: { kind: "then", tasks: [], apart: [{ tasks: ["t1", "t2"], files: ["tea.txt"] }] } }
+  assert.deepEqual(parseMessage(JSON.parse(JSON.stringify(m))), m)
 })
 
 test("a chat can have any ID", () => {

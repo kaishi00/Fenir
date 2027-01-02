@@ -1,0 +1,22 @@
+diff --git a/iroh-js/src/endpoint.rs b/iroh-js/src/endpoint.rs
+index 6c5243b..ff03bff 100644
+--- a/iroh-js/src/endpoint.rs
++++ b/iroh-js/src/endpoint.rs
+@@ -182,6 +182,17 @@ impl EndpointBuilder {
+         Ok(())
+     }
+ 
++    /// Whether the endpoint asks the router to open a port (UPnP, PCP, NAT-PMP). It does by default.
++    #[napi]
++    pub fn portmapper(&self, enabled: bool) {
++        let config = if enabled {
++            endpoint::PortmapperConfig::default()
++        } else {
++            endpoint::PortmapperConfig::Disabled
++        };
++        self.map(|b| b.portmapper_config(config));
++    }
++
+     /// Set the TLS key exchange. Applied at bind, after any preset.
+     ///
+     /// `RequirePostQuantum` installs a crypto provider, so `bind` then works without a preset.

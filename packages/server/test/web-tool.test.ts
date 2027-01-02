@@ -5,7 +5,7 @@ import { test, type TestContext } from "node:test"
 import { parseWeb, type Did, type Message, type Web } from "@fenir/protocol"
 import { until } from "../../runner/test/helpers.ts"
 import { known } from "../src/web/addresses.ts"
-import { app, type Device } from "./app.ts"
+import { app, model, type Device } from "./app.ts"
 import { hits, json, parallelSays, result, services } from "./search-services.ts"
 
 const q = { goal: "Find out when to sow beans", words: ["sow beans outdoors month", "bean sowing calendar"] }
@@ -47,6 +47,21 @@ test("a link in the text of a result opens as the result itself does, and never 
   const gave = (d: Device, where: string, what: string) => known(h.a.db(d), where, what) !== undefined
   assert.ok(gave(h.ana, chat, `${h.s.base}/table`))
   for (const [d, where, what] of [[h.ana, chat, `${h.s.base}/table?q=secret`], [h.ana, chat, `${h.s.base}/tables`], [h.ana, other, `${h.s.base}/table`], [h.ben, bens, `${h.s.base}/table`]] as const) assert.ok(!gave(d, where, what), what)
+})
+
+test("a search that wasn't made isn't said to have used what the person allowed between two bots", { tags: ["bot.hand-over"] }, async (t) => {
+  const h = await home(t), chat = await h.a.chat(h.ana), own = (await h.a.bots(h.ana))[0]!, { bot: nova } = await h.a.ok(h.ana, "POST", "/v1/bots", { id: randomUUID(), name: "Nova", model })
+  await h.a.ok(h.ana, "POST", "/v1/handing", { giver: own.id, doer: nova.id, of: "web" })
+  await h.set({ on: true, limit: 1 })
+  await h.a.ok(h.ana, "PATCH", `/v1/bots/${own.id}`, { web: false })
+  const handed = async (title: string) => {
+    h.a.ai.next.push({ name: "start_task", input: { title, goal: `use search_web 1 ${JSON.stringify(q)} // say Done`, bot: "Nova" } })
+    await h.a.send(h.ana, chat, "Hand it over")
+    let c: any
+    await until("its end", async () => (c = (await h.a.ok(h.ana, "GET", "/v1/tasks")).tasks.find((x: any) => x.title === title))?.task.ended)
+    return c.task.allowed
+  }
+  assert.deepEqual([await handed("First"), await handed("Second")], [["web"], []])
 })
 
 test("a skill that searches the web is ready while the owner lets bots search", async (t) => {

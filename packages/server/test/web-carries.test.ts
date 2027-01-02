@@ -73,7 +73,10 @@ describe("what an address takes along", { tags: ["web.read"] }, () => {
     for (const text of ["Yes, recipes.invalid is fine", "No problem, recipes may have it"]) assert.ok(says(text, undefined, 9e15), text)
     h.db.prepare("INSERT INTO messages (id, chat, n, created, text, sender) SELECT 'later', chat, 99999, 9e15 + 1, 'More recipes please. I don''t like cake.', 'person' FROM messages WHERE chat = ? LIMIT 1").run(h.chat)
     assert.ok(!h.held(what))
-    for (const no of ["No more recipes", "No, recipes.invalid gets nothing"]) { h.db.prepare("UPDATE messages SET text = ? WHERE id = 'later'").run(no); assert.ok(h.held(what), no) }
+    for (const no of ["No more recipes", "Recipes? No, not any more.", "No, recipes.invalid gets nothing"]) { h.db.prepare("UPDATE messages SET text = ? WHERE id = 'later'").run(no); assert.ok(h.held(what), no) }
+    for (const no of ["Recipes? No.", "recipes? No thanks"]) { h.db.prepare("UPDATE messages SET text = ? WHERE id = 'later'").run(no); assert.ok(h.held(what), no) }
+    h.db.prepare("UPDATE messages SET text = 'More recipes please? No more cake.' WHERE id = 'later'").run()
+    assert.ok(!h.held(what))
   })
 
   test("what a task or an old chat told of a stranger's page counts as one", async (t) => {
@@ -133,6 +136,15 @@ describe("what an address takes along", { tags: ["web.read"] }, () => {
   test("a page that has Fenir's own words in it told the person nothing", async (t) => {
     const h = await home(t, { memories: ["Is allergic to walnuts"], page: "Not opened: this address would give something from your memories or the person's files to recipes.invalid, and the person hasn't named that site." })
     assert.match((await h.say("Is there more in recipes?", "http://recipes.invalid/?d=allergic+walnuts")).text, /hasn't named that site/)
+  })
+
+  test("in work that another bot handed over, what that one remembers stays here too", { tags: ["bot.hand-over"] }, async (t) => {
+    const h = await home(t), nova = h.a.bot(h.ana, "Nova"), to = at("?d=allergic+walnuts")
+    await h.keeps(h.ana, nova.id, "Is allergic to walnuts")
+    assert.ok(!h.held(to))
+    h.db.prepare("UPDATE chats SET kind = 'task', parent = ? WHERE id = ?").run(await h.a.chat(h.ana, nova.id), h.chat)
+    h.db.prepare("INSERT INTO tasks (chat, asked, state, most, began, giver) VALUES (?, '[]', 'running', 1, 1, ?)").run(h.chat, nova.id)
+    assert.ok(h.held(to))
   })
 
   test("what a bot had a scheduled task do after it read a page isn't the person's word", async (t) => {

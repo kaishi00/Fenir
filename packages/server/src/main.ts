@@ -11,13 +11,17 @@ import { parseArgs } from "node:util"
 import { EngineError, providerIds } from "@fenir/engine"
 import { claudeNote, openClaude } from "./claude.ts"
 import { openAwake } from "./awake.ts"
+import { announce } from "./away/announce.ts"
 import { openCommands } from "./commands.ts"
 import { ask, said } from "./newer/apply.ts"
 import { itRuns } from "./newer/copies.ts"
 import { openKeeper } from "./newer/keeper.ts"
 import { installed, keys } from "./newer/release.ts"
 import { openLocal } from "./local.ts"
+import { logMb, openLog } from "./log.ts"
 import { openVm } from "./vm.ts"
+import { openNames } from "./web/names.ts"
+import { openOwn, type Found } from "./web/own.ts"
 import { openPairing } from "./pairing.ts"
 import { openPeople, plain, type People, type Person } from "./people.ts"
 import { serve } from "./routes.ts"
@@ -103,12 +107,13 @@ if (action === "reset-password") {
   for (const [id, address] of at) if (!providerIds.some((p) => p === id) || !URL.canParse(address)) throw new Error(`--provider-at takes one of ${providerIds.join(", ")}, = and an address`)
   if (!values["push-at"].every((x) => URL.canParse(x))) throw new Error("--push-at takes an address")
   if (!values["relay-at"].every((x) => URL.canParse(x))) throw new Error("--relay-at takes an address")
-  const server = openServer(values.dir), people = openPeople(server)
-  const pairing = openPairing(server), local = openLocal(server, pairing), vm = openVm(server, pairing)
+  const server = openServer(values.dir), people = openPeople(server), log = openLog(values.dir, { mb: () => logMb(server) })
+  log.follow()
+  const pairing = openPairing(server), local = openLocal(server, pairing), own = openOwn({ names: () => openNames(server).doors(), saved: { get: () => JSON.parse(server.setting("own-address", () => "{}")) as Found, set: (all) => server.changeSetting("own-address", JSON.stringify(all)) } }), vm = openVm(server, pairing, { own })
   // Only a release can be replaced by a newer one, and only one that Fenir signed.
   const keeper = installed() && keys.length ? openKeeper(server, { install: (newer, now) => ask(values.dir, newer, now), said, folder: path.join(values.dir, "update"), looks: !values["no-downloads"] }) : undefined
   const awake = installed() ? openAwake(server) : undefined
-  const web = serve(server, { people, vm, ...(awake ? { awake } : {}), ...(keeper ? { newer: keeper } : {}), goneAfterMs, providers: Object.fromEntries(at), claude: [values.claude], pushAt: values["push-at"], relayAt: values["relay-at"], settleMs, meaning: { first: !values["no-downloads"] }, ...(values.web === undefined ? {} : { web: values.web }) })
+  const web = serve(server, { people, vm, own, log, ...(awake ? { awake } : {}), ...(keeper ? { newer: keeper } : {}), goneAfterMs, providers: Object.fromEntries(at), claude: [values.claude], pushAt: values["push-at"], relayAt: values["relay-at"], settleMs, away: { announce }, meaning: { first: !values["no-downloads"] }, hearing: { first: !values["no-downloads"] }, ...(values.web === undefined ? {} : { web: values.web }) })
   // It is asked here, on this computer, whatever other addresses the server has.
   const here = ({ "0.0.0.0": "127.0.0.1", "::": "[::1]" } as Record<string, string>)[values.host] ?? (isIPv6(values.host) ? `[${values.host}]` : values.host)
   const runs = !values["no-runner"] && ["127.0.0.1", "localhost", "[::1]"].includes(here)

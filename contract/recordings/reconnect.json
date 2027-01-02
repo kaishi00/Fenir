@@ -65,8 +65,9 @@
       },
       "notices": true,
       "web": true,
-      "browser": false,
-      "commands": "contained"
+      "browser": true,
+      "commands": "contained",
+      "administers": false
      }
     ]
    }
@@ -427,6 +428,24 @@
      }
     },
     {
+     "update": {
+      "kind": "changed",
+      "what": "repositories"
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "machines"
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "away"
+     }
+    },
+    {
      "place": "place-8",
      "update": {
       "kind": "chat",
@@ -671,6 +690,24 @@
      "update": {
       "kind": "changed",
       "what": "web"
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "repositories"
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "machines"
+     }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "away"
      }
     },
     {

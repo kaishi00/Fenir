@@ -10,6 +10,7 @@ import { useStore } from "../store.ts"
 import { say } from "../words.ts"
 import { Approval } from "./approval.tsx"
 import { BusyFace, useInColorOf } from "./bot.tsx"
+import { Yours } from "./browser.tsx"
 import { line } from "./connection.ts"
 import { draft, keep } from "./drafts.ts"
 import { titleOf } from "./lists.tsx"
@@ -19,6 +20,7 @@ import { plain } from "./split.ts"
 import { app, chatIn, messagesIn, sessions, type App } from "./state.ts"
 import { isTask, TaskLine } from "./tasks.tsx"
 import { dayOf, sameDay, timeOf } from "./when.ts"
+import { lastTold } from "./work.tsx"
 
 type Now = { needs: string[]; going: string[]; fresh: string[] }
 /** The ones that have waited longest first, and of the others the latest. */
@@ -65,7 +67,7 @@ function Need({ id }: { id: string }) {
     <a className="need-top" title={say("Open the chat")} {...linkIt(chat)}><BusyFace bot={bot} chat={id} size="large" /><b className="cut">{name}</b>{chat.kind !== "bot-chat" && <span className="small cut">{title}</span>}<time className="small" dateTime={new Date(chat.active).toISOString()}>{whenOf(chat.active)}</time></a>
     {!task ? <Question chat={chat} bot={bot} /> : <>
       {task.task.last && <p className="need-says">{plain(task.task.last)}</p>}
-      {task.task.why !== "person" && <TaskLine chat={task} />}
+      {task.task.why === "browser" && bot ? <Yours chat={id} bot={bot} /> : task.task.why !== "person" && <TaskLine chat={task} />}
       {(task.task.why === "person" || task.task.why === "stopped-twice") && <Answer chat={id} name={name} title={title} />}
     </>}
   </article>
@@ -73,9 +75,10 @@ function Need({ id }: { id: string }) {
 /** What it asks before it does it, the first of them if there are more. */
 function Question({ chat, bot }: { chat: Chat; bot: Bot | undefined }) {
   const here = useStore(app, (a) => Object.hasOwn(a.older, chat.id) && !a.data.reload.includes(chat.id))
-  const of = useStore(app, (a) => { for (const m of messagesIn(a, chat.id).toReversed()) for (const d of m.from === "model" ? m.did ?? [] : []) if (d.kind === "approval" && d.of !== "resume" && d.answer === "open") return d; return undefined })
+  const of = useStore(app, (a) => { for (const m of messagesIn(a, chat.id).toReversed()) for (const d of m.from === "model" ? m.did ?? [] : []) if ((d.kind === "approval" && d.of !== "resume" && d.answer === "open") || (d.kind === "browsed" && d.yours)) return d; return undefined })
   useEffect(() => { if (!here) void messages(chat.id) }, [chat.id, here])
-  if (of) return <Approval key={of.id} of={of} bot={bot} here={chat.kind === "task" ? "task" : "chat"} />
+  if (of?.kind === "browsed") return bot ? <Yours chat={chat.id} bot={bot} /> : null
+  if (of) return <Approval key={of.id} of={of} bot={bot} chat={chat.id} here={chat.kind === "task" ? "task" : "chat"} />
   return here ? <p><a className="button" {...linkIt(chat)}>{say("See what it asks")}</a></p> : <p role="status">{say("Loading what it asks")}</p>
 }
 /** A task goes on with what is written to it. What isn't sent yet stays here. */
@@ -95,7 +98,7 @@ export function Things({ label, chats }: { label: string; chats: string[] }) {
   return chats.length ? <section><h2>{label}</h2><ul className="things" ref={all}>{chats.map((id) => <Thing key={id} id={id} />)}</ul></section> : null
 }
 function Thing({ id }: { id: string }) {
-  const { chat, bot } = useIt(id), s = useDoing(id), last = useStore(app, (a) => { const m = messagesIn(a, id).findLast((m) => m.from === "fenir" || (m.from === "model" && m.text !== "")); return m?.from === "model" ? m.text : undefined }) // what Fenir itself put there came after it
+  const { chat, bot } = useIt(id), s = useDoing(id), last = useStore(app, (a) => { const m = messagesIn(a, id).findLast((m) => m.from === "fenir" || (m.from === "model" && m.text !== "")); return m?.from === "model" ? lastTold(m) : undefined }) // what Fenir itself put there came after it
   if (!chat) return null
   const said = s.doing === "unread" ? plain(nameDrawings((chat.task?.last ?? last ?? "").slice(0, 300))) : ""
   return <li data-glide={id}><a {...linkIt(chat)}>

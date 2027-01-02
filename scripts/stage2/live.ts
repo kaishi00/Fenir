@@ -34,11 +34,16 @@ async function session<T>(s: Side, model: ModelRef, f: (chat: string) => Promise
   } finally { await s.api("DELETE", `/v1/chats/${chat}`).catch((e) => console.log(`A chat of ${s.name} called "A check" may still be there. ${(e as Error).message}`)) }
 }
 const say = (s: Side, chat: string, text: string) => s.api("POST", `/v1/chats/${chat}/messages`, { id: randomUUID(), text })
-/** The last answer, once it has ended or `enough` says so. */
-const reply = (l: Live, s: Side, chat: string, enough: (m: Reply) => boolean = () => false): Promise<Reply> => until(l, 5, "the answer", async () => {
-  const m = (await messages(s, chat)).at(-1)
-  return m?.from === "model" && (m.state !== "writing" || enough(m)) && m
-})
+/** The last answer, once it has ended or `enough` says so. Not if its model still can't be asked after a few tries. */
+async function reply(l: Live, s: Side, chat: string, enough: (m: Reply) => boolean = () => false): Promise<Reply> {
+  const waits = (m: Reply) => m.state === "writing" && m.problem !== undefined && (m.until ?? 0) > Date.now() + 20_000
+  const m = await until(l, 5, "the answer", async () => {
+    const m = (await messages(s, chat)).at(-1)
+    return m?.from === "model" && (m.state !== "writing" || enough(m) || waits(m)) && m
+  })
+  needs(!waits(m), `The model gave no answer: ${m.problem}`)
+  return m
+}
 /** Whether the provider said no, as at a limit, or Fenir did something wrong. */
 function whole(m: Reply, from: string): void {
   needs(m.state !== "failed", `${from} gave no answer: ${m.problem}`)

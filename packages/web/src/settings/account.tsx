@@ -8,6 +8,7 @@ import { signOut, type Me } from "../me.ts"
 import { NoAnswer } from "../server.ts"
 import { useStore } from "../store.ts"
 import { say } from "../words.ts"
+import { Titled } from "../chats/why.tsx"
 import { ChangePassword, Devices } from "./devices.tsx"
 import { Choice, Said } from "./settings.tsx"
 import { Version } from "./version.tsx"
@@ -18,8 +19,7 @@ export function Account({ me }: { me: Me }) {
     <Devices me={me} />
     <ChangePassword me={me} />
     <section className="part">
-      <h2>{say("If Fenir feels slow")}</h2>
-      <p className="muted">{say("This device remembers its last connections and what took long. It holds no words from your chats.")}</p>
+      <Titled name={say("If Fenir feels slow")}>{say("This device remembers its last connections and what took long. It holds no words from your chats.")}</Titled>
       <div><button className="button" onClick={() => void copy(asText()).then((ok) => setCopied(ok ? say("Copied", "the connection log") : say("This browser doesn’t allow copying")))}>{say("Copy the connection log")}</button></div>
       <Said>{copied}</Said>
     </section>

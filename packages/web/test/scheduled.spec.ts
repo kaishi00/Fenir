@@ -1,6 +1,7 @@
 // Scheduled tasks and Inbox on screen, against what a real server was recorded saying.
 import type { Page } from "@playwright/test"
 import { button, chat, expect, test } from "./app.ts"
+import { checks, command } from "./checking.ts"
 
 /** Monday, January 5, 2026, after both of them ran. */
 const on = (page: Page) => page.clock.setFixedTime(Date.UTC(2026, 0, 5, 12, 30))
@@ -31,6 +32,22 @@ test("Home shows what came and nobody has read, and one opens as a conversation"
   await expect(item(page, "New: Kettle prices")).toHaveCount(0)
 })
 
+test("a scheduled task that is written before the bots are known is still set", { tag: ["@schedule.run", "@app.slow-connection"] }, async ({ page, open }) => {
+  const bots = Promise.withResolvers<void>()
+  await page.route("**/v1/bots", async (r) => { await bots.promise; await r.continue() })
+  const sent: { bot?: string }[] = []
+  await page.route("**/v1/schedules", async (r) => { if (r.request().method() !== "POST") return r.continue(); sent.push(r.request().postDataJSON()); await r.fulfill({ status: 400, json: { error: "Not now." } }) })
+  await open("scheduled", { ...ran, path: "/coming-up" })
+  await button(page, "Add a scheduled task").click()
+  bots.resolve()
+  await page.getByLabel("Name").fill("Weather")
+  await page.getByLabel("What it should do").fill("Look up the weather")
+  await expect(page.getByLabel(/^Let Fenir act/)).toBeVisible()
+  await button(page, "Set it").click()
+  await expect.poll(() => sent.length).toBe(1)
+  expect(sent[0]!.bot).toBe("bot-1")
+})
+
 test("Inbox shows its saved copy without a connection, and leads from a run to its schedule and back to each run", { tag: "@schedule.run" }, async ({ page, open }) => {
   await on(page)
   const server = await open("scheduled", { ...ran, path: "/inbox" })
@@ -44,7 +61,7 @@ test("Inbox shows its saved copy without a connection, and leads from a run to i
   await page.getByRole("link", { name: "Its schedule" }).click()
   await expect(page).toHaveURL(/\/coming-up\/schedule-1$/)
   await expect(page.locator("main")).toContainText("What comes of it goes to Inbox. Nothing else happens with it.")
-  await expect(page.locator("main")).toContainText("Tuesday, January 6 at 9:30 AM, UTC. Every day. If Fenir is off then, it’s done once when it’s back.")
+  await expect(page.locator("main")).toContainText("Tuesday, January 6 at 9:30 AM, UTC. Every day. If Fenir is off or still at the last one then, it’s done once afterwards.")
   await page.getByRole("link", { name: "Monday, January 5 at 9:30 AM" }).click()
   await expect(page).toHaveURL(/\/chat\/chat-3$/)
 })
@@ -113,9 +130,9 @@ test("what a bot does with a result says that the person wanted it, and leads to
   const card = page.getByRole("article").filter({ hasText: "Kettle prices" })
   await expect(card).toContainText("You wanted Fenir to act on it: say I would take the second one.")
   await expect(card.getByRole("link", { name: "Its schedule" })).toBeVisible()
-  await card.getByRole("link", { name: "Open the task" }).click()
+  await card.getByRole("link", { name: /^Kettle prices/ }).click()
   if (project.name === "phone") await expect(page).toHaveURL(/\/chat\/chat-4$/)
-  else await expect(page.getByRole("complementary", { name: "Task" }).getByRole("link", { name: "Open it as a page" })).toHaveAttribute("href", "/chat/chat-4")
+  else await expect(page.getByRole("complementary", { name: "Task" }).getByRole("link", { name: "Open it in a tab" })).toHaveAttribute("href", "/chat/chat-4")
 })
 
 test("a failed answer can still be asked for again after a reminder, but not once Fenir has asked the bot something", { tag: "@schedule.act" }, async ({ page, open }) => {
@@ -180,11 +197,11 @@ test("one that is set only reports, unless the person says what the bot does wit
   expect(sent.map((b) => b.job)).toEqual([{ title: "Backups", to: "inbox", act: null, tell: "always", model: null }, { title: "Backups 2", to: "bot-chat", act: "Tell me only if it is missing", tell: "news", model: { account: "stand-in", model: expect.any(String) } }])
 })
 
-test("the form says that a schedule uses a plan, also where that is the model for its bot's tasks, as long as it can be used", { tag: ["@schedule.run", "@models.tasks"] }, async ({ page, open }) => {
+test("the form says that a schedule uses a plan, also where that is its bot's model or the one for its tasks, as long as it can be used", { tag: ["@schedule.run", "@models.tasks"] }, async ({ page, open }) => {
   await on(page)
   const ref = { account: "chatgpt", model: "gpt-5.4" }, uses = page.getByText("Each time uses some of what your ChatGPT plan allows.")
-  let there = true
-  await page.route("**/v1/bots", async (r) => { const res = await r.fetch(), b = await res.json(); await r.fulfill({ response: res, json: { ...b, bots: b.bots.map((x: object) => ({ ...x, taskModel: ref })) } }) })
+  let there = true, as: object = { taskModel: ref }
+  await page.route("**/v1/bots", async (r) => { const res = await r.fetch(), b = await res.json(); await r.fulfill({ response: res, json: { ...b, bots: b.bots.map((x: object) => ({ ...x, ...as })) } }) })
   await page.route("**/v1/models", async (r) => { const res = await r.fetch(), b = await res.json(); await r.fulfill({ response: res, json: there ? { ...b, models: [...b.models, { ...b.models[0], ref, name: "GPT-5.4" }] } : b }) })
   await open("scheduled", { ...ran, path: "/coming-up" })
   await button(page, "Add a scheduled task").click()
@@ -198,17 +215,22 @@ test("the form says that a schedule uses a plan, also where that is the model fo
   await button(page, "Add a scheduled task").click()
   await expect(page.getByLabel("What it should do")).toBeVisible()
   await expect(uses).toHaveCount(0)
+  there = true
+  as = { model: ref }
+  await page.reload()
+  await button(page, "Add a scheduled task").click()
+  await expect(uses).toBeVisible()
 })
 
 test("one can be tried at once, and its page says how each time came out and what it took", { tag: ["@schedule.run", "@schedule.quiet"] }, async ({ page, open }) => {
   await on(page)
   let tried = 0, schedule: unknown
-  const run = (more: object) => ({ task: null, to: "inbox", inbox: false, delivered: 1, acted: null, how: "done", used: 0, old: false, tried: false, ...more })
+  const run = (more: object) => ({ task: null, to: "inbox", inbox: false, delivered: 1, acted: null, how: "done", used: 0, old: false, tried: false, checking: null, asked: 1, began: null, took: null, ...more })
   await page.route("**/v1/schedules/schedule-1", async (r) => {
     const x = await (await r.fetch()).json(), one = x.comings[0]
     x.schedule.job.tell = "news"
     schedule = x.schedule
-    await r.fulfill({ json: { ...x, used: 12345, comings: [{ ...one, run: { ...one.run, how: "nothing", used: 2345, tried: true } }, { ...one, due: one.due - 86_400_000, run: run({ old: true, how: "failed" }) }, { ...one, due: one.due - 2 * 86_400_000, state: "skipped", run: null }] } })
+    await r.fulfill({ json: { ...x, used: 12345, comings: [{ ...one, run: { ...one.run, how: "nothing", used: 2345, tried: true } }, { ...one, due: one.due - 86_400_000, run: run({ old: true, how: "failed" }) }, { ...one, due: one.due - 2 * 86_400_000, state: "skipped", run: null }, { ...one, due: one.due - 3 * 86_400_000, run: run({ task: "goes", how: null }) }] } })
   })
   await page.route("**/v1/schedules/schedule-1/turn", async (r) => {
     expect(r.request().postDataJSON()).toMatchObject({ what: "try" })
@@ -220,10 +242,143 @@ test("one can be tried at once, and its page says how each time came out and wha
   await expect(all.nth(0)).toContainText("You tried it. There was nothing to tell. About 2,345 tokens.")
   await expect(all.nth(1)).toContainText("It didn’t get to the end. It ran as it was set before you changed it. It was deleted.")
   await expect(all.nth(2)).toContainText("Left out")
+  await expect(all.nth(3)).toContainText("It is working on it.")
+  await expect(all.nth(3)).not.toContainText("=>")
   await expect(page.getByText("About 12,345 tokens in the last 30 days.")).toBeVisible()
   const now = page.getByRole("button", { name: "Try now: Morning weather" })
   await now.click()
   await expect(page.getByText("It is being done already, or waits for you.")).toBeVisible()
   await now.click()
   await expect(page.getByText("Started: Morning weather")).toBeVisible()
+})
+
+test("after how many failures one is paused can be chosen, also never, and shows at once", { tag: "@schedule.run" }, async ({ page, open }) => {
+  await on(page)
+  await open("scheduled", { ...ran, path: "/coming-up" })
+  const asked: unknown[] = [], choice = page.getByLabel("It is paused, and you are told")
+  let fails: number | null = 3
+  await page.route("**/v1/schedules/fails", async (r) => { fails = (r.request().postDataJSON() as { fails: number | null }).fails; asked.push(fails); await r.fulfill({ json: { fails } }) })
+  await page.route("**/v1/schedules", async (r) => { const x = await (await r.fetch()).json(); await r.fulfill({ json: { ...x, fails } }) })
+  await expect(choice).toHaveValue("3")
+  await choice.selectOption("Never, it goes on trying")
+  await expect(choice).toHaveValue("")
+  await expect.poll(() => asked).toEqual([null])
+  await choice.selectOption("After a failure")
+  await expect.poll(() => asked).toEqual([null, 1])
+  await expect(choice).toHaveValue("1")
+})
+
+test("a check is set with its command, asks no model unless the person wants that, and leaves out what isn't on the form any more", { tag: "@schedule.check" }, async ({ page, open }) => {
+  await on(page)
+  const sent: any[] = []
+  await page.route("**/v1/schedules", async (r) => {
+    if (r.request().method() === "GET") { const x = await (await r.fetch()).json(); return r.fulfill({ json: { ...x, checks: x.schedules.map((s: { bot: string }) => s.bot) } }) }
+    const b = r.request().postDataJSON()
+    sent.push(b)
+    await r.fulfill({ json: { schedule: { ...b, chat: b.bot, own: b.zone === null, zone: b.zone ?? "America/New_York", state: "on", version: 1, next: Date.UTC(2026, 0, 9, 15), undo: false, wants: null, last: null } } })
+  })
+  await open("scheduled", { ...ran, path: "/coming-up" })
+  const add = button(page, "Add a check"), set = button(page, "Set it")
+  await add.click()
+  await expect(page.getByLabel("How often")).toHaveValue("day")
+  await page.getByLabel("Name").fill("Disk")
+  await set.click()
+  await expect(page.getByText("Write which command to run.")).toBeVisible()
+  await page.getByLabel("Command to run").fill(command)
+  await page.getByLabel("First time").fill("2026-01-09T15:00")
+  await page.getByLabel("How often").selectOption("Every hour")
+  await expect(page.getByText("You are only told what it found. No model is asked.")).toBeVisible()
+  await expect(page.getByText("Model", { exact: true })).toHaveCount(0)
+  await page.getByLabel("Stop it after so many minutes").fill("0")
+  await set.click()
+  await expect(page.getByText("Write a whole number of minutes, or leave it empty.")).toBeVisible()
+  await page.getByLabel("Stop it after so many minutes").fill("100000")
+  await set.click()
+  await expect(page.getByText("Set: Disk")).toBeVisible()
+  await expect(add).toBeFocused()
+
+  await add.click()
+  await page.getByLabel("Name").fill("Disk 2")
+  await page.getByLabel("Command to run").fill(command)
+  await page.getByLabel("First time").fill("2026-01-09T15:00")
+  await expect(page.getByText("It can reach any public site, as long as Fenir may use the web.", { exact: true })).toBeVisible()
+  await page.getByLabel("Sites it may reach").fill("example.org, example.com")
+  await page.getByLabel("Let Fenir look into").check()
+  await set.click()
+  await expect(page.getByText("Write what Fenir should do then.")).toBeVisible()
+  await page.getByLabel("What Fenir should do then").fill("Say what takes the room")
+  await set.click()
+  await expect(page.getByText("Set: Disk 2")).toBeVisible()
+  expect(sent.map(({ words, missed, job }) => ({ words, missed, check: job.check, tell: job.tell, act: job.act }))).toEqual([
+    { words: "", missed: "skip", check: { command, sites: [], minutes: 100_000 }, tell: "news", act: null },
+    { words: "Say what takes the room", missed: "once", check: { command, sites: ["example.org", "example.com"], minutes: null }, tell: "news", act: null },
+  ])
+})
+
+test("a check isn't offered where no bot can run commands, and another change keeps what a bot does with what it finds", { tag: "@schedule.check" }, async ({ page, open }) => {
+  await on(page)
+  const sent: any[] = []
+  await page.route("**/v1/schedules", async (r) => {
+    const x = await (await r.fetch()).json(), one = x.schedules.find((s: { id: string }) => s.id === "schedule-1")
+    Object.assign(one, { words: "", job: { ...one.job, act: "Free some room", tell: "news", check: { command, sites: [], minutes: 10 } } })
+    await r.fulfill({ json: { ...x, checks: [] } })
+  })
+  await page.route("**/v1/schedules/schedule-1", async (r) => { sent.push(r.request().postDataJSON()); await r.fulfill({ status: 409, json: { error: "Not now" } }) })
+  await open("scheduled", { ...ran, path: "/coming-up" })
+  await expect(button(page, "Add a scheduled task")).toBeVisible()
+  await expect(button(page, "Add a check")).toHaveCount(0)
+  await page.getByRole("button", { name: "Change: Morning weather" }).click()
+  await expect(page.getByLabel("Let Fenir act")).toBeChecked()
+  await page.getByLabel("Name").fill("Disk")
+  await button(page, "Save").click()
+  await expect(page.getByText("Not now")).toBeVisible()
+  expect(sent.map(({ words, job }) => [words, job.title, job.act])).toEqual([["", "Disk", "Free some room"]])
+})
+
+test("a check's page shows its command and how each time went, and what it found is text, not something the bot said", { tag: "@schedule.check" }, async ({ page, open }) => {
+  await on(page)
+  await checks(page)
+  const server = await open("scheduled", { ...ran, path: "/coming-up/schedule-1" }), all = page.locator(".runs li")
+  await expect(page.locator("main")).toContainText(command)
+  await expect(page.locator("main")).toContainText("In its box it reaches example.org and example.com. It can reach any public site, as long as Fenir may use the web.")
+  await expect(all.nth(0)).toContainText("Its check has been running for 50 minutes.")
+  await expect(all.nth(1)).toContainText("It found the same as the last time.")
+  await expect(all.nth(2)).toContainText("There was nothing to tell.")
+  await expect(all.nth(2)).toContainText("Its check ran for 12 minutes.")
+  await expect(all.nth(2)).not.toContainText("deleted")
+  await expect(all.nth(5)).toContainText("Left out 3 times, because the one before wasn’t over.")
+  await expect(all.nth(4)).toContainText("It didn’t get to the end. It was deleted.")
+  await page.goto(`${server.url}/chat/chat-3`)
+  await expect(chat(page)).toContainText("What the check found")
+  await expect(chat(page)).toContainText("The disk is 93% full")
+  await chat(page).getByText("The command", { exact: true }).click()
+  await expect(chat(page)).toContainText("It ended with 2.")
+  await expect(button(page, "Ask again")).toHaveCount(0)
+})
+
+test("a run can be stopped at any time, and the page says when one takes much longer than usual or its computer is away", { tag: "@schedule.check" }, async ({ page, open }) => {
+  await on(page)
+  const asked = await checks(page, { away: "The computer is out of reach. This may still be running.", late: 1 })
+  await open("scheduled", { ...ran, path: "/coming-up/schedule-1" })
+  const one = page.locator("li.reminder"), stop = page.getByRole("button", { name: /^Stop this run: / })
+  await expect(one).toContainText("Its check has been running for 50 minutes. That is much longer than usual. It goes on until it ends or you stop it. The computer is out of reach. This may still be running.")
+  await expect(page.getByRole("button", { name: /^Try now/ })).toHaveCount(0)
+  await stop.click()
+  await expect(one).toContainText("It is being stopped.")
+  await expect(page.getByText(/^Stopping: /)).toBeVisible()
+  await expect(stop).toHaveCount(0)
+  await expect(one.getByRole("button").first()).toBeFocused()
+  expect(asked).toEqual([{ what: "stop", due: expect.any(Number) }])
+})
+
+test("a check that comes only once is there while it runs, and can be stopped", { tag: "@schedule.check" }, async ({ page, open }) => {
+  await on(page)
+  const asked = await checks(page, {}, { state: "over", next: null, repeat: null })
+  await open("scheduled", { ...ran, path: "/coming-up" })
+  const going = page.locator("section").filter({ has: page.getByRole("heading", { name: "Still running" }) })
+  await expect(going).toContainText("Its check has been running for 50 minutes.")
+  await expect(going).not.toContainText("It is over.")
+  await going.getByRole("button", { name: /^Stop this run: / }).click()
+  await expect(going).toContainText("It is being stopped.")
+  expect(asked).toEqual([{ what: "stop", due: expect.any(Number) }])
 })

@@ -114,6 +114,7 @@
      "searxng": null,
      "firecrawl": null,
      "home": [],
+     "browsers": "auto",
      "people": [
       {
        "person": "person-1",
@@ -145,6 +146,7 @@
      "searxng": null,
      "firecrawl": null,
      "home": [],
+     "browsers": "auto",
      "people": [
       {
        "person": "person-1",
@@ -189,8 +191,9 @@
       },
       "notices": true,
       "web": true,
-      "browser": false,
-      "commands": "contained"
+      "browser": true,
+      "commands": "contained",
+      "administers": false
      }
     ]
    }

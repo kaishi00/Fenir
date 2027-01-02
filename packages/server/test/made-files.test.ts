@@ -260,6 +260,21 @@ describe("what a bot makes", { tags: ["file.make"] }, () => {
     await h.a.answered(h.ana, chat)
     assert.ok(JSON.stringify(h.a.ai.asked.at(-1)!.messages).includes(`f-${card.files[0]!.file.slice(0, 8)} (\\"Plan.docx\\")`))
   })
+  test("a new version goes to whoever the person gave it to, until they take it back", async (t) => {
+    const h = await home(t), chat = await h.chat(), moss = h.a.bot(h.ana, "Moss").id, others = await h.chat(h.ana, moss)
+    const one = (await h.make(chat, { name: "Plan.md", content: "First words" })).made[0]!.file
+    await h.a.ok(h.ana, "PUT", `/v1/files/${one}/bots/${moss}`)
+    const two = (await h.make(chat, { name: "Plan.md", content: "Second words", replaces: "Plan.md" })).made[0]!.file
+    assert.deepEqual((await h.get(two)).bots, [{ id: h.bot.id, given: false }, { id: moss, given: true }])
+    const read = async () => { h.a.ai.next.push({ name: "read", input: { what: "Plan.md" } }); await h.a.send(h.ana, others, "Go on"); return (await h.a.answered(h.ana, others)).text }
+    assert.match(await read(), /Second words/)
+    await h.a.ok(h.ana, "DELETE", `/v1/files/${two}/bots/${moss}`)
+    assert.match(await read(), /nothing here/)
+    // Whoever made it has it for itself, also once the chat is gone.
+    await h.a.ok(h.ana, "PUT", `/v1/files/${two}/bots/${moss}`)
+    await h.a.ok(h.ana, "DELETE", `/v1/chats/${chat}`)
+    assert.deepEqual((await h.get(two)).bots, [{ id: h.bot.id, given: false }, { id: moss, given: true }])
+  })
 })
 
 describe("the files themselves", { tags: ["file.make"] }, () => {

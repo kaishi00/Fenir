@@ -7,18 +7,18 @@ import { describe, test, type TestContext } from "node:test"
 import type { Bot, Did, Outcome, Output, Report, SyncResponse } from "@fenir/protocol"
 import { runLoop } from "../../runner/src/loop.ts"
 import { openRecords } from "../../runner/src/records.ts"
-import { folder, lines, node, tally, until, windows } from "../../runner/test/helpers.ts"
+import { homeFolder, lines, node, tally, until, windows } from "../../runner/test/helpers.ts"
 import { openPairing } from "../src/pairing.ts"
 import type { Role } from "../src/storage.ts"
-import { app } from "./app.ts"
+import { app, model } from "./app.ts"
 
 type Card<K extends Did["kind"]> = Extract<Did, { kind: K }>
 const pause = (seconds: number) => (windows ? `Start-Sleep ${seconds}` : `sleep ${seconds}`)
 
 /** Ana's Fenir, on a computer that runs commands. `level`: what her bot may do. */
 async function home(t: TestContext, level: Bot["commands"], o: { role?: Role; real?: boolean; atFirstMs?: number; vm?: { onSay(f: (what?: string) => void): void } } = {}) {
-  const { role = "owner", real = true } = o, a = await app(t, { memory: true, ...(real ? {} : { goneAfterMs: 400 }), ...(o.atFirstMs === undefined ? {} : { atFirstMs: o.atFirstMs }), ...(o.vm ? { vm: o.vm } : {}) }), ana = a.person("Ana", role), bot = (await a.bots(ana))[0]!, chat = await a.chat(ana)
-  const kind = role === "owner" ? "local" : "household", pairing = openPairing(a.server), secret = pairing.handOver(kind), { runner: _ } = pairing.local(ana.person, "home", process.platform, kind), at = folder(t), records = openRecords(path.join(at, "records"))
+  const { role = "owner", real = true } = o, a = await app(t, { memory: true, dir: homeFolder(t), ...(real ? {} : { goneAfterMs: 400 }), ...(o.atFirstMs === undefined ? {} : { atFirstMs: o.atFirstMs }), ...(o.vm ? { vm: o.vm } : {}) }), ana = a.person("Ana", role), bot = (await a.bots(ana))[0]!, chat = await a.chat(ana)
+  const kind = role === "owner" ? "local" : "household", pairing = openPairing(a.server), secret = pairing.handOver(kind), { runner: _ } = pairing.local(ana.person, "home", process.platform, kind), at = homeFolder(t), records = openRecords(path.join(at, "records"))
   a.db(ana).prepare("UPDATE bots SET commands = ?").run(level)
   const closing = new AbortController(), loops: Promise<void>[] = [], { ask } = a.ai
   let turn = 0
@@ -330,6 +330,92 @@ describe("a task that asks before a command", { tags: ["commands.ask"] }, () => 
   })
 })
 
+describe("commands in work that another bot handed over", { tags: ["bot.hand-over"] }, () => {
+  /** Nova does it for Ana's first bot. `first` and `second`: what each may do. `web`: whether each may use the web. */
+  async function handed(t: TestContext, first: Bot["commands"], second: Bot["commands"], allowed: boolean, more: object = {}, web = [false, false]) {
+    const h = await home(t, "trusted"), { a, ana, bot } = h, nova = (await a.ok(ana, "POST", "/v1/bots", { id: randomUUID(), name: "Nova", model })).bot as Bot
+    const may = (id: string, level: Bot["commands"]) => { a.db(ana).prepare("UPDATE bots SET commands = ? WHERE id = ?").run(level, id) }
+    may(nova.id, second)
+    for (const [n, id] of [bot.id, nova.id].entries()) a.db(ana).prepare("UPDATE bots SET web = ? WHERE id = ?").run(Number(web[n]), id)
+    const { handing } = allowed ? await a.ok(ana, "POST", "/v1/handing", { giver: bot.id, doer: nova.id, of: "commands" }) : { handing: undefined }
+    // Without an exception, a bot that may do nothing for a task can't start one, so then it could until just now.
+    if (allowed && second !== "off") may(bot.id, first)
+    const { ask } = a.ai
+    a.ai.ask = async (r) => { if (r.system.startsWith("You are Nova")) may(bot.id, first); return ask(r) }
+    a.ai.next.push({ name: "start_task", input: { title: "Count", goal: `use run 1 ${JSON.stringify({ command: tally(h.tally), ...more })} // say all good`, bot: "Nova" } })
+    await a.send(ana, h.chat, "Hand it over")
+    let id = ""
+    await until("the task", async () => (id = (await a.ok(ana, "GET", "/v1/tasks")).tasks[0]?.id ?? "") !== "")
+    const task = async () => (await a.ok(ana, "GET", `/v1/chats/${id}`)).chat.task
+    return { ...h, id, nova, exception: handing?.id as string, task, over: () => until("its end", async () => (await task()).ended !== null) }
+  }
+
+  test("they run only if both bots may, or the person made an exception, which the task then says", async (t) => {
+    for (const [first, second, allowed, runs, says] of [["trusted", "trusted", false, 1, []], ["off", "trusted", false, 0, []], ["trusted", "off", false, 0, []], ["off", "trusted", true, 1, ["commands"]], ["off", "off", true, 0, []]] as const) {
+      const h = await handed(t, first, second, allowed)
+      await h.over()
+      assert.deepEqual([h.count(), (await h.task()).allowed], [runs, says], `${first}, ${second}, ${allowed}`)
+    }
+  })
+
+  test("one of them has to ask, so the person is asked, for this once, this chat or all work between these two", async (t) => {
+    const h = await handed(t, "ask", "trusted", false), q = await h.open(h.id)
+    assert.deepEqual([q.title, q.may, q.giver !== undefined], ["For Fenir, Nova wants to run a command on Fenir’s computer.", ["once", "chat", "always"], true])
+    await h.say(q, "chat")
+    await h.over()
+    assert.equal(h.count(), 1)
+  })
+
+  test("one that runs in a box but has to be asked about says so, with its sites apart from the command", { tags: ["commands.ask", "commands.box"] }, async (t) => {
+    const h = await handed(t, "ask", "contained", false, { sites: ["two.test", "one.test"] }), q = await h.open(h.id)
+    assert.deepEqual([q.of, q.command, q.boxed, q.title], ["command", tally(h.tally), true, "For Fenir, Nova wants to run a command on Fenir’s computer that reaches one.test, two.test."])
+    const other = await handed(t, "ask", "trusted", false)
+    assert.equal((await other.open(other.id)).boxed, undefined)
+  })
+
+  test("its box reaches public sites only while both may use the web, and a question about it says so", { tags: ["commands.ask", "commands.box"] }, async (t) => {
+    for (const web of [[true, true], [true, false], [false, true]]) {
+      const h = await handed(t, "ask", "contained", false, { sites: ["one.test", "192.168.1.5"] }, web), q = await h.open(h.id), both = web[0] && web[1]
+      assert.deepEqual([q.title, q.web], [`For Fenir, Nova wants to run a command on Fenir’s computer that reaches 192.168.1.5, ${both ? "any public site" : "one.test"}.`, both ? true : undefined], String(web))
+      await h.say(q, "declined")
+      await h.over()
+    }
+  })
+
+  test("what was asked about a command says none of its sites once they are forgotten, answered before or after", { tags: ["commands.ask", "memory.forget"] }, async (t) => {
+    for (const [hers, of] of [["ask", "command"], ["contained", "site"]] as const) for (const first of [true, false]) {
+      const h = await handed(t, hers, "contained", false, { sites: ["tavira.test"] }), q = await h.open(h.id), at = `/v1/bots/${q.giver}/memory`, answer = () => h.say(q, "declined")
+      assert.deepEqual([q.of, /tavira/.test(q.title)], [of, true])
+      if (first) await answer()
+      const { memory } = await h.a.ok(h.ana, "POST", at, { id: randomUUID(), text: "Tavira" })
+      await h.a.ok(h.ana, "DELETE", `${at}/${memory.id}`)
+      if (!first) await answer()
+      const all = h.a.db(h.ana).prepare("SELECT value, title FROM approvals").all()
+      assert.deepEqual(all.map((x) => ({ ...x })), [{ value: "", title: "For Fenir, Nova wants to run a command." }])
+    }
+  })
+
+  test("a yes to a site is none to a command that the first bot has to ask about by then", { tags: ["commands.ask"] }, async (t) => {
+    for (const change of ["level", "exception"] as const) {
+      const h = await handed(t, change === "level" ? "trusted" : "ask", "contained", change === "exception", { sites: ["one.test"] }), q = await h.open(h.id)
+      assert.equal(q.of, "site")
+      if (change === "level") h.a.db(h.ana).prepare("UPDATE bots SET commands = 'ask' WHERE id = ?").run(h.bot.id) // so that the question is still there
+      else await h.a.ok(h.ana, "DELETE", `/v1/handing/${h.exception}`)
+      await h.say(q, "once")
+      await h.over()
+      assert.deepEqual([h.count(), await h.cards("command", h.id)], [0, []], change)
+    }
+  })
+
+  test("an exception that is taken back while the person is asked counts no more, whatever they say then", async (t) => {
+    const h = await handed(t, "off", "ask", true), q = await h.open(h.id)
+    await h.a.ok(h.ana, "DELETE", `/v1/handing/${h.exception}`)
+    await h.say(q, "once")
+    await h.over()
+    assert.deepEqual([h.count(), (await h.task()).allowed], [0, []])
+  })
+})
+
 describe("a bot whose commands are in a box", () => {
   test("they change its chat's folder and nothing else, and it isn't asked about", { tags: ["commands.box"], timeout: 60_000 }, async (t) => {
     const h = await home(t, "contained"), outside = path.join(h.at, "outside")
@@ -341,8 +427,37 @@ describe("a bot whose commands are in a box", () => {
     assert.deepEqual([(await h.cards("command")).map((c) => c.boxed), await h.cards("approval")], [[true, true, true], []])
   })
 
-  test("it asks for a site, and has those that were allowed", { tags: ["commands.box"] }, async (t) => {
+  test("while it may use the web it reaches public sites unasked, and is asked about the home", { tags: ["commands.box"] }, async (t) => {
+    const h = await home(t, "contained", { real: false }), next = async () => { let sent: SyncResponse["run"] = []; await until("it to be sent", async () => (sent = (await h.sync([])).run).length === 1); return sent[0]! }
+    await h.use({ command: "npm install", sites: ["registry.npmjs.org", ...Array.from({ length: 30 }, (_, i) => `s${i}.example.org`)] })
+    const one = await next()
+    assert.deepEqual([one.web, one.hosts, await h.cards("approval")], [true, [], []])
+    assert.equal((await h.cards("command"))[0]!.web, true)
+    await h.sync([{ id: one.id, state: "settled", outcome: { kind: "ended", exitCode: 0 } }])
+    await h.a.answered(h.ana, h.chat)
+    await h.use({ command: "x", sites: ["192.168.1.5", "example.org"] })
+    const q = await h.open()
+    assert.deepEqual([q.value, q.web], ["192.168.1.5", true])
+    assert.match(q.title, /reaches 192\.168\.1\.5 and can reach any public site\.$/) // also what a notice says, and that can be answered where it arrives
+    // Turned off while the question is open, a yes to that is none to the web.
+    await h.a.ok(h.ana, "PATCH", `/v1/bots/${h.bot.id}`, { web: false })
+    await h.say(q, "once")
+    assert.match((await h.a.answered(h.ana, h.chat)).text, /turned the web off/)
+    assert.equal((await h.cards("command")).length, 1)
+  })
+
+  test("one that waits for its computer doesn't start with the web once that is turned off", { tags: ["commands.box"] }, async (t) => {
     const h = await home(t, "contained", { real: false })
+    await h.use({ command: "npm install" })
+    await until("it to wait", async () => (await h.cards("command")).length === 1)
+    await h.a.ok(h.ana, "PATCH", `/v1/bots/${h.bot.id}`, { web: false })
+    assert.deepEqual((await h.sync([])).run, [])
+    assert.match((await h.a.answered(h.ana, h.chat)).text, /turned the web off/)
+  })
+
+  test("without the web it asks for a site, and has those that were allowed", { tags: ["commands.box"] }, async (t) => {
+    const h = await home(t, "contained", { real: false })
+    await h.a.ok(h.ana, "PATCH", `/v1/bots/${h.bot.id}`, { web: false })
     await h.use({ command: "npm install", sites: ["https://registry.npmjs.org/left-pad", "Example.org"] })
     const q = await h.open()
     assert.deepEqual([q.of, q.value, q.command], ["site", "example.org registry.npmjs.org", "npm install"])
@@ -356,14 +471,15 @@ describe("a bot whose commands are in a box", () => {
     await until("the next", async () => (sent = (await h.sync([])).run).length === 1)
     assert.deepEqual(sent[0]!.hosts, ["example.org"])
     assert.deepEqual((await h.a.ok(h.ana, "GET", `/v1/bots/${h.bot.id}/allowed`)).allowed.map((x: { value: string }) => x.value), ["example.org", "registry.npmjs.org"])
-    // Nobody knows how it ended, and it could only change its folder. So the bot looks, and nobody is asked.
+    // Nobody knows how it ended, and on this computer it could only change its folder. So the bot looks there and at the site, and nobody is asked.
     await h.sync([{ id: sent[0]!.id, state: "running" }])
     await h.sync([], "another")
-    assert.match((await h.a.answered(h.ana, h.chat)).text, /^Nobody knows how it ended, because the computer lost its record of it\..*look there before you run anything again/)
+    assert.match((await h.a.answered(h.ana, h.chat)).text, /^Nobody knows how it ended, because the computer lost its record of it\..*look there and in the folder before you run anything again/)
   })
 
   test("a site that is taken back while another is asked about isn't reached", { tags: ["commands.box"] }, async (t) => {
     const h = await home(t, "contained", { real: false })
+    await h.a.ok(h.ana, "PATCH", `/v1/bots/${h.bot.id}`, { web: false })
     await h.use({ command: "x", sites: ["one.test"] })
     await h.say(await h.open(), "always")
     let sent: SyncResponse["run"] = []
@@ -429,6 +545,14 @@ describe("a command that nobody knows the end of", { tags: ["commands.doubt"] },
     assert.deepEqual((await h.cards("command")).map((c) => c.state), ["unknown", "unknown"])
     // Its first code leads to what it was run as again.
     assert.match(await h.run({ code: `f-${first.slice(0, 8)}` }), /The person says that it did what it was to do/)
+  })
+
+  test("in a box that reached sites, the bot hears that something may have been sent there", async (t) => {
+    const h = await home(t, "contained", { real: false, atFirstMs: 50 }), code = /f-[0-9a-f]{8}/.exec(await h.run({ command: "post it" }))![0], sent = (await h.sync([])).run
+    assert.equal(sent[0]!.web, true)
+    await h.sync([{ id: sent[0]!.id, state: "running" }])
+    await h.sync([], "other")
+    assert.match(await h.run({ code }), /^Nobody knows how it ended[^]*it may have sent something to a site/)
   })
 
   test("one that was forgotten isn't offered again", async (t) => {

@@ -65,8 +65,9 @@
       },
       "notices": true,
       "web": true,
-      "browser": false,
-      "commands": "contained"
+      "browser": true,
+      "commands": "contained",
+      "administers": false
      }
     ]
    }
@@ -1550,6 +1551,12 @@
       "chats": [
        "chat-2"
       ],
+      "bots": [
+       {
+        "id": "bot-1",
+        "given": false
+       }
+      ],
       "made": {
        "source": "markdown",
        "versions": [
@@ -1579,6 +1586,12 @@
       "chats": [
        "chat-2"
       ],
+      "bots": [
+       {
+        "id": "bot-1",
+        "given": false
+       }
+      ],
       "made": {
        "source": "page",
        "versions": [
@@ -1601,6 +1614,12 @@
       "state": "ready",
       "chats": [
        "chat-2"
+      ],
+      "bots": [
+       {
+        "id": "bot-1",
+        "given": false
+       }
       ],
       "made": {
        "source": "table",
@@ -1635,6 +1654,12 @@
      "state": "ready",
      "chats": [
       "chat-2"
+     ],
+     "bots": [
+      {
+       "id": "bot-1",
+       "given": false
+      }
      ],
      "made": {
       "source": "markdown",
@@ -1685,6 +1710,12 @@
      "chats": [
       "chat-2"
      ],
+     "bots": [
+      {
+       "id": "bot-1",
+       "given": false
+      }
+     ],
      "made": {
       "source": "markdown",
       "versions": [
@@ -1733,6 +1764,12 @@
      "state": "ready",
      "chats": [
       "chat-2"
+     ],
+     "bots": [
+      {
+       "id": "bot-1",
+       "given": false
+      }
      ],
      "made": {
       "source": "table",
@@ -2182,6 +2219,12 @@
       "chats": [
        "chat-2"
       ],
+      "bots": [
+       {
+        "id": "bot-1",
+        "given": false
+       }
+      ],
       "made": {
        "source": "page",
        "versions": [
@@ -2204,6 +2247,12 @@
       "state": "ready",
       "chats": [
        "chat-2"
+      ],
+      "bots": [
+       {
+        "id": "bot-1",
+        "given": false
+       }
       ],
       "made": {
        "source": "table",

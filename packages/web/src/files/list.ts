@@ -1,6 +1,6 @@
 // The person's files as the server lists them, the newest first. What was there last time shows at once.
 import { list, object, parseFile, parseFiles, parseNext, type KeptFile } from "@fenir/protocol"
-import { useEffect, useState } from "react"
+import { useEffect, useLayoutEffect, useState } from "react"
 import { line, onUpdate } from "../chats/connection.ts"
 import { fits } from "../chats/menu.tsx"
 import { app, askMine, Over } from "../chats/state.ts"
@@ -24,6 +24,8 @@ const page = store<Page | undefined>(undefined)
 export const changes = store(0)
 /** Deleted here. A list that was asked for before may still have them. */
 const gone = new Set<string>()
+/** The last one that was given to a bot or taken back, so that a search shows it too. */
+const shared = store<KeptFile | undefined>(undefined)
 /** What to look for, also when one comes from somewhere else. */
 export const words = store("")
 let whose: string | undefined
@@ -63,6 +65,8 @@ export function useFiles(find: string): { all: KeptFile[] | undefined; sure: boo
     t = setTimeout(() => void look(0), find ? 150 : 0)
     return () => { mine = false; clearTimeout(t) }
   }, [find, n, on])
+  const last = useStore(shared)
+  useLayoutEffect(() => { if (last) setFound((p) => p && { ...p, files: p.files.map((x) => (x.id === last.id ? last : x)) }) }, [last])
   const now = !find ? all : found?.find === find ? found : undefined
   return {
     all: (now?.files ?? (find ? all?.files.filter((f) => fits(find, f.name)) : undefined))?.filter((f) => !gone.has(f.id)), sure: !!now,
@@ -80,6 +84,13 @@ export async function remove(id: string): Promise<void> {
   deleted(id)
   const p = page.get()
   if (p) show({ ...p, files: p.files.filter((f) => f.id !== id) })
+  changes.set(changes.get() + 1)
+}
+/** Gives a file to one more bot, or takes that back. */
+export async function share(id: string, bot: string, on: boolean): Promise<void> {
+  const f = parseFile(object(await askMine(on ? "PUT" : "DELETE", `/v1/files/${id}/bots/${bot}`), "answer").file), p = page.get()
+  if (p) show({ ...p, files: p.files.map((x) => (x.id === id ? f : x)) })
+  shared.set(f)
   changes.set(changes.get() + 1)
 }
 /** The chats of these IDs. One that hasn't come to this device yet is only its ID, and comes once it is opened. */

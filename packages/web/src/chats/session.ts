@@ -1,7 +1,7 @@
 // Ties the chats on this device to whoever is signed in. Nobody ever sees the ones of the person before.
 import { dropAll, getting, me, tidy } from "../me.ts"
 import { keepUp } from "../notices.ts"
-import { begin, end } from "./load.ts"
+import { begin, end, openAgain } from "./load.ts"
 import { drop } from "./drafts.ts"
 import { beginPictures, endPictures, sendPictures } from "../faces/pictures.ts"
 import { beginEdits, endEdits } from "./edits.ts"
@@ -19,6 +19,7 @@ async function follow(): Promise<void> {
   whose = now
   if (!now) return
   void keepUp(me()!)
+  openAgain(now)
   // With the chats, so that a bot has its picture in what is drawn first.
   await Promise.all([open(now, () => whose === now, () => { goOn(); tellAll() }), beginPictures(now, () => whose === now)])
   if (whose !== now || app.get().person !== now) return

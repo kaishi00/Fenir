@@ -3,11 +3,14 @@ import assert from "node:assert/strict"
 import fs from "node:fs"
 import path from "node:path"
 import { describe, test } from "node:test"
+import { setTimeout as pause } from "node:timers/promises"
 import type { Command } from "@fenir/protocol"
+import { NoBox } from "../src/asks.ts"
+import { openDesks } from "../src/desks.ts"
 import { openJobs } from "../src/jobs.ts"
 import { openRoom } from "../src/room.ts"
 import { computer } from "./contained.ts"
-import { folder, windows } from "./helpers.ts"
+import { folder, until, windows } from "./helpers.ts"
 
 const mb = 1e6, how = { signal: new AbortController().signal, part: async () => {} }
 
@@ -21,6 +24,29 @@ test("removing a chat's files leaves another person's alone, whatever is asked f
   assert.deepEqual(["s-ana", "s-ben"].map((s) => fs.readdirSync(path.join(c.runner, "jobs", s))), [[], ["j1"]])
   for (const job of ["../s-ben", "..", "", "../s-ben/j1"]) for (const what of ["drop", "clear"]) await assert.rejects(doing("s-ana", { do: what, job }, how))
   assert.equal(fs.readFileSync(path.join(c.work("j1", "s-ben"), "x"), "utf8"), "s-ben")
+})
+
+test("where nothing can run in a box, a file is handed over without one, but never while something may be in one", { tags: ["file.give"] }, async (t) => {
+  const c = computer(t), desks = { ask: async () => { throw new NoBox("This computer can't contain commands") }, keep: () => () => {} }, { doing } = openJobs({ dir: c.runner, records: c.records, desks }), work = c.work("j1")
+  fs.writeFileSync(path.join(work, "x.txt"), "two cups")
+  fs.writeFileSync(path.join(c.dir, "secret.txt"), "a secret")
+  const give = async (file: string) => { const all: unknown[] = []; await doing("s-ana", { do: "hand", job: "j1", file }, { ...how, part: async (x) => { all.push(x) } }); return all }
+  assert.deepEqual(await give("x.txt"), [{ size: 8 }, Buffer.from("two cups").toString("base64")])
+  for (const name of ["../../../../../secret.txt", path.join(c.dir, "secret.txt"), ".", "gone.txt"]) await assert.rejects(give(name), /There is no file/)
+  fs.writeFileSync(path.join(c.runner, "identity.json"), JSON.stringify({ containedOnly: true }))
+  await assert.rejects(give("x.txt"), /can't contain/)
+  fs.rmSync(path.join(c.runner, "identity.json"))
+  c.records.receive({ id: "c-open", space: "s-ben", job: "j2", command: "x", shell: "bash", level: "contained", hosts: [], timeoutMs: 1000 })
+  await assert.rejects(give("x.txt"), /can't contain/)
+})
+
+test("a file goes on after a pause that is longer than what reads it stays without work", { tags: ["file.give"], timeout: 60_000 }, async (t) => {
+  const c = computer(t), desks = openDesks({ dir: c.runner, idleMs: 50 }), { doing } = openJobs({ dir: c.runner, records: c.records, desks }), data = Buffer.alloc(2_500_000, "cups"), got: Buffer[] = []
+  t.after(() => desks.close())
+  fs.writeFileSync(path.join(c.work("j1"), "x.bin"), data)
+  await doing("s-ana", { do: "hand", job: "j1", file: "x.bin" }, { ...how, part: async (x) => { if (typeof x === "string") got.push(Buffer.from(x, "base64")); await pause(1000) } })
+  assert.ok(Buffer.concat(got).equals(data))
+  await until("it to end", () => !desks.busy())
 })
 
 test("a command waits until its folder is empty, and others don't", { tags: ["work.clear"] }, async (t) => {
@@ -93,6 +119,23 @@ describe("room for each person", { skip: process.platform !== "linux", tags: ["w
     const talks = c.start("head -c 25M /dev/zero | tr '\\0' x; sleep 6", { job: "j2" }), both = await c.end(c.start("sleep 1; head -c 10M /dev/zero > b; sleep 20"))
     assert.deepEqual(both.outcome, { kind: "stopped", by: "disk" })
     await c.end(talks)
+  })
+  test("one that ends right after a look is looked at again, also when others made room meanwhile", async (t) => {
+    const dir = folder(t), over = new AbortController()
+    let left = 1e11
+    const room = await openRoom({ folder: dir, outputs: () => [], most: mb, free: () => left += 50 * mb })
+    if (!("watch" in room)) return assert.fail(room.why)
+    const watching = room.watch(over.signal).catch(() => undefined)
+    await new Promise((r) => setTimeout(r, 30))
+    fs.writeFileSync(path.join(dir, "big"), Buffer.alloc(20 * mb, 1))
+    assert.match((await room.after?.()) ?? "", /Files from commands take/)
+    over.abort()
+    await watching
+  })
+  test("the owner can give more, or take the limit away", async (t) => {
+    const c = computer(t), portion = (disk: number | null) => ({ portion: { memory: 50, processes: 1024, disk, hours: null } })
+    fs.writeFileSync(path.join(c.runner, "identity.json"), JSON.stringify({ containedOnly: true }))
+    for (const disk of [1, null]) assert.deepEqual((await c.end(c.start("head -c 5M /dev/zero > a; echo fine", portion(disk)))).outcome, { kind: "ended", exitCode: 0 })
   })
   test("nothing more starts with twice as much, or with the disk full", async (t) => {
     const c = shared(t)

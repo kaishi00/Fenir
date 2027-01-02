@@ -10,8 +10,9 @@ import { once } from "node:events"
 import fs from "node:fs"
 import net from "node:net"
 import path from "node:path"
-import type { Command, Outcome, Output } from "@fenir/protocol"
+import { tooLong, type Command, type Outcome, type Output } from "@fenir/protocol"
 import { checkContainment, contain, type Contained } from "./containment.ts"
+import { askFarToStop, holdFar, mayGoOn } from "./far.ts"
 import { takeShare } from "./share.ts"
 import { startTree, type Tree } from "./processes.ts"
 import { openRecords, writeDurable, type Records } from "./records.ts"
@@ -33,9 +34,9 @@ const address = (recordDir: string, name: string) => (windows ? `\\\\.\\pipe\\${
 const claim = (recordDir: string, name: string) =>
   writeDurable(path.join(recordDir, "claim.json"), JSON.stringify({ listens: name }), { exclusive: true })
 
-/** Starts a holder that outlives this process. */
-export function startHolder(recordDir: string): void {
-  const child = spawn(process.execPath, [import.meta.filename, path.resolve(recordDir)], {
+/** Starts a holder that outlives this process. `again`: in place of one that is gone, for a command that goes on somewhere else (far.ts). */
+export function startHolder(recordDir: string, again = false): void {
+  const child = spawn(process.execPath, [import.meta.filename, path.resolve(recordDir), ...(again ? ["again"] : [])], {
     detached: true, stdio: "ignore", windowsHide: true, cwd: path.dirname(recordDir),
   })
   child.on("error", () => {}) // nothing was claimed, so it can be started again
@@ -74,7 +75,10 @@ export async function askToStop(recordDir: string, by: By): Promise<void> {
     return
   }
   const socket = await connect(recordDir)
-  if (!socket) return
+  if (!socket) { // one that goes on elsewhere is stopped by the holder that takes it up
+    if (by === "person" && !fs.existsSync(path.join(recordDir, "end.json")) && mayGoOn(openRecords(path.dirname(recordDir)).command(path.basename(recordDir)))) askFarToStop(recordDir)
+    return
+  }
   const closed = new Promise((r) => socket.on("close", r))
   socket.resume()
   socket.end(by)
@@ -96,7 +100,7 @@ export function inTheWay(records: Records, c: Command, started: ReadonlySet<stri
 type Plan = Pick<Contained, "file" | "args" | "cwd" | "env"> & Partial<Contained>
 
 /** How to start it, or why not. */
-async function plan(c: Command, runner: string, job: string, work: string, output: string): Promise<Plan | { why: string }> {
+async function plan(c: Command, runner: string, work: string, output: string): Promise<Plan | { why: string }> {
   if (c.shell === "bash" && windows) return { why: "This computer runs PowerShell commands, not bash" }
   if (c.shell === "powershell" && !windows) return { why: "This computer runs bash commands, not PowerShell" }
   // PowerShell alone turns every failure into exit code 1, and prints in the system's old code page.
@@ -110,19 +114,33 @@ async function plan(c: Command, runner: string, job: string, work: string, outpu
     // The runner waits before it starts a holder. This is for one that was restarted in between.
     for (const id of inTheWay(openRecords(path.join(runner, "records")), c))
       if ((await probe(path.join(runner, "records", id)).catch(() => "alive")) === "alive") return { why: "A command of another space was running on this computer. Try again" }
-    return contain(command, c.shell, { work, home: path.join(job, "home"), temporary: path.join(job, "tmp"), runner, space: path.join(runner, "jobs", c.space), output, readable: readableFolders(runner), closed: serverFolder(runner), hosts: c.hosts, homeClosed: identity(runner).containedOnly === true, networks: c.home ?? [], out: identity(runner).out })
+    return boxOf(command, c.shell, { runner, space: c.space, job: c.job, output, hosts: c.hosts, web: c.web === true, networks: c.home ?? [] })
   }
   // The household's runner, whatever the server says.
   if (identity(runner).containedOnly) return { why: "Here, everyone's commands have to be contained" }
   // Tried each time, by the account that the command would have.
   const open = serverFolder(runner).find((at) => { try { fs.readdirSync(at); return true } catch (e) { return (e as NodeJS.ErrnoException).code === "ENOENT" } })
   if (open !== undefined) return { why: "Fenir's server has the same account here as its commands, which could read everyone's data. So they have to be contained" }
+  const { address: at } = identity(runner)
   return {
     cwd: work,
     ...(windows ? { file: "powershell.exe", args: ["-NoProfile", "-NonInteractive", "-Command", command] } : { file: "/bin/bash", args: ["-c", command] }),
-    env: process.env as Record<string, string>,
+    env: { ...process.env as Record<string, string>, ...(c.key && at ? { FENIR_ADDRESS: at, FENIR_KEY: c.key } : {}) },
   }
 }
+
+/** The box of a job: what is open in there is the same for its commands and for what works on its files. */
+export function boxOf(command: string, shell: Command["shell"], o: { runner: string; space: string; job: string; output: string; hosts: string[]; web?: boolean; networks: string[]; readable?: string[] }): Promise<Contained> {
+  const { runner } = o, job = jobOf(runner, o.space, o.job)
+  return contain(command, shell, {
+    work: path.join(job, "work"), home: path.join(job, "home"), temporary: path.join(job, "tmp"), runner, space: path.dirname(job), output: o.output,
+    readable: [...readableFolders(runner), ...o.readable ?? []], closed: serverFolder(runner), hosts: o.hosts, web: o.web === true, homeClosed: identity(runner).containedOnly === true, networks: o.networks, out: identity(runner).out,
+  })
+}
+export const jobOf = (runner: string, space: string, job: string) => path.join(runner, "jobs", space, job)
+
+/** Whether every command here has to be in a box. */
+export const onlyInBoxes = (runner: string): boolean => identity(runner).containedOnly === true
 
 /** Tool folders in the owner's home that commands may read: {"readable": ["/path"]} in the runner's settings.json. */
 function readableFolders(runner: string): string[] {
@@ -138,15 +156,15 @@ function serverFolder(runner: string): string[] {
   return server ? [server] : []
 }
 /** `room`: how many bytes each person's files may take, if several use this computer. `out`: the filter that stands outside this computer, if it is a machine inside another. */
-function identity(runner: string): { server?: string; containedOnly?: true; room?: number; out?: string } {
+function identity(runner: string): { address?: string; server?: string; containedOnly?: true; room?: number; out?: string } {
   const file = path.join(runner, "identity.json")
   return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : {}
 }
 
 /** All of it up to this many bytes. */
 const short = 8000
-/** Of a longer one, the first 1,000 and last 1,200 characters. A character is at most 4 bytes. */
-export function readOutput(recordDir: string): Output | undefined {
+/** Of a longer one, the first 1,000 and last 1,200 characters. A character is at most 4 bytes. `all`: how many bytes there were, if the file hasn't all. */
+export function readOutput(recordDir: string, all?: number): Output | undefined {
   const file = path.join(recordDir, "output.log")
   if (!fs.existsSync(file)) return undefined
   const fd = fs.openSync(file, "r")
@@ -158,11 +176,11 @@ export function readOutput(recordDir: string): Output | undefined {
     }
     if (bytes <= short) return { bytes, head: part(0, bytes).join(""), tail: "" }
     const head = part(0, 4000).slice(0, 1000).join(""), from = Math.max(Buffer.byteLength(head), bytes - 4800) // nothing twice
-    return { bytes, head, tail: part(from, bytes - from).slice(-1200).join("") }
+    return { bytes: all ?? bytes, head, tail: part(from, bytes - from).slice(-1200).join("") }
   } finally { fs.closeSync(fd) }
 }
 
-async function hold(recordDir: string): Promise<void> {
+async function hold(recordDir: string, again: boolean): Promise<void> {
   const id = path.basename(recordDir)
   const records = openRecords(path.dirname(recordDir))
   const command = records.command(id)
@@ -181,20 +199,28 @@ async function hold(recordDir: string): Promise<void> {
     if (claim(recordDir, name)) records.settle(id, { kind: "refused", why: `Couldn't start it: ${(e as Error).message}` })
     return
   }
-  if (!claim(recordDir, name)) {
+  // Replaced only here, where the last one is known to be gone. Windows may refuse to replace such a file, so it goes first.
+  if (again && windows) fs.rmSync(path.join(recordDir, "claim.json"), { force: true, maxRetries: 5 })
+  if (again && !windows) writeDurable(path.join(recordDir, "claim.json"), JSON.stringify({ listens: name }))
+  else if (!claim(recordDir, name)) {
     server.close()
     return
   }
 
-  const outcome = await run(command, path.dirname(path.dirname(recordDir)), path.join(recordDir, "output.log"), asked)
-
+  const runner = path.dirname(path.dirname(recordDir)), file = path.join(recordDir, "output.log")
   // The result exists only here until it is saved, so a full disk is waited out.
-  while (fs.existsSync(recordDir)) {
-    try {
-      records.settle(id, outcome, readOutput(recordDir))
-      break
-    } catch { await new Promise((r) => setTimeout(r, saveAgainMs)) }
+  const save = async (outcome: Outcome, bytes?: number): Promise<void> => {
+    while (fs.existsSync(recordDir)) {
+      try {
+        records.settle(id, outcome, readOutput(recordDir, bytes))
+        break
+      } catch { await new Promise((r) => setTimeout(r, saveAgainMs)) }
+    }
   }
+  if (!command.machine) await save(await run(command, runner, file, asked))
+  // The household's runner, whatever the server says. And never one that isn't the owner's: the keys are theirs.
+  else if (identity(runner).containedOnly || command.level === "contained") await save({ kind: "refused", why: "Only the bots of Fenir's owner can use other machines" })
+  else await holdFar({ command, recordDir, runner, asked: asked.promise, save })
   server.close()
 }
 
@@ -204,22 +230,27 @@ function freeOutside(runner: string): number {
   try { return Number(fs.readFileSync(path.join(runner, freeFile), "utf8")) } catch (e) { if ((e as NodeJS.ErrnoException).code === "ENOENT") return Infinity; throw e }
 }
 
+/** No timer waits longer. */
+const longestTimer = 2 ** 31 - 1
 async function run(c: Command, runner: string, outputFile: string, asked: PromiseWithResolvers<By>): Promise<Outcome> {
   const refused = (e: unknown): Outcome => ({ kind: "refused", why: `Couldn't start it: ${(e as Error).message}` })
-  const job = path.join(runner, "jobs", c.space, c.job), work = path.join(job, "work")
+  const job = jobOf(runner, c.space, c.job), work = path.join(job, "work")
   let how: Plan | undefined, output: number, tree: Tree, stop: By | undefined, room: Awaited<ReturnType<typeof openRoom>> | undefined
   void asked.promise.then((by) => { stop = by })
   try {
     fs.mkdirSync(work, { recursive: true, mode: 0o700 })
-    const { containedOnly, room: most } = identity(runner)
-    if (containedOnly) takeShare(c.space) // this process too, and all that it starts
+    const { containedOnly, room: given } = identity(runner), disk = c.portion?.disk, most = given ?? (disk ? disk * 1e9 : disk)
+    // What the owner changed while it waited here counts too.
+    const hours = containedOnly ? c.portion?.hours ?? null : null
+    if (hours !== null && (c.timeoutMs ?? Infinity) > hours * 3600_000) return { kind: "refused", why: tooLong(hours) }
+    if (containedOnly) takeShare(c.space, c.portion) // this process too, and all that it starts
     if (containedOnly && process.platform === "linux") {
       const records = openRecords(path.join(runner, "records")), theirs = () => records.open().filter((id) => records.command(id).space === c.space)
       const alone = !theirs().some((id) => id !== c.id && records.stage(id) === "claimed")
-      room = await openRoom({ folder: path.join(runner, "jobs", c.space), outputs: () => theirs().map((id) => path.join(records.folder(id), "output.log")).filter((f) => fs.existsSync(f)), alone, outside: () => freeOutside(runner), ...(most === undefined ? {} : { most }) })
+      room = await openRoom({ folder: path.join(runner, "jobs", c.space), outputs: () => [...theirs().map((id) => path.join(records.folder(id), "output.log")), path.join(runner, "code", c.space)].filter((f) => fs.existsSync(f)), alone, outside: () => freeOutside(runner), ...(most === undefined ? {} : { most }) })
       if ("why" in room) return { kind: "refused", why: room.why }
     }
-    const answer = await plan(c, runner, job, work, outputFile)
+    const answer = await plan(c, runner, work, outputFile)
     if ("why" in answer) return { kind: "refused", why: answer.why }
     how = answer
     output = fs.openSync(outputFile, "a", 0o600)
@@ -233,7 +264,9 @@ async function run(c: Command, runner: string, outputFile: string, asked: Promis
     await how?.close?.().catch(() => {})
     return refused(e)
   }
-  const limit = setTimeout(() => asked.resolve("timeout"), c.timeoutMs)
+  let limit: NodeJS.Timeout | undefined
+  const until = (left: number): void => { limit = setTimeout(() => { if (left > longestTimer) until(left - longestTimer); else asked.resolve("timeout") }, Math.min(left, longestTimer)) }
+  if (c.timeoutMs !== undefined) until(c.timeoutMs)
   const over = new AbortController()
   let stopping = false, full: string | undefined
   if (room && "watch" in room) room.watch(over.signal).then((why) => { full = why; asked.resolve("disk") }, (e) => { if (!over.signal.aborted) { full = `${(e as Error).message}.`; asked.resolve("disk") } })
@@ -265,6 +298,6 @@ async function run(c: Command, runner: string, outputFile: string, asked: Promis
 }
 
 if (import.meta.main) {
-  await hold(path.resolve(process.argv[2]!))
+  await hold(path.resolve(process.argv[2]!), process.argv[3] === "again")
   process.exit(0) // whatever a stop couldn't end doesn't keep the holder
 }

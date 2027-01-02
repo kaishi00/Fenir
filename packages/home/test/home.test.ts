@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import net from "node:net"
 import os from "node:os"
 import { test } from "node:test"
-import { networkOf, openHome } from "../src/home.ts"
+import { hasPublicName, isNear, networkOf, openHome } from "../src/home.ts"
 
 type Interfaces = ReturnType<typeof os.networkInterfaces>
 const at = (address: string, bits: number, cidr: string | null = `${address}/${bits}`) => ({ address, cidr, netmask: "", mac: "", internal: false, family: net.isIPv6(address) ? "IPv6" : "IPv4", ...(net.isIPv6(address) ? { scopeid: 0 } : {}) }) as os.NetworkInterfaceInfo
@@ -77,6 +77,22 @@ test("the owner's own list counts at once, and what can't be told is home", { ta
   ]) assert.equal(await openHome({ ...computer(computer4, everywhere), ...broken }).has("81.2.4.4"), true)
 })
 
+test("a network that leaves some ports open is home at all others, and where the port isn't known", { tags: ["web.read"] }, async () => {
+  const home = openHome({ ...computer(usual(), everywhere), networks: () => ["93.184.216.34 except 80,443"] }), to = (port?: number, ip = "93.184.216.34") => home.has(ip, "site.test", port)
+  assert.deepEqual(await Promise.all([to(80), to(443), to(8080), to(8), to(), to(8080, "93.184.216.35")]), [false, false, true, true, true, false])
+})
+
+test("a name of the list is home wherever it leads, and another for the same address isn't", { tags: ["web.read"] }, async () => {
+  const home = openHome({ ...computer(usual(), everywhere), networks: () => ["93.184.216.34 except 80,443", "fenir.example.com", "nas.example.com:8420"] }), to = (name: string, port = 443) => home.has("93.184.216.35", name, port)
+  assert.deepEqual(await Promise.all(["fenir.example.com", "Fenir.Example.com.", "blog.example.com", "nas.example.com"].map((name) => to(name))), [true, true, false, false])
+  assert.deepEqual(await Promise.all([to("nas.example.com", 8420), to("fenir.example.com", 8420)]), [true, false])
+})
+
+test("a name that only a home knows is no public one", () => {
+  const names = ["example.com", "nas.example.com", "local.example.com", "home.net", "nas", "nas.lan", "nas.local.", "nas.home.arpa", "nas.internal:8080", "x.localhost", "192.168.1.5"]
+  assert.deepEqual(names.filter(hasPublicName), names.slice(0, 4))
+})
+
 test("networks are taken in one form, or not at all", () => {
   assert.deepEqual([" 81.2.3.0/24 ", "81.2.3.4", "2A01:4F8::/32", "::1"].map(networkOf), ["81.2.3.0/24", "81.2.3.4/32", "2a01:4f8::/32", "::1/128"])
   assert.deepEqual(["", "home", "81.2.3.0/33", "2a01::/129", "81.2.3.0/", "81.2.3/24", "fe80::1%eth0/64", "1.1.1.1/-1"].map(networkOf), Array(8).fill(undefined))
@@ -86,4 +102,11 @@ test("this computer's own addresses are home, as its system says them", { tags: 
   const own = Object.values(os.networkInterfaces()).flatMap((x) => x!.map((i) => i.address))
   assert.ok(own.length)
   assert.ok(all(await has(openHome(), own), true))
+})
+
+test("who is near is on a network of the home", () => {
+  const nets = { eth0: [{ cidr: "192.168.1.20/24" }, { cidr: "2a01:4f8:1:2::5/64" }] } as never
+  for (const ip of ["127.0.0.1", "192.168.1.9", "::ffff:192.168.1.9", "10.3.0.4", "fe80::1%eth0", "fd00::1", "2a01:4f8:1:2::9"]) assert.ok(isNear(ip, nets), ip)
+  for (const ip of ["8.8.8.8", "100.101.102.103", "::ffff:100.64.0.1", "2a01:4f8:1:3::9", "no"]) assert.ok(!isNear(ip, nets), ip)
+  assert.ok(isNear("100.64.0.9", { wan: [{ cidr: "100.64.0.1/24" }] } as never))
 })

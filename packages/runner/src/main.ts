@@ -15,10 +15,12 @@ import { parseArgs } from "node:util"
 import { lineOf, openLine, type Line } from "@fenir/home"
 import { openAsks } from "./asks.ts"
 import { openBrowsing } from "./browsers.ts"
+import { openCode } from "./code.ts"
 import { checkContainment, forgetGrants } from "./containment.ts"
 import { askToStop, freeFile, probe } from "./holder.ts"
 import { openJobs } from "./jobs.ts"
 import { checkAddress, runLoop } from "./loop.ts"
+import { openMachines } from "./ssh.ts"
 import { openRecords, writeDurable } from "./records.ts"
 
 const { values, positionals: [action, ...rest] } = parseArgs({
@@ -91,11 +93,12 @@ if (action === "pair") {
   // Started by the server of this computer, which starts another when it is back.
   if (server) process.on("disconnect", () => process.exit(0))
   console.log("Running")
-  const browsing = openBrowsing({ dir, shared: containedOnly === true, ...(line ? { wayOut: () => line.entry("out") } : {}) }), records = openRecords(path.join(dir, "records"))
-  const jobs = openJobs({ dir, records }), asks = openAsks({ address, secret, can: { browser: browsing.doing, jobs: jobs.doing } })
-  await runLoop({ address, secret, records, late: jobs.late, waits: jobs.waits, closing: closing.signal, local: server !== undefined || line !== undefined, idleMs, busy: () => asks.busy() || browsing.busy(), log: (line) => console.log(line) })
+  const browsing = openBrowsing({ dir, shared: containedOnly === true, ...(line ? { wayOut: () => line.entry("out") } : {}) }), code = openCode({ dir, shared: containedOnly === true }), records = openRecords(path.join(dir, "records"))
+  const jobs = openJobs({ dir, records, desks: code.desks, clear: code.clear }), asks = openAsks({ address, secret, can: { browser: browsing.doing, jobs: jobs.doing, code: code.doing, machines: openMachines({ dir, shared: containedOnly === true }).doing } })
+  await runLoop({ address, secret, records, late: jobs.late, waits: jobs.waits, closing: closing.signal, local: server !== undefined || line !== undefined, idleMs, busy: () => asks.busy() || browsing.busy() || code.busy(), log: (line) => console.log(line) })
   await asks.close()
   await browsing.close()
+  await code.close()
   process.exit(0)
 } else if (action === "leave") {
   if (fs.existsSync(path.join(dir, "records"))) {
