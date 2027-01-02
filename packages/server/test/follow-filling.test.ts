@@ -234,16 +234,15 @@ describe("with this off", () => {
     assert.equal(lives[0], lives[1])
     assert.doesNotMatch(lives[0]!, /come_back|"follow"|follow-up/i)
   })
-  test("it is on from the start, except for a bot that shouldn't notice things by itself", async (t) => {
-    const a = await app(t, { noticing: true }), ana = a.person("Ana", "owner"), on = async (id: string) => parseFollows(await a.ok(ana, "GET", `/v1/bots/${id}/follows`)).on
-    const make = async (name: string, more: object) => (await a.ok(ana, "POST", "/v1/bots", { id: randomUUID(), name, ...more })).bot.id as string
-    assert.deepEqual([await on((await a.bots(ana))[0]!.id), await on(await make("Moss", {})), await on(await make("Quill", { notices: false }))], [true, true, false])
-    const first = (await a.bots(ana))[0]!.id
-    await a.ok(ana, "PATCH", `/v1/bots/${first}`, { notices: false })
-    assert.equal(await on(first), false, "its chats aren't read for this either then")
-    await a.ok(ana, "PUT", `/v1/bots/${first}/follows`, { on: true })
-    await a.ok(ana, "PATCH", `/v1/bots/${first}`, { notices: false, name: "Kiko" })
-    assert.equal(await on(first), true, "what it is already changes nothing")
+  test("it is on from the start, and neither it nor noticing changes when the other is turned on or off", async (t) => {
+    const a = await app(t, { noticing: true }), ana = a.person("Ana", "owner"), both = async (id: string) => [(await a.bots(ana)).find((b) => b.id === id)!.notices, parseFollows(await a.ok(ana, "GET", `/v1/bots/${id}/follows`)).on]
+    const id = (await a.bots(ana))[0]!.id, quill = (await a.ok(ana, "POST", "/v1/bots", { id: randomUUID(), name: "Quill", notices: false })).bot.id as string
+    assert.deepEqual([await both(id), await both(quill)], [[true, true], [false, true]])
+    await a.ok(ana, "PATCH", `/v1/bots/${id}`, { notices: false })
+    assert.deepEqual(await both(id), [false, true])
+    await a.ok(ana, "PUT", `/v1/bots/${id}/follows`, { on: false })
+    await a.ok(ana, "PATCH", `/v1/bots/${id}`, { notices: true })
+    assert.deepEqual(await both(id), [true, false])
   })
   test("and with noticing off as well nothing is read, and turned on it begins with what is said from then on", async (t) => {
     const h = await home(t, { follows: false, notices: () => finds({ follow: [{ what: "Dentist", quote: "call the dentist" }, { what: "Garage", quote: "call the garage" }] }) }), chat = await h.open()

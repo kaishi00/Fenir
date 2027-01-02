@@ -167,7 +167,7 @@ const screens: Record<string, (page: Page, open: Open) => Promise<unknown>> = {
     await page.route("**/v1/bots/bot-1/follows*", (r) => r.fulfill({ json: { on: true, model: { account: "chatgpt", model: "gpt" }, plan: false, waits: "plan", failing: true, tokens: 48_200, follows: [follow, { ...follow, id: "follow-2", what: "A cheaper kettle", state: "dismissed" }] } }))
     await open("scheduled", { ...ran, path: "/chat/chat-2" })
     await button(page, "Profile").click()
-    await expect(page.getByRole("switch", { name: "Follow up by itself" })).toBeChecked()
+    await expect(page.getByRole("switch", { name: "Proactive follow-ups" })).toBeChecked()
   },
   "Inbox": (_, open) => open("scheduled", { ...ran, path: "/inbox" }),
   "a scheduled task and what came of it": (_, open) => open("scheduled", { ...ran, path: "/coming-up/schedule-1" }),

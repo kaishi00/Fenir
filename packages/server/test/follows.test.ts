@@ -98,7 +98,7 @@ test("only what somebody said in this bot's chats can be one, and never the word
   h.run((db) => db.prepare("UPDATE messages SET outside = 0 WHERE id = ?").run(answer))
   h.save({ message: answer, quote: "look at the release" })
   const other = h.a.bot(h.ana, "Moss")
-  assert.throws(() => h.run((db) => saveFollow(db, other.id, { id: randomUUID(), made: "x", what: "x", why: "", message: asked, quote: "release" }, h.clock.now)), /doesn't follow up/)
+  assert.throws(() => h.run((db) => saveFollow(db, other.id, { id: randomUUID(), made: "x", what: "x", why: "", message: asked, quote: "release" }, h.clock.now)), /follow-ups are off/)
   await h.a.ok(h.ana, "PUT", `/v1/bots/${other.id}/follows`, { on: true })
   assert.throws(() => h.run((db) => saveFollow(db, other.id, { id: randomUUID(), made: "x", what: "x", why: "", message: asked, quote: "release" }, h.clock.now)), NotFound)
   assert.throws(() => h.save({ message: asked, quote: "look at the release", what: "password: letmein" }), /password/)
@@ -177,7 +177,7 @@ test("off, nothing is saved and all waits. On again, only what is too old is clo
   const h = await home(t), chat = await h.a.chat(h.ana, h.bot.id), { asked } = await h.say(chat, "The release, the visa and the plumber")
   const all = { old: h.save({ message: asked, quote: "The release", made: "a", at: "2027-01-05" }), recent: h.save({ message: asked, quote: "The release", made: "a", at: "2027-01-12" }), over: h.save({ message: asked, quote: "The release", made: "a", until: "2027-01-10" }) }
   await h.turn(false)
-  assert.throws(() => h.save({ message: asked, quote: "The release" }), /doesn't follow up/)
+  assert.throws(() => h.save({ message: asked, quote: "The release" }), /follow-ups are off/)
   h.clock.now = monday + 10 * day
   await h.turn(true)
   assert.deepEqual((await h.list()).map((f) => f.id), [all.recent])

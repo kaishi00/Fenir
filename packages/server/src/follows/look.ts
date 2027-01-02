@@ -158,7 +158,7 @@ export function rest(db: Db, w: Wake, now: number): void {
 /** What it asks in the middle of a look stands in its Bot Chat, since no list has the look itself. */
 export function asksThere(db: Db, w: Wake, message: string, now: number): void {
   const { parent, title } = db.prepare("SELECT parent, title FROM chats WHERE id = ?").get(w.chat) as { parent: string; title: string }, asked = db.prepare("SELECT id FROM approvals WHERE message = ? AND answer IS NULL ORDER BY rowid DESC LIMIT 1").get(message)!.id as string
-  const { id } = fenirSays(db, parent, { kind: "task", task: w.chat, title, state: "waiting", why: "approval" }, { now, text: "It is looking at something that it meant to come back to. For that it needs your answer." })
+  const { id } = fenirSays(db, parent, { kind: "task", task: w.chat, title, state: "waiting", why: "approval" }, { now, text: "A follow-up needs your answer." })
   addDid(db, id, { kind: "approval", id: asked })
   db.prepare("UPDATE notices SET created = ? WHERE message = ?").run(tellsAt(itemsOf(db, w.chat).map((i) => i.f), zoneNow(db), now), message)
 }

@@ -197,7 +197,7 @@ export const behaviors: Record<string, Behavior> = {
     joined: true,
   },
   "bot.follow-up": {
-    promise: "A bot that the person lets follow up by itself comes back to what it promised or noticed at the right moment, once, and writes to them in its Bot Chat only if there is something to tell. They see what it means to come back to, with where that is from and what it took, and can have it leave each. Off, it asks no model for any of it. A plan is only used for that after a yes.",
+    promise: "With proactive follow-ups on, a bot checks what it promised or noticed at the right moment, once, and writes to the person in its Bot Chat only if there is something to tell. They see its follow-ups, with where each is from and what the checks took, and can stop each. Off, no model is asked for any of it, whatever the bot notices for its memory. A plan is only used for that after a yes.",
     joined: true,
   },
   "schedule.quiet": {

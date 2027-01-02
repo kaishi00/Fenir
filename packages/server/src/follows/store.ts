@@ -64,7 +64,7 @@ function said(db: Db, message: string, text: string, quote: string | undefined):
 /** Gives its ID, or that of the one there is: a message that was read before brings nothing back, also not what the person dismissed. */
 export function saveFollow(db: Db, bot: string, f: NewFollow, now: number): string {
   findBot(db, bot)
-  if (!followsUp(db, bot)) throw new Refused("This bot doesn't follow up on things by itself.")
+  if (!followsUp(db, bot)) throw new Refused("Proactive follow-ups are off for this bot.")
   const same = db.prepare("SELECT bot FROM follows WHERE id = ?").get(f.id)
   if (same) { if (same.bot !== bot) throw new Refused("Something else already has this ID."); return f.id }
   const m = db.prepare("SELECT m.text, m.sender, m.outside FROM messages m JOIN chats c ON c.id = m.chat WHERE m.id = ? AND c.bot = ?").get(f.message, bot) as { text: string; sender: string; outside: number } | undefined

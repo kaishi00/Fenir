@@ -416,6 +416,7 @@ describe("the person's own choice", { tags: ["memory.notice", "settings.live"] }
 
   test("turned off, nothing is asked, what is under way saves nothing, and what was said meanwhile isn't read later", async (t) => {
     const go = Promise.withResolvers<string>(), { a, ana, bot, chat, clock } = await setup(t, { notices: (_, n) => (n === 1 ? go.promise : noticing()) })
+    await a.ok(ana, "PUT", `/v1/bots/${bot}/follows`, { on: false }) // a choice of its own, which reads the chats too
     await say(a, ana, chat, "say I have a boat")
     clock.ahead = 11 * minute
     await until("the question", () => a.ai.noticed.length)

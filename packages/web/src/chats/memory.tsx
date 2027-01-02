@@ -54,7 +54,7 @@ function Known({ bot }: { bot: Bot }) {
     </ul>
     {!find && page?.next && <div><button type="button" className="button" ref={more} aria-disabled={getting} onClick={() => void next()}>{getting ? "Loading" : "Show older ones"}</button></div>}
     <p className="problem small" role="alert">{problem}</p>
-    <section className="turn"><div><b id={id}>Also keep what it notices</b><p className="small muted" id={`${id}more`}>{bot.name} goes through what you wrote once you’ve stopped for a while, and keeps what will matter later. Without this, it only keeps what you ask it to. Turning it off also ends following up by itself, which you can turn on again in its profile.</p>
+    <section className="turn"><div><b id={id}>Also keep what it notices</b><p className="small muted" id={`${id}more`}>{bot.name} goes through what you wrote once you’ve stopped for a while, and keeps what will matter later. Without this, it only keeps what you ask it to.</p>
       {notices.edit?.why && <p className="problem small" role="alert">{notices.edit.why}</p>}</div>
       <button type="button" className="switch" role="switch" aria-checked={on} aria-labelledby={id} aria-describedby={`${id}more`} onClick={() => choose(`${bot.id} notices`, String(!on))} /></section>
     <section className="known-take"><b>Take it along</b><p className="small muted">Everything that all of your bots remember, in one file.</p><Download /></section>
