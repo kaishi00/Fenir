@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process"
 import fs from "node:fs"
 import path from "node:path"
 import { describe, test, type TestContext } from "node:test"
-import { CantDo } from "../src/asks.ts"
+import { CantDo, NoBox } from "../src/asks.ts"
 import { addressOf, onGithub, openCode, take } from "../src/code.ts"
 import { git } from "../src/git.ts"
 import { openJobs } from "../src/jobs.ts"
@@ -71,6 +71,21 @@ describe("a task's copy", () => {
     assert.match((await h.file(ids[1], { do: "read", path: "cup.txt" })).text, /cup/)
   })
 
+  test("keeps a file of the person out of what is saved, until somebody changes it or puts another in its place", { tags: ["code.copy", "file.take"] }, async (t) => {
+    const h = kitchen(t), id = "t1", none = { open: () => [], all: () => [] } as unknown as Parameters<typeof openJobs>[0]["records"]
+    const { doing } = openJobs({ dir: h.dir, records: none, desks: { ask: async () => { throw new NoBox("There is none here") }, keep: () => () => {} } })
+    await h.make(id)
+    const give = (name: string) => doing("s-ana", { do: "take", job: id, file: "f1", name, size: 3, from: 0, bytes: Buffer.from("old").toString("base64") }, { signal, part: async () => {} }), at = (name: string) => path.join(h.work(id), name)
+    const saved = async () => { const { now } = await h.run({ do: "save", chat: id }); return g(h.work(id), "ls-tree", "--name-only", "-r", now).split("\n").filter((f) => /^(\.fenir|[a-d]\b)/.test(f)) }
+    for (const name of ["a 1.csv", "b.csv", "c.csv"]) await give(name)
+    fs.writeFileSync(at(".fenir-coming-notes"), "mine")
+    assert.deepEqual(await saved(), [".fenir-coming-notes"])
+    fs.writeFileSync(at("a 1.csv"), "new") // as large as before
+    fs.rmSync(at("b.csv"))
+    await saved()
+    fs.writeFileSync(at("b.csv"), "its own")
+    assert.deepEqual(await saved(), [".fenir-coming-notes", "a 1.csv", "b.csv"])
+  })
   test("is made again as it was saved after its files were cleared", { tags: ["code.copy"] }, async (t) => {
     const h = kitchen(t), jobs = openJobs({ dir: h.dir, records: openRecords(path.join(h.dir, "records")), clear: h.code.clear }), id = "11111111-1111-4111-8111-111111111111"
     await h.make(id)

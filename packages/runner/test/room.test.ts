@@ -63,7 +63,7 @@ test("a file of the person comes into the folder of its chat and nowhere else, a
     fs.mkdirSync(path.join(work, ".git", "info"), { recursive: true })
     await take("b [1].txt", ["x"])
     assert.match(fs.readFileSync(path.join(work, ".git", "info", "exclude"), "utf8"), /^\/b\\ \\\[1\\\]\.txt$/m)
-    assert.match(fs.readFileSync(path.join(work, ".git", "info", "exclude"), "utf8").trim(), /^\/\.fenir-coming-[0-9a-f-]{36}\n\/b[^\n]*$/) // just these two, and no other file that is called nearly the same
+    assert.match(fs.readFileSync(path.join(work, ".git", "info", "exclude"), "utf8").replace(/^#.*\n|^\n/gm, "").trim(), /^\/\.fenir-coming-[0-9a-f-]{36}\n\/b[^\n]*$/) // just these two, and no other file that is called nearly the same
     assert.deepEqual([fs.readdirSync(work).sort(), fs.existsSync(path.join(c.runner, "jobs", "s-ben"))], [[".git", "a (2).txt", "a.txt", "b [1].txt"], false])
     await doing("s-ana", { do: "drop", job: "j1" }, how)
     await assert.rejects(take("a.txt", ["x"]), /deleted/)
