@@ -35,17 +35,21 @@ export async function signInWithCode(d: Device, signal: AbortSignal, open: (url:
   const device = some(given.body.device_code), code = some(given.body.user_code), url = some(given.body.verification_uri_complete) ?? some(given.body.verification_uri), lasts = over(given.body.expires_in)
   if (!device || !code || !lasts || URL.parse(url ?? "")?.protocol !== "https:") throw ended(strange)
   const end = Date.now() + lasts * 1000
-  let lost = false, every = Math.max(1, over(given.body.interval) ?? 5) * 1000
+  /** Whether an answer got lost that may have been the sign-in itself. Any that says it still waits shows that it wasn't. */
+  let lost = false
+  const unknown = () => new EngineError("sign-in-failed", `The connection to ${d.name} broke while it answered, so the sign-in may have worked there without Fenir hearing of it. Nothing is saved here. Start again, which is safe.`)
+  const late = () => (lost ? unknown() : new EngineError("sign-in-failed", "The sign-in took too long. Start again."))
+  let every = Math.max(1, over(given.body.interval) ?? 5) * 1000
   open(url!, code)
   for (;;) {
     await pause(Math.min(every, Math.max(0, end - Date.now())), signal)
     const left = end - Date.now()
-    if (left <= 0) throw new EngineError("sign-in-failed", "The sign-in took too long. Start again.")
+    if (left <= 0) throw late()
     const r = await post(d.tokenAt, { grant_type: "urn:ietf:params:oauth:grant-type:device_code", client_id: d.client, device_code: device }, signal, Math.min(withinMs, left))
     if (!r) {
-      // RFC 8628, 3.5: asking again is right after a connection that broke, only less often. The code is still good, unless the answer that got lost was the sign-in.
+      // RFC 8628, 3.5, says to ask again after a connection that broke, only less often. A code works once, so that never makes a second sign-in.
       lost = true
-      every = Math.min(every * 2, 30_000)
+      every = Math.max(every, Math.min(every * 2, 30_000))
       continue
     }
     if (r.status === 200) {
@@ -55,9 +59,10 @@ export async function signInWithCode(d: Device, signal: AbortSignal, open: (url:
     }
     const no = r.body.error
     if (no === "slow_down") every = Math.max(every + 5000, (over(r.body.interval) ?? 0) * 1000)
-    else if (no === "expired_token") throw new EngineError("sign-in-failed", "The sign-in took too long. Start again.")
+    else if (no === "expired_token") throw late()
     else if (no === "access_denied" || no === "authorization_denied") throw ended(`it was refused on ${d.name}'s page`)
-    else if (no === "invalid_grant" && lost) throw new EngineError("sign-in-failed", `The connection to ${d.name} broke while it answered, so the sign-in may have worked there without Fenir hearing of it. Nothing is saved here. Start again, which is safe.`)
-    else if (no !== "authorization_pending") throw ended(`${d.name} answered with an error (${r.status})`)
+    else if (no === "invalid_grant" && lost) throw unknown()
+    else if (no === "authorization_pending") lost = false
+    else throw ended(`${d.name} answered with an error (${r.status})`)
   }
 }

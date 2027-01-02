@@ -118,18 +118,21 @@ test("a connection that breaks or stands still doesn't end a sign-in while its c
   assert.deepEqual([codes, asked, grok.signedIn(ana)], [2, 2, true])
 
   // The answer that got lost was the sign-in, and the code works only once.
-  asked = 0
-  broken = [never, () => json({ error: "invalid_grant" }, 400)]
-  await assert.rejects(grok.startSignIn(ana))
-  await assert.rejects((await grok.startSignIn(ana)).done, /may have worked there without Fenir hearing of it/)
+  const pending = () => json({ error: "authorization_pending" }, 400), no = (error: string) => () => json({ error }, 400)
+  for (const [answers, why] of [[[never, no("invalid_grant")], /may have worked there/], [[never, no("expired_token")], /may have worked there/], [[never, pending, no("expired_token")], /took too long/]] as const) {
+    asked = 0
+    broken = [...answers]
+    await assert.rejects(grok.startSignIn(ana))
+    await assert.rejects((await grok.startSignIn(ana)).done, why)
+  }
   asked = 0
 
   lasts = 1.3
   broken = Array(20).fill(never)
   await assert.rejects(grok.startSignIn(ana))
   const s = await grok.startSignIn(ana)
-  await assert.rejects(s.done, /took too long/)
-  assert.match(grok.nowSignIn(ana)!.problem!, /took too long/)
+  await assert.rejects(s.done, /may have worked there/)
+  assert.match(grok.nowSignIn(ana)!.problem!, /may have worked there without Fenir hearing of it/)
 })
 
 test("an ended token is renewed once, also when xAI gives no new one to renew with, and a sign-in that xAI ended says so", { tags: ["grok.sign-in"] }, async (t) => {
