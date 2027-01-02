@@ -47,8 +47,8 @@ export function cutSays(c: Known, code: string): string {
 }
 
 /** The same in a few words, for a bot that looks at the steps of another. `open`: its answer still waits. */
-export function stepSays(c: Known, { open, cut, failed }: { open: boolean; cut: boolean; failed: boolean }): string {
-  if (failed && c.is !== "refused" && c.is !== "unknown") return "failed" // the call itself was refused
+export function stepSays(c: Known, { open, cut, failed, started }: { open: boolean; cut: boolean; failed: boolean; started: boolean }): string {
+  if (failed && (!started || (c.is !== "refused" && c.is !== "unknown"))) return "failed" // the call itself was refused, or never had its turn
   const end = c.outcome, how = { "goes-on": "which goes on", begins: "which begins by itself or runs already", stopping: "which was told to stop", over: end?.kind === "ended" ? `which ended with exit ${end.exitCode}` : "which was stopped", refused: "which didn't run", unknown: "and nobody knows how that ended" }[c.is]
   return open ? `waits for its command, ${how}` : cut ? `a restart of Fenir ended only the wait for its command, ${how}` : `its command, ${how}`
 }

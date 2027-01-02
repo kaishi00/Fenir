@@ -187,11 +187,11 @@ export function taskTools(chats: Chats, tasks: Tasks, approvals: Approvals, ther
         if (what === "stop") { tasks.stop(a, id, "bot"); return { text: line(chats.get(a, id)) } }
         if (what !== "look") throw new Refused('"do" has to be look, tell or stop.')
         if (db.prepare("SELECT 1 FROM messages WHERE chat = ? AND outside > 0 LIMIT 1").get(id)) readOutside(db, now.id) // a stranger can have written what it says
-        const clean = readable(db), steps = db.prepare("SELECT p.message, p.nr, p.name, p.input, p.failed, p.cut, p.result, p.result IS NULL AND m.state = 'writing' AS open, p.result IS NULL AS cutOff FROM parts p JOIN messages m ON m.id = p.message WHERE m.chat = ? AND p.call IS NOT NULL ORDER BY m.created DESC, p.nr DESC LIMIT 10").all(id).reverse()
+        const clean = readable(db), steps = db.prepare("SELECT p.message, p.nr, p.name, p.input, p.failed, p.cut, p.started, p.result, p.result IS NULL AND m.state = 'writing' AS open, p.result IS NULL AS cutOff FROM parts p JOIN messages m ON m.id = p.message WHERE m.chat = ? AND p.call IS NOT NULL ORDER BY m.created DESC, p.nr DESC LIMIT 10").all(id).reverse()
         /** A wait that ended isn't a command that failed, and a task that couldn't end yet says why. */
         const stepOf = (s: (typeof steps)[number]): string => {
           const c = s.name === "run" ? commandOf(db, s.message as string, s.nr as number, s.input as string) : undefined
-          if (c) return `run (${stepSays(c, { open: !!s.open, cut: !!s.cut, failed: !!s.failed })})`
+          if (c) return `run (${stepSays(c, { open: !!s.open, cut: !!s.cut, failed: !!s.failed, started: s.started !== null })})`
           if (s.name === "end_task" && s.failed) return `end_task (refused, because: "${clean(s.message as string, s.result as string).split("\n\n<from-fenir>")[0]!.replace(/\s+/g, " ").slice(0, 500)}")`
           return `${s.name}${s.cutOff ? " (not finished)" : s.failed ? " (failed)" : ""}`
         }
