@@ -2,7 +2,6 @@
 // anything of Fenir's: one opens the recording, and another one hears the plain sound. As many recordings at once as there is
 // memory for, behind everything else that the computer does. What somebody just spoke waits for none. Everything works without it, and then a bot only gets a recording's name.
 import { spawn } from "node:child_process"
-import { setTimeout as pause } from "node:timers/promises"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
@@ -38,8 +37,6 @@ const closer = 1280, each = 512
 export const alongMost = 800
 /** Of an MP3 for models, for each second. Music is still music with it. */
 export const soundBytes = 6000
-/** Once the words are there, its sound has so long to come too. It takes a second for each three minutes. */
-const copyMs = 10_000
 /** One that hears gains little from more than four processors. */
 const threads = Math.min(4, Math.max(1, os.availableParallelism() - 1))
 /** With less memory free than this, a program can have failed because of that. And what one more recording takes, about 400 MB, shows only after a while. */
@@ -144,6 +141,8 @@ type Job = {
 export function openHearing(server: Server, o: Options = {}, changed: () => void = () => {}) {
   const by = o.hears ?? hears, opener = o.opens ?? opens, dir = path.join(server.dir, "hearing"), stop = new AbortController()
   const busy = new Map<Job, Promise<void>>()
+  /** The sounds that are being made for models that hear, by their recording. Nothing waits for one but an answer of such a model. */
+  const copies = new Map<string, Promise<void>>()
   const keeps = () => JSON.parse(server.setting("hearing keeps", () => String(usualKeeps))) as number | null, owns = (person: string): void => { if (server.db.prepare("SELECT role FROM people WHERE id = ?").get(person)?.role !== "owner") throw new Refused("Only the owner can change this.") }
   const on = () => server.setting("hearing", () => (o.first ? "on" : "off")) === "on"
   const sounds = () => on() && server.setting("hearing sounds", () => "on") === "on"
@@ -180,9 +179,10 @@ export function openHearing(server: Server, o: Options = {}, changed: () => void
   const unsaved = (e: unknown): unknown => e instanceof Refused ? e : new Passes(`What was made of it isn't saved: ${whatFailed(e)}`)
   const saves = (f: () => void): void => { try { f() } catch (e) { throw unsaved(e) } }
   /** The sound for models that hear. Without it they have the words, so nothing fails with it. */
-  async function copied({ copy }: Job, from: string, all: AbortSignal): Promise<void> {
-    if (!copy) return
+  async function copied(copy: NonNullable<Job["copy"]>, from: string, all: AbortSignal, before?: Promise<void>): Promise<void> {
+    await before // of the same one, which is heard anew
     try {
+      all.throwIfAborted()
       const seconds = await opener.copy(fs.realpathSync(dir), from, path.join(path.dirname(from), path.basename(copy.to)), all, 0, alongMost + 1)
       if (seconds) copy.took(seconds)
     } catch (e) { if (!all.aborted) console.error(`A recording has no sound for models: ${whatFailed(e)}`) }
@@ -207,9 +207,12 @@ export function openHearing(server: Server, o: Options = {}, changed: () => void
       if (start && !size) return true
       await have(needs)
       const total = long === true ? (size < (hour - 1) * second ? start + size / second : undefined) : Math.max(long, start + size / second) // of some nobody knows before their end
-      const late = new AbortController(), copies = !start && total !== undefined && total <= alongMost ? copied(job, at, AbortSignal.any([all, late.signal])) : undefined // beside the hearing, since somebody may wait for what they just spoke
+      if (job.copy && !start && total !== undefined && total <= alongMost) { // beside the hearing, since somebody may wait for what they just spoke
+        const mine = copied(job.copy, at, all, copies.get(job.from)).finally(() => { if (copies.get(job.from) === mine) copies.delete(job.from) })
+        copies.set(job.from, mine)
+      }
       job.copy = undefined
-      const heard = await by.hear(fs.realpathSync(dir), sound, said.language === undefined ? languages : [said.language], all, (n) => { if (total) done(Math.min(1, (start + n * (size / second)) / total)) }).finally(() => Promise.race([copies, pause(copyMs, undefined, { ref: false })]).then(() => late.abort()))
+      const heard = await by.hear(fs.realpathSync(dir), sound, said.language === undefined ? languages : [said.language], all, (n) => { if (total) done(Math.min(1, (start + n * (size / second)) / total)) })
       if (heard.language !== undefined) said.language ??= heard.language
       said.lines.push(...heard.lines.map((l) => ({ ...l, at: l.at + start })))
       job.start += hour
@@ -288,6 +291,8 @@ export function openHearing(server: Server, o: Options = {}, changed: () => void
       looking = mine
       return mine
     },
+    /** Until the sound of this recording is there, if it is being made. */
+    copying: (from: string): Promise<void> | undefined => copies.get(from),
     /** Whether models that hear get the sound of recordings too. */
     sounds,
     letSounds(person: string, yes: boolean): void {
@@ -320,13 +325,13 @@ export function openHearing(server: Server, o: Options = {}, changed: () => void
         off = new AbortController()
         for (const j of jobs) j.end.reject(new Refused("Hearing was turned off."))
         jobs = []
-        await Promise.all(busy.values())
+        await Promise.all([...busy.values(), ...copies.values()])
         await looking.catch(() => {})
         if (!on()) fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
       }
       changed()
     },
-    async close(): Promise<void> { stop.abort(new Error("The server stopped")); clearTimeout(timer); for (const j of jobs) j.end.reject(stop.signal.reason); jobs = []; await Promise.all(busy.values()); await looking.catch(() => {}) },
+    async close(): Promise<void> { stop.abort(new Error("The server stopped")); clearTimeout(timer); for (const j of jobs) j.end.reject(stop.signal.reason); jobs = []; await Promise.all([...busy.values(), ...copies.values()]); await looking.catch(() => {}) },
   }
 }
 export type Hearing = ReturnType<typeof openHearing>

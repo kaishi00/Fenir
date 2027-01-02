@@ -17,7 +17,7 @@ import type { Boundary, Looked } from "./memory/boundary.ts"
 import type { Models } from "./models.ts"
 import { note, unread } from "./notices/store.ts"
 import { markFor, readOutside } from "./outside.ts"
-import { openLooks } from "./looks.ts"
+import { openLooks, type Listened } from "./looks.ts"
 import { profileOf } from "./profile.ts"
 import type { Kept } from "./kept/store.ts"
 import { forgetMade } from "./kept/forget.ts"
@@ -47,13 +47,22 @@ const saveEveryMs = 1000
 export const againIn = (failed: number, free: boolean): number => Math.min(free ? 15 * 60_000 : longestWait, 2000 * 4 ** (failed - 1))
 /** While it waits for that, it looks this often whether its chat has another model by now. */
 const lookEveryMs = 5000
+/** What is waited for, or the end of the answer. */
+async function orStopped<T>(what: Promise<T>, signal: AbortSignal): Promise<T> {
+  signal.throwIfAborted()
+  const stopped = Promise.withResolvers<never>(), stop = () => stopped.reject(signal.reason)
+  signal.addEventListener("abort", stop, { once: true })
+  try { return await Promise.race([stopped.promise, what]) } finally { signal.removeEventListener("abort", stop) }
+}
+/** So long an answer waits for the sound of a recording once its words are there. It takes a second for each three minutes. */
+const soundMs = 10_000
 /** A step that took this long, as one that waited for the person's yes, says what time it is after it. */
 const longStep = 5 * 60_000
 
 /** Something that a model can do while it answers. It ends at the signal, and closes what it had open. It gets the asking person's own access and the chat from the server, whatever the model says. `did`: what the person is shown of it. A `Refused` that it throws is told to the model. `sight`: only for a model that is known to see pictures. `hears`: the same for one that hears. `outside`: it reads something that doesn't come from this person or from Fenir, see outside.ts. `acts`, `looks`, `watches` and `aside`: see `Does` in loops.ts. `there`: whether a model gets it in this chat now. Without that it always does. `work`: a task has it, and no others. A bot can start tasks as long as one of them would be there with `true`. With "too" it isn't worth one by itself, with "learning" a task has it only while it answers "/learn", and with "only" nothing else has it. "lead": only a task that may have helpers. "wake": only a bot that looks by itself at what is due. `reads`: it changes nothing, opens no address and asks nobody, or not with this input. Without that, a task that only answers a question can't use it, see `mayRun` in tasks.ts. `skill`: what it gave is this of a skill, whose text is never saved with the chat. `about`: what else a model is told of it in this chat. `news`: something came to the chat, so whoever only waits stops waiting, and ends nothing. `sees`: whether its model is known to see pictures. */
 export type Tool = Described & { outside?: true; sight?: true; hears?: true; as?(a: Access, chat: string, sees: boolean): Partial<Described>; there?(a: Access, chat: string): boolean; work?: true | "too" | "learning" | "only" | "lead" | "wake"; reads?: boolean | ((input: Record<string, unknown>) => boolean); acts?(input: Record<string, unknown>): Does["acts"]; looks?: true; watches?(input: Record<string, unknown>): boolean; aside?(input: Record<string, unknown>): string[]; run(a: Access, chat: string, input: Record<string, unknown>, signal: AbortSignal, news?: AbortSignal, sees?: boolean | null): Promise<Given> }
 /** `picture`, `sound`: for this answer only. */
-type Given = Gave & { did?: DidId; skill?: SkillRef; picture?: { jpeg: string; width: number; height: number }; sound?: { mp3: string; seconds: number } }
+type Given = Gave & { did?: DidId; skill?: SkillRef; picture?: { jpeg: string; width: number; height: number }; sound?: Listened }
 const waits: Record<Wait["wait"], string> = {
   "plan-limit": "Your ChatGPT plan has reached its limit. Try again later, or choose another model.",
   "plan-unavailable": "Your ChatGPT plan can't be used right now. Try again later, or choose another model.",
@@ -92,7 +101,7 @@ export const asksOf = (chats: Chats, models: Models, tools: Tool[] = [], skills?
   return { bot: { name, personality, instructions, profile: profileOf(db) }, ...task, ref, context: models.known(a, ref).context, blind: seen === false, hears, tools: able ? mine.map((t) => { const { name, description, input } = { ...t, ...t.as?.(a, chat, seen === true) }; return { name, description, input } }) : [], ...(skills && able && mine.some((t) => t.name === "skill") ? { skills: skills.list(a, chat) } : {}) }
 }
 
-export function openAnswers(chats: Chats, models: Models, updates: Updates, reader: Pick<Reader, "look" | "drop">, tasks: Tasks, now: () => number = Date.now, tools: Tool[] = [], memory?: Pick<Boundary, "before" | "give" | "ended">, kept?: Pick<Kept, "attach" | "dropUnsent" | "saidIn" | "ownVoice" | "giveNamed">, skills?: Omit<SkillUse, "tool" | "changed">) {
+export function openAnswers(chats: Chats, models: Models, updates: Updates, reader: Pick<Reader, "look" | "drop">, tasks: Tasks, now: () => number = Date.now, tools: Tool[] = [], memory?: Pick<Boundary, "before" | "give" | "ended">, kept?: Pick<Kept, "attach" | "dropUnsent" | "saidIn" | "ownVoice" | "giveNamed" | "sounding">, skills?: Omit<SkillUse, "tool" | "changed">) {
   /** Apps make the IDs of chats, so two spaces can have the same one. */
   const key = (space: string, chat: string) => `${space}/${chat}`
   /** By `key`: the chats that are being answered. `writing`: the answer that is on its way, and what gives up on it. */
@@ -211,6 +220,8 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
   const says = (db: Db, message: string, left: number) => { if (left) addDid(db, message, { kind: "left-out", id: String(left) }) }
   /** Puts what models get of the files at the messages before this answer, where that isn't there yet. */
   const told = (db: Db, a: Access, chat: string, ref: ModelRef, answer: string) => tell(db, chat, { before: answer, reads: by(a, chat, ref).tools!.some((t) => t.name === "read"), room: models.known(a, ref).context ?? null })
+  /** Until the sound of its recordings is there, for a model that hears. It is made while their words are found, so mostly it is there already. After a while the words go alone. */
+  const soundOf = (a: Access, chat: string, ref: ModelRef): Promise<unknown> | undefined => { const all = models.hears(a, ref) ? kept?.sounding(a, chat) : undefined; return all && Promise.race([all, pause(soundMs, undefined, { ref: false })]) }
   /** Saves an answer that is still empty, and the request for it unless that waits for what is remembered. Then a message that is too long is refused all the same. */
   function begin(db: Db, a: Access, chat: string, zone = zoneNow(db)): Begun {
     const ref = chats.modelOf(a, chat)!, message = randomUUID()
@@ -219,8 +230,8 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
     const at = now(), created = laterThan(db, chat, at)
     db.prepare("INSERT INTO messages (id, chat, n, created, text, sender, account, model, state, zone, written) VALUES (?, ?, ?, ?, '', 'model', ?, ?, 'writing', ?, ?)").run(message, chat, nextN(db), created, ref.account, ref.model, zone, created - at < 60_000 ? null : at)
     told(db, a, chat, ref, message)
-    const asked = tasks.is(db, chat) ? undefined : askedIn(db, chat, message), memories = asked && memory?.before(a, chat, asked.text, asked.before), near = asked && skills?.before(a, chat, asked.text)
-    const looking = memories || near ? async (): Promise<Found> => { const [m, s] = await Promise.all([memories?.(), near?.()]); return { memories: m, skills: s ?? [] } } : undefined
+    const asked = tasks.is(db, chat) ? undefined : askedIn(db, chat, message), memories = asked && memory?.before(a, chat, asked.text, asked.before), near = asked && skills?.before(a, chat, asked.text), sound = soundOf(a, chat, ref)
+    const looking = memories || near || sound ? async (): Promise<Found> => { const [m, s] = await Promise.all([memories?.(), near?.(), sound]); return { memories: m, skills: s ?? [] } } : undefined
     const { fit, request, left } = looking ? { ...wouldBe(db, () => next(db, a, chat, ref, message)), left: 0 } : withMemory(db, a, chat, ref, undefined, message), forgot = changesIn(db, chat)
     if (!looking) db.prepare("UPDATE messages SET since = ? WHERE id = ?").run(fit.since ?? null, message)
     says(db, message, left)
@@ -550,6 +561,8 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
           r.writing = undefined
         }
         if (r.writing) {
+          const sound = soundOf(a, chat, r.writing.ref)
+          if (sound) { await orStopped(sound, signal); signal.throwIfAborted() }
           transaction(db, () => goOn(db, a, chat, r.writing!))
           return r.writing.request
         }
@@ -560,9 +573,7 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
         chats.live.set(b.message, { space: a.space, chat, text: "" })
         chats.saved(a.space)
         if (b.looking) {
-          const stopped = Promise.withResolvers<never>(), stop = () => stopped.reject(signal.reason)
-          signal.addEventListener("abort", stop, { once: true })
-          const found = await Promise.race([stopped.promise, b.looking()]).finally(() => signal.removeEventListener("abort", stop))
+          const found = await orStopped(b.looking(), signal)
           signal.throwIfAborted()
           transaction(db, () => firstRequest(db, a, chat, b, found))
         }

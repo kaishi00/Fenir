@@ -399,7 +399,9 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
         let start = 0
         transaction(db, () => { for (const s of all) { put.run(id, s.at, s.wide, s.high, start, s.size); start += s.size } })
       } }, copy: db.prepare("SELECT 1 FROM sounds WHERE file = ?").get(id) ? undefined : { to: `${at(a, f.disk)}.mp3`, took(seconds) {
-        if (here()) db.prepare("INSERT INTO sounds (file, seconds, size) VALUES (?, ?, ?) ON CONFLICT DO NOTHING").run(id, seconds, fs.statSync(`${at(a, f.disk)}.mp3`).size)
+        // Its words can be there before it, or the recording gone.
+        if (!db.isOpen || !still(db, f)) return fs.rmSync(`${at(a, f.disk)}.mp3`, { force: true })
+        db.prepare("INSERT INTO sounds (file, seconds, size) VALUES (?, ?, ?) ON CONFLICT DO NOTHING").run(id, seconds, fs.statSync(`${at(a, f.disk)}.mp3`).size)
       } }, done(part) {
         const through = Math.floor(part * 100)
         if (through < shownAt + 5 || !here()) return
@@ -652,6 +654,12 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
     /** Whether a chat has a video, which a bot can look at more closely. */
     films: (a: Access, chat: string): boolean => !!hearing?.on() && filmsIn(chats.open(a), chat).length > 0,
     /** Whether a chat has recordings of which more can be heard than came with its messages. */
+    /** Until the sound of this chat's recordings is there, where it is being made. */
+    sounding(a: Access, chat: string): Promise<unknown> | undefined {
+      if (!hearing?.sounds()) return undefined
+      const all = soundsIn(chats.open(a), chat).flatMap((s) => (s.seconds === null ? hearing.copying(at(a, s.disk)) ?? [] : []))
+      return all.length ? Promise.all(all) : undefined
+    },
     plays(a: Access, chat: string): boolean {
       if (!hearing?.sounds()) return false
       const all = soundsIn(chats.open(a), chat)

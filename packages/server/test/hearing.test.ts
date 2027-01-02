@@ -25,12 +25,12 @@ import { app, type Device } from "./app.ts"
 type Hearing = { languages: string[]; done: (part: number) => void; end: PromiseWithResolvers<Said>; signal: AbortSignal }
 /** Hears nothing by itself. Each recording waits in `all` until the test says what is in it. */
 function ears() {
-  const all: Hearing[] = [], opened: string[] = [], state = { silent: false, /** How long a recording is, in seconds, and what was listened to. */ long: undefined as number | undefined, parts: [] as number[][], asked: [] as number[][], stills: [] as { at: number; wide: number; high: number; size: number }[] }
+  const all: Hearing[] = [], opened: string[] = [], state = { silent: false, /** Until then no sound is made for models that hear. */ copies: undefined as Promise<void> | undefined, /** How long a recording is, in seconds, and what was listened to. */ long: undefined as number | undefined, parts: [] as number[][], asked: [] as number[][], stills: [] as { at: number; wide: number; high: number; size: number }[] }
   const hears: Hears = {
     languages: ["yue", "en", "de"], needs: () => [],
     hear(_, sound, languages, signal, done) { assert.ok(fs.existsSync(sound)); const end = Promise.withResolvers<Said>(); signal.addEventListener("abort", () => end.reject(signal.reason)); all.push({ languages, done, end, signal }); return end.promise },
   }
-  const o: Options = { first: true, free: () => 0, hears, opens: { needs: [], async open(_, from, to) { opened.push(from); fs.writeFileSync(to, "sound"); return !state.silent && (state.long ?? true) }, async copy(_, from, to, __, start, seconds) { state.parts.push([start, seconds]); fs.writeFileSync(to, `mp3 of ${start}`); return Math.max(0, Math.min(seconds, (state.long ?? 10) - start)) }, async look(_, from, to, __, at) { if (at) state.asked.push(at); fs.writeFileSync(to, state.stills.map((s) => "x".repeat(s.size)).join("")); return state.stills } } }
+  const o: Options = { first: true, free: () => 0, hears, opens: { needs: [], async open(_, from, to) { opened.push(from); fs.writeFileSync(to, "sound"); return !state.silent && (state.long ?? true) }, async copy(_, from, to, __, start, seconds) { await state.copies; state.parts.push([start, seconds]); fs.writeFileSync(to, `mp3 of ${start}`); return Math.max(0, Math.min(seconds, (state.long ?? 10) - start)) }, async look(_, from, to, __, at) { if (at) state.asked.push(at); fs.writeFileSync(to, state.stills.map((s) => "x".repeat(s.size)).join("")); return state.stills } } }
   return { o, all, opened, state }
 }
 async function home(t: TestContext, more: Options = {}, tools: Tool[] = []) {
@@ -423,6 +423,31 @@ describe("a model that hears", { tags: ["file.listened"] }, () => {
     await h.ask("Is it gone?")
     assert.deepEqual([h.heard().length, copies()], [1, []])
   })
+  test("its words wait for no sound: one that doesn't hear answers at once, and one that hears gets it as soon as it is there", async (t) => {
+    const h = await listening(t), made = Promise.withResolvers<void>()
+    h.e.state.copies = made.promise
+    await h.use("stand-in")
+    const { id } = await h.say("Call me back.")
+    assert.match(h.got(), /Call me back\./)
+    await h.use("hearing")
+    const asked = h.a.ai.asked.length
+    await h.send(h.chat, "How do they sound?", [])
+    await until("the answer that waits", async () => (await h.a.messages(h.ana, h.chat)).at(-1)?.from === "model")
+    assert.equal(h.a.ai.asked.length, asked)
+    made.resolve()
+    await h.a.answered(h.ana, h.chat)
+    assert.equal(h.heard().length, 1)
+    // One that is deleted meanwhile leaves none behind.
+    const later = Promise.withResolvers<void>()
+    h.e.state.copies = later.promise
+    await h.use("stand-in")
+    const { id: gone } = await h.say("And this.")
+    await h.a.ok(h.ana, "DELETE", `/v1/files/${gone}`)
+    await h.a.ok(h.ana, "DELETE", `/v1/files/${id}`)
+    later.resolve()
+    await new Promise((r) => setTimeout(r, 50))
+    assert.deepEqual(fs.readdirSync(path.dirname(h.e.opened[0]!)).filter((f) => f.endsWith(".mp3")), [])
+  })
   test("one in which nobody speaks is heard too", async (t) => {
     const h = await listening(t)
     await h.say("", { text: "What song is this?" })
@@ -518,7 +543,7 @@ describe("a model that hears", { tags: ["file.listened"] }, () => {
     h.a.ai.next.push(...[0, 600, 1200].map((from) => ({ name: "hear_recording", input: { name: "voice.m4a", from, to: from + 600 } })))
     await h.ask("Listen to all of it")
     assert.equal(h.heard().length, 2)
-    assert.deepEqual(h.a.ai.asked.at(-1)!.messages.flatMap((m) => (m.from === "tool" ? [/You don't have this sound any more/.test(m.text)] : [])), [true, false, false])
+    assert.deepEqual(h.a.ai.asked.at(-1)!.messages.flatMap((m) => (m.from === "tool" ? [/You don't have the sound of "voice\.m4a" from 0:00 to 10:00 any more/.test(m.text)] : [])), [true, false, false])
   })
   test("the same recording sent twice counts twice, so what makes room can be heard with the tool", async (t) => {
     const h = await listening(t)

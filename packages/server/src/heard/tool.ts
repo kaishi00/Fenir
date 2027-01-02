@@ -3,6 +3,7 @@ import type { Tool } from "../answers.ts"
 import { Refused } from "../commands.ts"
 import type { Kept } from "../kept/store.ts"
 import { clock } from "../kept/told.ts"
+import { short } from "../long/store.ts"
 
 /** Of a stretch it gets so many moments. */
 const some = 6
@@ -24,8 +25,8 @@ export const soundTool = (kept: () => Pick<Kept, "plays" | "listen">): Tool => (
     if (typeof name !== "string" || !name.trim()) throw new Refused("`name` is the name of the recording.")
     const start = Math.floor(momentOf(from)), end = to === undefined || to === null || to === "" ? start + usual : Math.ceil(momentOf(to))
     if (end <= start) throw new Refused("`to` comes after `from`.")
-    const sound = await kept().listen(a, chat, name, start, Math.min(end - start, atOnce), signal), until = start + sound.seconds, more = end - start > atOnce && sound.seconds > atOnce - 1
-    return { text: `The sound is the recording from ${clock(start)} to ${clock(until)}.${more ? ` For what comes after it, listen again from ${clock(until)}.` : ""} You have it only for a while, so note what matters.`, sound }
+    const got = await kept().listen(a, chat, name, start, Math.min(end - start, atOnce), signal), until = start + got.seconds, more = end - start > atOnce && got.seconds > atOnce - 1, of = `${JSON.stringify(short(name, 200))} from ${clock(start)} to ${clock(until)}`
+    return { text: `The sound is ${of}.${more ? ` For what comes after it, listen again from ${clock(until)}.` : ""} You have it only for a while, so note what matters.`, sound: { ...got, of } }
   },
 })
 

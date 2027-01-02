@@ -269,7 +269,7 @@ function read(db: Db, chat: string, { ref, task, tools = [], blind = false, hear
       for (const p of steps) {
         if (p.call === null) put({ from: "model", kept: p.kept! }, p.text)
         else {
-          const had = looks?.of(m.id, p.nr), look = !blind && had && "jpeg" in had ? had : undefined, clip = had && "mp3" in had ? had : undefined, sound = hears && clip?.mp3 ? clip : undefined, result = clip && !sound ? (hears ? madeRoom : notHeard) : p.result ?? unfinished
+          const had = looks?.of(m.id, p.nr), look = !blind && had && "jpeg" in had ? had : undefined, clip = had && "mp3" in had ? had : undefined, sound = hears && clip?.mp3 ? clip : undefined, result = clip && !sound ? (hears ? madeRoom(clip.of) : notHeard) : p.result ?? unfinished
           put({ from: "tool", call: p.call, name: p.name, text: result, ...(p.failed || p.result === null ? { failed: true } : {}), ...(look ? { pictures: [pictureOf(look)] } : {}), ...(sound ? { sounds: [{ read: async () => sound.mp3 }] } : {}) }, p.input, result)
           const item = items.at(-1)!, seen = look ? pictureSize({ wide: look.width, high: look.height }) : sound ? soundSize(sound.seconds) : 0
           item.of = { [p.skill !== null && "open" in (JSON.parse(p.skill) as SkillRef) ? "skills" : "results"]: item.size, files: seen }
