@@ -359,29 +359,32 @@ async function plainOnce(o: Far, m: MachineAt, known: string, stopping: (by: By)
   if (said === undefined || by()) { fs.closeSync(output); return by() ? { kind: "stopped", by: "person" } : undefined }
   let gone = false, waits = false, none = false, sent = false, from = Date.now()
   // It sends the command only after the machine let it in and the server then said that it still may.
-  const line = await between(settingsOf(said), m.host, log, async () => {
+  const to = (set: string[]) => sshTo(m, { runner: o.runner, known, set }), line = await between(settingsOf(said), m.host, log, async (lost) => {
     waits = true
-    await untilAllowed(o.recordDir, () => gone || by() !== undefined)
-    if (gone || by()) throw new Error("It may not begin") // who stopped it also ended SSH
+    await untilAllowed(o.recordDir, () => gone || lost() || by() !== undefined)
+    if (gone || lost() || by()) throw new Error("It may not begin") // who stopped it also ended SSH
     from = Date.now()
     waits = false
-  }).catch(() => undefined)
+  }, to).catch(() => undefined)
   if (!line) { fs.closeSync(output); return undefined } // no room here
-  const child = startSsh(["-E", log, ...sshTo(m, { runner: o.runner, known, set: line.set }), o.command.command])
-  child.on("exit", () => { gone = true })
-  ends(() => { line.close(); child.kill() })
-  if (by()) child.kill()
-  child.stdin!.on("error", () => {})
-  child.stdin!.end()
-  for (const s of [child.stdout!, child.stderr!]) s.on("data", (d: Buffer) => { try { fs.writeSync(output, d) } catch { /* no room for it, but how it ended still counts */ } })
-  const clock = setInterval(() => { // its own time begins when it is sent
-    if (!sent && line.past()) { sent = true; from = Date.now(); setAway(o.recordDir) }
-    if (sent) try { if (fs.statSync(log).size > 1 << 20) fs.truncateSync(log) } catch { /* only its end is needed */ }
-    if (waits) return
-    if (sent ? Date.now() - from > (o.command.timeoutMs ?? Infinity) : Date.now() - from > answerMs) { if (sent) stopping("timeout"); else child.kill() }
-  }, 300)
-  const code = await new Promise<number | null>((r) => { child.on("close", r); child.on("error", (e) => { none = (e as NodeJS.ErrnoException).code === "ENOENT"; gone = true; r(null) }) })
-  clearInterval(clock)
+  const child = await line.open(() => by() !== undefined || (!waits && Date.now() - from > answerMs)) ? startSsh(["-E", log, ...to(line.set), o.command.command]) : undefined
+  let code: number | null = null
+  if (child) {
+    child.on("exit", () => { gone = true })
+    ends(() => { line.close(); child.kill() })
+    if (by()) child.kill()
+    child.stdin!.on("error", () => {})
+    child.stdin!.end()
+    for (const s of [child.stdout!, child.stderr!]) s.on("data", (d: Buffer) => { try { fs.writeSync(output, d) } catch { /* no room for it, but how it ended still counts */ } })
+    const clock = setInterval(() => { // its own time begins when it is sent
+      if (!sent && line.past()) { sent = true; from = Date.now(); setAway(o.recordDir) }
+      if (sent) try { if (fs.statSync(log).size > 1 << 20) fs.truncateSync(log) } catch { /* only its end is needed */ }
+      if (waits) return
+      if (sent ? Date.now() - from > (o.command.timeoutMs ?? Infinity) : Date.now() - from > answerMs) { if (sent) stopping("timeout"); else child.kill() }
+    }, 300)
+    code = await new Promise<number | null>((r) => { child.on("close", r); child.on("error", (e) => { none = (e as NodeJS.ErrnoException).code === "ENOENT"; gone = true; r(null) }) })
+    clearInterval(clock)
+  }
   fs.closeSync(output)
   sent = line.past()
   line.close()

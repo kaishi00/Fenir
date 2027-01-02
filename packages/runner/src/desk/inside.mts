@@ -3,6 +3,7 @@
 // so nothing here has to keep anyone out. It uses nothing but Node and Git, since only
 // this one file of Fenir's is open in there.
 import { execFile, spawn } from "node:child_process"
+import { randomUUID } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
 import { createInterface } from "node:readline"
@@ -14,12 +15,14 @@ class No extends Error {}
 const work = process.cwd(), temporary = process.env.TMPDIR ?? process.env.TEMP!
 const mostLines = 400, mostCharacters = 16_000, widest = 500, mostFound = 100, largest = 5_000_000
 
-function git(args: string[], env: Record<string, string> = {}, ok: number[] = [0]): Promise<string> {
+function git(args: string[], env: Record<string, string> = {}, ok: number[] = [0], from?: string): Promise<string> {
   return new Promise((done, fail) => {
-    execFile("git", ["-c", "core.quotePath=false", "-c", "commit.gpgSign=false", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", ...args], { cwd: work, env: { ...process.env, GIT_TERMINAL_PROMPT: "0", ...env }, maxBuffer: 64 << 20, windowsHide: true }, (e, out, err) => {
+    const child = execFile("git", ["-c", "core.quotePath=false", "-c", "commit.gpgSign=false", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", ...args], { cwd: work, env: { ...process.env, GIT_TERMINAL_PROMPT: "0", ...env }, maxBuffer: 64 << 20, windowsHide: true }, (e, out, err) => {
       const code = e ? (typeof e.code === "number" ? e.code : -1) : 0
       ok.includes(code) ? done(out) : fail(new No(err.trim().slice(-1000) || e!.message.slice(0, 1000)))
     })
+    child.stdin!.on("error", () => {})
+    if (from !== undefined) fs.createReadStream(from).pipe(child.stdin!)
   })
 }
 /** On Windows, "git" is a small program that starts the real one, which would go on when only the small one is ended. */
@@ -165,7 +168,8 @@ const does: Record<string, (x: Asked) => unknown> = {
     let now = head
     try {
       if (fs.existsSync(path.resolve(work, at))) fs.copyFileSync(path.resolve(work, at), index)
-      await git(["add", "-A"], env)
+      // A file that goes or changes while Git reads it makes all of it fail, though there is nothing wrong.
+      for (let tries = 0; ; tries++) try { await git(["add", "-A"], env); break } catch (e) { if (tries >= 50 || !/No such file|unable to (stat|index)|failed to insert|unstable|changed|short read|adding files failed|lock/i.test((e as Error).message)) throw e; await pause(Math.min(200, 10 * (tries + 1))) }
       const tree = (await git(["write-tree"], env)).trim()
       // The same work has the same name each time, since what someone allows is for exactly one state.
       const when = `${(await git(["log", "-1", "--format=%ct", head])).trim()} +0000`
@@ -190,20 +194,56 @@ const does: Record<string, (x: Asked) => unknown> = {
     await git(["clean", "-q", "-f", "-d"])
     return {}
   },
-  /** What was changed on another computer, if this is still as it `was`. Only files change, nothing is committed. */
+  /** What was changed on another computer, if those files are still as they `was`. Others may change meanwhile, as under a command that runs. Only files change, nothing is committed. */
   async take(x) {
-    await fetched(x.file)
-    const { now } = await does.save!({ file: `${x.file}.now`, known: [x.was], words: "What wasn't committed yet" }) as { now: string }
-    fs.rmSync(path.join(temporary, `${x.file}.now`), { force: true })
-    if ((await git(["rev-parse", `${now}^{tree}`])) !== (await git(["rev-parse", `${x.was}^{tree}`]))) throw new No("It was changed just now.")
-    const all = (await git(["diff", "--name-status", "--no-renames", "-z", String(x.was), String(x.now)])).split("\0"), files: string[] = [], come: string[] = []
-    for (let i = 0; i + 1 < all.length; i += 2) {
-      files.push(all[i + 1]!)
-      if (all[i] === "D") fs.rmSync(path.join(work, all[i + 1]!), { force: true })
-      else come.push(all[i + 1]!)
-    }
-    const names = path.join(temporary, `${x.file}.names`)
-    if (come.length) try { fs.writeFileSync(names, come.join("\0")); await git(["--literal-pathspecs", "restore", `--source=${x.now}`, "--worktree", `--pathspec-from-file=${names}`, "--pathspec-file-nul"]) } finally { fs.rmSync(names, { force: true }) }
+    if (x.file) await fetched(x.file)
+    const own = `take-${randomUUID()}`, just = () => new No("It was changed just now.")
+    const all = (await git(["diff", "--name-status", "--no-renames", "-z", String(x.was), String(x.now)])).split("\0"), files: string[] = [], come = new Set<string>()
+    for (let i = 0; i + 1 < all.length; i += 2) { files.push(all[i + 1]!); if (all[i] !== "D") come.add(all[i + 1]!) }
+    // What each file is before all of them are looked at, so that one changed after that is noticed when it is taken away.
+    const none = /^(ENOENT|ENOTDIR|EEXIST|ENOTEMPTY|EBUSY|EPERM|EACCES)$/, tried = <T,>(f: () => T): T => { try { return f() } catch (e) { throw none.test((e as NodeJS.ErrnoException).code ?? "") ? just() : e } }
+    const is = (at: string) => { try { const f = fs.lstatSync(at, { bigint: true }); return { folder: f.isDirectory(), same: `${f.ino} ${f.size} ${f.mtimeNs} ${f.mode}` } } catch (e) { if (/^(ENOENT|ENOTDIR)$/.test((e as NodeJS.ErrnoException).code!)) return undefined; throw e } }, before = new Map(files.map((f) => { const at = is(path.join(work, f)); return [f, at?.folder ? undefined : at?.same] })) // a folder has to be gone by then
+    const { now } = await does.save!({ file: `${own}.now`, known: [x.was], words: "What wasn't committed yet" }) as { now: string }
+    fs.rmSync(path.join(temporary, `${own}.now`), { force: true })
+    const meanwhile = (await git(["diff", "--name-only", "--no-renames", "-z", String(x.was), now])).split("\0").filter(Boolean)
+    // A folder there can be a file here by now, so what lies in one counts too.
+    if (files.some((f) => meanwhile.some((m) => m === f || m.startsWith(`${f}/`) || f.startsWith(`${m}/`)))) throw just()
+    // Beside the work, and on the same disk, so that each comes and goes in one step.
+    const aside = path.resolve(work, (await git(["rev-parse", "--git-path", own])).trim()), index = path.join(temporary, `${own}.index`), names = path.join(temporary, `${own}.names`), old = path.join(aside, "old")
+    /** In one step, and never over something that is there. */
+    const put = (from: string, to: string) => tried(() => {
+      fs.mkdirSync(path.dirname(to), { recursive: true })
+      if (fs.lstatSync(from).isSymbolicLink()) fs.symlinkSync(fs.readlinkSync(from), to)
+      else try { fs.linkSync(from, to) } catch (e) { if (/^(EEXIST|ENOENT|ENOTDIR)$/.test((e as NodeJS.ErrnoException).code ?? "")) throw e; fs.copyFileSync(from, to, fs.constants.COPYFILE_EXCL) } // some disks have no links
+      fs.rmSync(from, { force: true })
+    })
+    fs.mkdirSync(path.join(aside, "new"), { recursive: true })
+    try {
+      if (come.size) {
+        fs.writeFileSync(names, [...come].map((f) => `${f}\0`).join(""))
+        await git(["read-tree", String(x.now)], { GIT_INDEX_FILE: index })
+        await git(["checkout-index", "-q", "-z", "--stdin", `--prefix=${path.relative(work, path.join(aside, "new")).split(path.sep).join("/")}/`], { GIT_INDEX_FILE: index }, [0], names)
+      }
+      // First what goes, since a file can come where a folder was.
+      for (const f of [...files.filter((f) => !come.has(f)), ...come]) {
+        const at = path.join(work, f), there = is(at), comes = come.has(f)
+        // The place of another repository has no file to bring, and what is in there isn't this one's.
+        if (comes ? !is(path.join(aside, "new", f)) : there?.folder) continue
+        if (there?.folder) throw new No(`${f} is a folder here with other files in it.`)
+        if (there?.same !== before.get(f)) throw just()
+        if (there) tried(() => fs.renameSync(at, old))
+        /** What was taken away is back, unless something newer is there. If that was changed too, it lies beside it. */
+        const back = () => { if (!is(old)) return; const changed = is(old)!.same !== there?.same; try { put(old, at) } catch { if (changed) try { put(old, `${at}.${own}`) } catch { const kept = `${aside}.kept`; fs.renameSync(old, kept); throw new No(`${f} was changed just now, and its folder went. That version is kept as ${path.relative(work, kept)}.`) } } }
+        try {
+          if (is(old)?.same !== there?.same) throw just()
+          if (comes) put(path.join(aside, "new", f), at)
+        } catch (e) { back(); throw e }
+        // Whoever had it open could still write until now.
+        if (is(old)?.same !== there?.same) { back(); throw just() }
+        fs.rmSync(old, { force: true })
+        if (!comes) for (let up = path.dirname(at); up !== work; up = path.dirname(up)) try { fs.rmdirSync(up) } catch { break }
+      }
+    } finally { for (const f of [index, `${index}.lock`, names]) fs.rmSync(f, { force: true }); fs.rmSync(aside, { recursive: true, force: true }) }
     return { files: files.slice(0, 20), more: Math.max(0, files.length - 20) }
   },
   /** The newest state of the branch that this one began from, and of other tasks, as a file that was put here. */

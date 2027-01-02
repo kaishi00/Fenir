@@ -41,7 +41,7 @@ export const workTools = (chats: Chats, tasks: Tasks, code?: { beforeEnd(a: Acce
     if (how === "done" && tasks.helped(db, chat)) throw new Refused("Your helpers aren't all done, or you haven't read what came of them. Write a message without a tool, and you go on once they are.")
     const waits = how === "done" ? waitsIn(db, chat) : []
     if (waits.length) throw new Refused(`You still wait for "${waits[0]!.what}". Write a message without a tool, and you go on once it happened. If you don't need it any more, call wait_for with "stop" first.`)
-    const runs = how === "person" ? undefined : db.prepare("SELECT id FROM commands WHERE chat = ? AND state <> 'settled' LIMIT 1").get(chat)
+    const runs = how === "person" ? undefined : db.prepare("SELECT id FROM commands WHERE chat = ? AND (state <> 'settled' OR id IN (SELECT command FROM trips WHERE state <> 'done')) LIMIT 1").get(chat)
     if (runs) return { text: `A command of yours hasn't ended: ${longCode(runs.id as string)}. Wait for it, or stop it, before you end the task.`, failed: true, waits: true }
     if (tasks.notYet(db, chat)) return { text: "The task isn't over yet. Go through what comes next first, and do what is left of it.", failed: true, waits: true }
     const first = how === "person" ? undefined : await code?.beforeEnd(a, chat, signal)

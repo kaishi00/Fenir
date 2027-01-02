@@ -1,10 +1,13 @@
 // Pairing computers and what they ask.
 import { integer, object, parseAskAnswer, parseSyncRequest, text } from "@fenir/protocol"
-import { route, Stream } from "../http.ts"
+import { route, Stream, type Context } from "../http.ts"
 
-route("pair", "POST", "/v1/pair", ({ body, pairing }) => {
-  const b = object(body, "body")
-  return pairing.pair(text(b.code, "code"), text(b.name, "name"), text(b.platform, "platform"))
+const account = (c: Context) => { const person = c.person(); return c.server.access(person, c.server.personalSpace(person)) }
+
+route("pair", "POST", "/v1/pair", (c) => {
+  const b = object(c.body, "body"), paired = c.pairing.pair(text(b.code, "code"), text(b.name, "name"), text(b.platform, "platform"))
+  c.updates.tell("machines", c.server.runnerPerson(paired.runner))
+  return paired
 })
 route("runner-sync", "POST", "/v1/runner/sync", (c) => {
   const runner = c.runner()
@@ -20,11 +23,9 @@ route("runners", "GET", "/v1/runners", (c) => ({
   runners: c.server.db.prepare("SELECT id, name, platform, kind FROM runners WHERE person = ? AND fingerprint IS NOT NULL").all(c.person())
     .map((r) => ({ ...r, connection: c.commands.connection(r.id as string) })),
 }))
-route("runner-code", "POST", "/v1/runners/code", (c) => ({ code: c.pairing.newCode(c.person()) }))
-route("runner-remove", "DELETE", "/v1/runners/:runner", (c) => {
-  c.pairing.own(c.person(), c.params.runner!)
-  c.commands.removeRunner(c.params.runner!)
-})
+/** `name`: how they call it, and how their bots do. */
+route("runner-code", "POST", "/v1/runners/code", (c) => { const name = c.body === undefined ? undefined : object(c.body, "body").name; return { code: c.computers.code(account(c), name === undefined ? undefined : text(name, "name")) } })
+route("runner-remove", "DELETE", "/v1/runners/:runner", (c) => c.computers.remove(account(c), c.params.runner!))
 route("runner-asks", "GET", "/v1/runner/asks", (c) => {
   const runner = c.runner()
   return new Stream((res) => {

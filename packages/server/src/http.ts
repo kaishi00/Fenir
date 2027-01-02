@@ -23,6 +23,8 @@ import { openChecks } from "./checks.ts"
 import { openPlaces } from "./code/adding.ts"
 import { codeTools } from "./code/tools.ts"
 import { openWork, type Work } from "./code/work.ts"
+import { openTrips } from "./code/trips.ts"
+import { openComputers, type Computers } from "./computers.ts"
 import { openMachines, type Machines } from "./machines.ts"
 import { commandTool, levelFor, levelsIn, narrowest, whyBoxed } from "./command-tool.ts"
 import { HasSecret, NoSpace, openCommands, Refused, type Commands } from "./commands.ts"
@@ -94,7 +96,7 @@ export const onlyToSave = { "cache-control": "no-store", "x-content-type-options
 class OtherSite extends Error {}
 
 export type Context = {
-  server: Server; people: People; commands: Commands; runnerAsks: RunnerAsks; appAsks: RunnerAsks; jobs: Jobs; browser: BrowserOf; work: Work; machines: Machines; views: Views; pairing: Pairing; plans: Record<PlanId, Plan>; claude: Claude
+  server: Server; people: People; commands: Commands; runnerAsks: RunnerAsks; appAsks: RunnerAsks; jobs: Jobs; browser: BrowserOf; work: Work; machines: Machines; computers: Computers; views: Views; pairing: Pairing; plans: Record<PlanId, Plan>; claude: Claude
   chats: Chats; accounts: Accounts; shares: Shares; models: Models; pins: Pins; profile: Profile; updates: Updates; answers: Answers; tasks: Tasks; handing: HandingOf; schedules: Schedules; events: Events; follows: FollowUps; wakes: Pick<OpenWakes, "choose"> & { changed(a: Access): void }; reader: Reader; memory: Boundary; asks: AsksOpen; approvals: Approvals; kept: Kept; hearing: Hearing; long: Long; skills: Skills; saves: SkillSaves; meaning: Meaning; notices: Notices; push: WebPush; phones: Phones; web: WebSettings; pages: Pages; admin: Admin; newer: Keeper | undefined; away: AwayOpen
   params: Record<string, string>; query: URLSearchParams; body: unknown; gone: AbortSignal; now: () => number
   /** Where a browser was in the list of updates when it lost the connection. */
@@ -203,13 +205,14 @@ export function serve(server: Server, o: { /** How many bytes are free on the di
   const skills = openSkills(server, chats, has, (a) => { updates.tell("skills", a.person); use.changed(a) }, o.now), saves = openSkillSaves(chats, skills, use, meaning)
   const asks = openAsks(memory, chats, o.now), tasks = openTasks(server, chats, o.now, (person) => updates.tell("tasks", person), (a, model) => models.find(a, model) !== undefined, contextOf), levelsOf = levelsIn(server, chats, pairing), levelOf = (a: Access, chat: string, doer?: string) => narrowest(levelsOf(a, chat, doer))
   const work = openWork(server, chats, commands, runnerAsks, tasks, { ...o, levelOf, asks: askPerson(approvals, tasks), withdraw: (a, chat) => approvals.withdraw(a, chat, "older"), home: onWeb.home, changed: (person) => updates.tell("repositories", person) })
-  const machines = openMachines(server, chats, commands, runnerAsks, approvals, { now: o.now, onlyBoxed: () => whyBoxed(pairing), changed: (person) => updates.tell("machines", person) })
+  const machines = openMachines(server, chats, commands, runnerAsks, approvals, { now: o.now, onlyBoxed: () => whyBoxed(pairing), changed: (person) => updates.tell("machines", person), taken: (a, name) => computers.find(a, name) !== undefined })
+  const computers: Computers = openComputers(server, chats, commands, pairing, machines, approvals, { changed: (person) => updates.tell("machines", person) }), trips = openTrips(server, chats, commands, runnerAsks, work, o.now)
   const push = openWebPush(server, o), phones = openPhones(server, push, o), notices = openNotices(server, people, chats, { ...o, transports: [push, phones, ...o.transports ?? []] })
   const wakes = openWakes(server, chats, tasks, models, meaning, { ...o, halt: (a, chat) => answers.drop(a, chat) }), schedules = openSchedules(server, chats, tasks, openChecks(server, chats, commands, pairing, approvals, o), { ...o, also: wakes, tell: (person) => updates.tell("schedules", person), came: notices.now })
   const follows = openFollows(chats, o), events = openEvents(server, chats, tasks, long, { ...o, changed: (person) => updates.tell("events", person) })
   const forTasks = taskTools(chats, tasks, approvals, (a, chat) => tools.some((t) => t.work === true && (t.there?.(a, chat) ?? true)) || mayHand(chats.open(a), chat), openPlaces(chats, work, levelOf, askPerson(approvals, tasks))) // a task without tools could do nothing that an answer can't
   const admin = openAdmin(server, chats, { commands, accounts, models, reader: () => reader, pins: () => pins, web: () => onWeb, meaning, updates, away: () => away, tasks, shares, left: (a, chat) => answers.left(a, chat), asks: askPerson(approvals, tasks) }, o)
-  const own: Tool[] = [...memoryTools(memory, chats, asks), profile.tool, reminderTool(chats, schedules, notices.reaches, async (a) => (await models.list(a)).models, o.now), comeBackTool(chats, o.now), ...wakes.tools, ...forTasks, long.tool, searchTool(chats, long, onWeb, o.now), browserTool(chats, browser, () => kept, askPerson(approvals, tasks), tasks), commandTool(server, chats, commands, levelsOf, approvals, tasks, () => long, () => work, machines, { ...o, files: { fetch: jobs.fetch, got: (...f) => kept.got(...f) } }), ...codeTools(chats, work, approvals, tasks, levelOf), eventTool(chats, events, o.now), makeTool(() => kept), videoTool(() => kept), admin.tool, use.tool, saves.tool], tools: Tool[] = [...(o.tools?.(own, long, approvals, tasks) ?? own), ...workTools(chats, tasks, { beforeEnd: work.beforeEnd, state: work.state })]
+  const own: Tool[] = [...memoryTools(memory, chats, asks), profile.tool, reminderTool(chats, schedules, notices.reaches, async (a) => (await models.list(a)).models, o.now), comeBackTool(chats, o.now), ...wakes.tools, ...forTasks, long.tool, searchTool(chats, long, onWeb, o.now), browserTool(chats, browser, () => kept, askPerson(approvals, tasks), tasks), commandTool(server, chats, commands, levelsOf, approvals, tasks, () => long, () => work, machines, computers, trips, { ...o, files: { fetch: jobs.fetch, got: (...f) => kept.got(...f) } }), ...codeTools(chats, work, approvals, tasks, levelOf), eventTool(chats, events, o.now), makeTool(() => kept), videoTool(() => kept), admin.tool, use.tool, saves.tool], tools: Tool[] = [...(o.tools?.(own, long, approvals, tasks) ?? own), ...workTools(chats, tasks, { beforeEnd: work.beforeEnd, state: work.state })]
   const reader = openReader(server, chats, models, memory, {
     now: (a, bot) => chats.bot(a, bot).personality, suggest: (a, chat, line, replaces) => profile.suggest(a, chat, { to: "personality", line, ...(replaces === undefined ? {} : { replaces }) }),
   }, asksOf(chats, models, tools, use), o)
@@ -268,7 +271,7 @@ export function serve(server: Server, o: { /** How many bytes are free on the di
         }
         if (phone && !beforeSignIn.has(r.name)) session()
         const c: Omit<Context, "body"> = {
-          server, people, commands, runnerAsks, appAsks, jobs, browser, work, machines, views, pairing, plans, claude, chats, accounts, shares, models, pins, profile, updates, answers, tasks, handing, schedules, events, follows, wakes: { choose: wakes.choose, changed: (a) => changedFor(() => a) }, reader, memory, asks, approvals, kept, hearing, long, skills, saves, meaning, notices, push, phones, web: onWeb, pages, newer: o.newer, admin, bearer, away, phone, params, query, gone, now: o.now ?? Date.now, arrived, cookie, ownSite, session,
+          server, people, commands, runnerAsks, appAsks, jobs, browser, work, machines, computers, views, pairing, plans, claude, chats, accounts, shares, models, pins, profile, updates, answers, tasks, handing, schedules, events, follows, wakes: { choose: wakes.choose, changed: (a) => changedFor(() => a) }, reader, memory, asks, approvals, kept, hearing, long, skills, saves, meaning, notices, push, phones, web: onWeb, pages, newer: o.newer, admin, bearer, away, phone, params, query, gone, now: o.now ?? Date.now, arrived, cookie, ownSite, session,
           lastEventId: req.headers["last-event-id"] as string | undefined, range: req.headers.range,
           header: (name) => { const h = req.headers[name]; return typeof h === "string" ? h : undefined },
           person: () => session().person, https: overHttps(req),
@@ -331,7 +334,7 @@ export function serve(server: Server, o: { /** How many bytes are free on the di
   Object.assign(far, { httpAllowHalfOpen: true }) // which its types leave out
   far.emit("listening") // it never does, and only then looks at what takes too long
   const lookUps = openLookUps(server, chats, models, { ...o, counted: tasks.next })
-  web.on("listening", () => { void away.start(); void notices.start(); void schedules.start(); void tasks.resume((a) => answers.goOn(a)); void events.resume(); void reader.start(); void kept.start(); void work.start() })
-  web.on("close", () => { void away.close(); far.close(); views.close(); work.close(); runnerAsks.close(); appAsks.close(); schedules.close(); wakes.close(); clearTimeout(soon); notices.close(); lookUps.close(); events.close(); tasks.close(); kept.close(); void hearing.close(); answers.close(); reader.close(); updates.close(); accounts.close(); models.close(); plans.chatgpt.close(); plans.grok.close(); claude.close(); void memory.close(); void long.close(); void meaning.close() })
+  web.on("listening", () => { void away.start(); void notices.start(); void schedules.start(); void tasks.resume((a) => answers.goOn(a)); void events.resume(); void reader.start(); void kept.start(); void work.start(); trips.resume() })
+  web.on("close", () => { void away.close(); far.close(); views.close(); trips.close(); work.close(); runnerAsks.close(); appAsks.close(); schedules.close(); wakes.close(); clearTimeout(soon); notices.close(); lookUps.close(); events.close(); tasks.close(); kept.close(); void hearing.close(); answers.close(); reader.close(); updates.close(); accounts.close(); models.close(); plans.chatgpt.close(); plans.grok.close(); claude.close(); void memory.close(); void long.close(); void meaning.close() })
   return web
 }
