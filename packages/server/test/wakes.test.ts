@@ -5,7 +5,7 @@ import path from "node:path"
 import { describe, test, type TestContext } from "node:test"
 import { setTimeout as pause } from "node:timers/promises"
 import { EngineError, type AskRequest } from "@fenir/engine"
-import { parseFollows, type Follow, type Message } from "@fenir/protocol"
+import { parseFollows, planAccounts, type Follow, type Message } from "@fenir/protocol"
 import { runLoop } from "../../runner/src/loop.ts"
 import { openRecords } from "../../runner/src/records.ts"
 import { folder, until } from "../../runner/test/helpers.ts"
@@ -341,9 +341,9 @@ describe("off", () => {
     assert.deepEqual([h.a.db(h.ana).prepare("SELECT count(*) AS n FROM helps").get()!.n, h.wakes()[0]!.state], [2, "told"])
   })
 
-  test("a plan is only used after a yes for that bot", async (t) => {
+  for (const [plan, account] of Object.entries(planAccounts)) test(`a ${plan} plan is only used after a yes for that bot`, async (t) => {
     const h = await setup(t), id = await h.promise(h.home, "say Look tomorrow", { what: "The page", at: "2027-01-05" })
-    h.a.db(h.ana).prepare("UPDATE bots SET follow_model = ?").run(JSON.stringify({ account: "chatgpt", model: "gpt-5.4" }))
+    h.a.db(h.ana).prepare("UPDATE bots SET follow_model = ?").run(JSON.stringify({ account, model: "one" }))
     h.clock.now = at("2027-01-05T09:00")
     await h.quiet()
     assert.deepEqual([h.wakes().length, (await h.one(id))!.state], [0, "open"])

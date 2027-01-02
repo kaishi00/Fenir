@@ -37,6 +37,7 @@ On the computer the server runs on:
     export FENIR_NAME="Ana" FENIR_OTHER="Ben"   # the owner and the second person
     read -rs FENIR_PASSWORD; read -rs FENIR_OTHER_PASSWORD; export FENIR_PASSWORD FENIR_OTHER_PASSWORD
     node scripts/stage2/run-all.ts models
+    node scripts/stage2/run-all.ts grok
     node scripts/stage2/run-all.ts cache
     node scripts/stage2/run-all.ts together --dir ~/fenir-stage2 --log ~/fenir-stage2.log
     node scripts/stage2/run-all.ts reconnect
@@ -46,6 +47,10 @@ On the computer the server runs on:
 
 `--model <part of a name>` picks another model than the first of each account,
 such as a cheaper one.
+
+`grok` signs the first person out of their Grok plan if they are in, and in again
+twice: once from that computer and once from a phone. It needs a SuperGrok or X
+Premium plan, and leaves them signed in.
 
 `cache` writes four messages in a chat with each account, about 27,000 tokens,
 and fails if less than 60% of the last three was reused. Run it too after a

@@ -75,7 +75,7 @@ export const cases: Cases = {
     assert.deepEqual(await signedIn(h), before)
     await h.ok(ben.key, "DELETE", at)
     assert.deepEqual(await signedIn(h), ["ana"])
-    const told = h.ai.sent.filter((s) => s.url.endsWith("/revoke")).map((s) => h.markers.find((m) => m.text === s.body.token)?.owner)
+    const told = h.ai.sent.filter((s) => s.url.endsWith("/oauth/revoke")).map((s) => h.markers.find((m) => m.text === s.body.token)?.owner)
     assert.deepEqual(told, ["ben"])
   },
 }
