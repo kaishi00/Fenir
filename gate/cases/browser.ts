@@ -28,6 +28,7 @@ const theirs = (method: string, end: string, ...bodies: unknown[]) => async (h: 
 export const cases: Cases = {
   "browser-watch": theirs("GET", "", undefined),
   "browser-seen": theirs("POST", "/seen", { view: "made-up", n: 1 }),
+  "browser-size": theirs("PUT", "/size", { width: 900, height: 700, sharp: 2 }),
   "browser-turn": theirs("PUT", "/turn", { turn: "person" }, { turn: "bot" }),
   "browser-without": theirs("POST", "/without", {}),
   "browser-input": theirs("POST", "/input", { inputs: [{ do: "text", text: "x" }] }, { inputs: [] }),

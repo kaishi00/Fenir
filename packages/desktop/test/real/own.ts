@@ -49,6 +49,18 @@ describe("the app's pages", { timeout: 240_000 }, () => {
     await until("the key", () => web.seen.includes("/pressed"), 2000)
   })
 
+  test("a page that hangs ends with its tab", async (t) => {
+    const dir = folder(t), web = await site(t, (_, r) => r.end("<script>onunload = onpagehide = () => navigator.sendBeacon('/bye')</script><h1>Page</h1>")), f = await filter(t, dir, { "site.test": web.port }), p = openPages({ folder: dir, wayOut: f.at })
+    t.after(() => p.close())
+    await p.browsers.act("nova", "c1", { do: "open", address: "http://site.test/" })
+    const c = webContents.getAllWebContents().find((x) => x.getURL() === "http://site.test/")!, pid = c.getOSProcessId()
+    c.executeJavaScript("fetch('/hangs'); for (const end = Date.now() + 25000; Date.now() < end;);").catch(() => {})
+    await until("that it hangs", () => web.seen.includes("/hangs"))
+    await p.browsers.takeOver("nova", "c1")
+    await p.browsers.input("nova", "c1", { do: "close", tab: 1 })
+    await until("its end", () => { try { process.kill(pid, 0); return false } catch { return true } }, 8000)
+  })
+
   test("the mouse's buttons go back and forward in the page that they are pressed in", { tags: ["app.back"] }, async (t) => {
     const dir = folder(t), web = await site(t, (q, r) => r.end(`<h1>${q.url}</h1>`)), f = await filter(t, dir, { "site.test": web.port }), p = openPages({ folder: dir, wayOut: f.at })
     t.after(() => p.close())

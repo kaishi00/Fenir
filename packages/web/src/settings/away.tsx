@@ -1,6 +1,8 @@
 // How phones reach Fenir from outside the home. The owner chooses, and everyone sees what was chosen.
 import { object, parseAway, type HowReached } from "@fenir/protocol"
-import { useRef, useState } from "react"
+import { useId, useRef, useState } from "react"
+import { Titled } from "../chats/why.tsx"
+import { copy } from "../copy.ts"
 import { Field, Submit } from "../gate/fields.tsx"
 import type { Me } from "../me.ts"
 import { useGlide } from "../motion.ts"
@@ -36,7 +38,7 @@ export function AwayPage({ me }: { me: Me }) {
   if (!a) return <section className="part"><p className="muted" role="status">{say("Loading how phones reach Fenir")}</p></section>
   const now = ways()[a.way ?? "home"]
   if (me.role !== "owner") return <section className="part"><p><b>{now.name}</b></p><p className="muted">{now.what}</p><p className="muted">{say("Whoever looks after this Fenir can change it.")}</p><Now of={a} /></section>
-  return <Ways of={a} />
+  return <><Ways of={a} /><AtHome of={a} /></>
 }
 
 /** How it goes at the moment. */
@@ -86,6 +88,23 @@ function Ways({ of: a }: { of: HowReached }) {
           : w === chosen && a[w] && <p className="small">{a[w]} <button type="button" className="text-button" onClick={() => choose(w)}>{say("Change the address")}</button></p>)}
       </li> })}
     </ul>
+    <p className="problem" role="alert">{problem}</p>
+    <Said>{said}</Said>
+  </section>
+}
+
+/** Where a browser in the home opens it, and whether it may without HTTPS. */
+function AtHome({ of: a }: { of: HowReached }) {
+  const id = useId(), [said, setSaid] = useState(""), only = a.onlyHttps, can = only || location.protocol === "https:"
+  const { busy, problem, send } = useSend(async () => { const now = parseAway(object(await ask("PUT", "/v1/away/https", { only: !only }), "answer")); put("away", () => now) }, () => setSaid(only ? say("Fenir opens without HTTPS in your home again.") : say("Browsers get in only over HTTPS now.")))
+  return <section className="part">
+    <Titled name={say("In your home", "where Fenir is opened")}>{say("This works for devices in your own network, and nobody outside it gets an answer there. Everyone signs in as always. Fenir’s app doesn’t need this address: it finds Fenir by itself, and its way is always encrypted.")}</Titled>
+    {a.home.length > 0 && !only && <>
+      <p className="muted">{say("A browser on your home’s network opens Fenir at this address.")}</p>
+      <ul className="at-home">{a.home.map((at) => <li key={at}><bdi>{at}</bdi> <button type="button" className="text-button" aria-label={say("Copy {address}", { address: at })} onClick={async () => setSaid((await copy(at)) ? say("The address is copied.") : say("This browser doesn’t allow copying. Select the address instead."))}>{say("Copy", "a button")}</button></li>)}</ul>
+    </>}
+    <div className="turn"><div><b id={id}>{say("Only over HTTPS")}</b><p className="small muted" id={`${id}more`}>{can ? say("Without HTTPS, someone else on your network could read along. With this on, browsers need Fenir’s HTTPS address, also at home.") : say("Without HTTPS, someone else on your network could read along. To turn this on, open Fenir at an HTTPS address first.")}</p></div>
+      <button type="button" className="switch" role="switch" aria-checked={only} aria-disabled={busy || !can} aria-labelledby={id} aria-describedby={`${id}more`} onClick={() => { if (!busy && can) { setSaid(""); send() } }} /></div>
     <p className="problem" role="alert">{problem}</p>
     <Said>{said}</Said>
   </section>
