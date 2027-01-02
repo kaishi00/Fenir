@@ -55,7 +55,7 @@ export function tell(db: Db, chat: string, { before, reads, room }: { before: st
   const rows = db.prepare(`SELECT x.message, x.nr, x.name, x.file, f.type, f.state, f.problem, f.heard, EXISTS (SELECT 1 FROM files c WHERE c.small_of = f.id AND c.state = 'ready') AS copied, l.id AS long, coalesce(l.tokens, 0) AS tokens FROM message_files x JOIN messages m ON m.id = x.message JOIN chats c ON c.id = m.chat
     LEFT JOIN files f ON f.id = x.file LEFT JOIN long l ON l.id = (SELECT id FROM long WHERE file = f.id AND bot IN ${botsOf} AND whole = 1 ORDER BY bot <> c.bot LIMIT 1) WHERE m.chat = ? AND x.told IS NULL AND m.created < (SELECT created FROM messages WHERE id = ?) ORDER BY x.message, x.nr`).all(chat, before) as Row[]
   const save = db.prepare("UPDATE message_files SET told = ?, went = ?, whole = ? WHERE message = ? AND nr = ?"), pieces = db.prepare("SELECT page, text FROM pieces WHERE long = ? ORDER BY at")
-  const most = Math.floor(partOfRoom * (room ?? roomUnknown)), around = (r: Row) => 80 + Math.ceil(Buffer.byteLength(nameOf(r.name)) / 4) // tokens of what is said beside the text
+  const most = Math.floor(partOfRoom * (room ?? roomUnknown)), around = (r: Row) => 80 + Math.ceil(Buffer.byteLength(nameOf(r.name) + (r.problem ?? "")) / 4) // tokens of what is said beside the text
   for (const all of Map.groupBy(rows, (r) => r.message).values()) {
     const got = shares(all.map((r) => (r.long === null ? 0 : Math.min(reads ? mostInResult : Infinity, r.tokens + around(r)))), most)
     for (const [i, r] of all.entries()) {
@@ -90,9 +90,9 @@ export function tell(db: Db, chat: string, { before, reads, room }: { before: st
         if (!all) break
       }
       if (all) { put(`${name}, ${code}.${known} This is all of it.\n\n${plain(text)}`); continue }
-      const some = text.slice(0, fits(text, bytes)), went = Math.floor(Buffer.byteLength(some) / 4)
-      if (reads) put(`${name}, ${code}, about ${r.tokens} tokens.${known} ${some ? "This is only its beginning. " : ""}Use \`read\` with its code to get the rest or to find something in it.${some && `\n\n${plain(some)}`}`)
-      else put(`${name}, ${code}.${known} Only the first ${went} of about ${r.tokens} tokens are here, and you can't get the rest. Say so if the answer could be there.${some && `\n\n${plain(some)}`}`, went)
+      const some = text.slice(0, fits(text, bytes)), went = Math.floor(Buffer.byteLength(some) / 4), missing = r.problem === null ? "" : ` ${r.problem}` // it stands behind the rest, which this model may never see
+      if (reads) put(`${name}, ${code}, about ${r.tokens} tokens.${known}${missing} ${some ? "This is only its beginning. " : ""}Use \`read\` with its code to get the rest or to find something in it.${some && `\n\n${plain(some)}`}`)
+      else put(`${name}, ${code}.${known} Only the first ${went} of about ${r.tokens} tokens are here, and you can't get the rest. Say so if the answer could be there.${missing}${some && `\n\n${plain(some)}`}`, went)
     }
   }
 }
