@@ -24,8 +24,8 @@ async function asks(...args: string[]): Promise<string | undefined> {
   return at === undefined ? undefined : (await run(at, args, { timeout: 10_000, maxBuffer: 1 << 24 })).stdout
 }
 
-/** `use`: this is Fenir's address now. `leave`: no address of Tailscale's is any more, if one was, and `now` is the one that comes instead. */
-export function openTailscale(server: Server, port: () => number | undefined, has: { use(person: string, address: string): Promise<unknown>; leave(person: string, now: string | null): Promise<unknown>; changed(): void }, o: Options = {}) {
+/** `use`: this is Fenir's address now. `leave`: no address of Tailscale's is any more, if one was, and `now` is the one that comes instead. False if that is the one Fenir has already, which stays. */
+export function openTailscale(server: Server, port: () => number | undefined, has: { use(person: string, address: string): Promise<unknown>; leave(person: string, now: string | null): Promise<boolean>; changed(): void }, o: Options = {}) {
   const { jobs, ask = asks, now = Date.now } = o, first = o.againMs ?? 5000
   const saved = (): Saved => ({ person: null, address: null, done: false, leaving: false, ...JSON.parse(server.setting("tailscale", () => "{}")) as Partial<Saved> })
   const save = (s: Partial<Saved>) => server.changeSetting("tailscale", JSON.stringify({ ...saved(), ...s }))
@@ -133,7 +133,7 @@ export function openTailscale(server: Server, port: () => number | undefined, ha
       owns(person)
       const w = saved()
       if (!w.person || (w.address !== null && w.address === now)) return
-      await has.leave(person, now) // first, so that after a crash it either still is the way or nothing leads to it
+      if (!await has.leave(person, now)) return // first, so that after a crash it either still is the way or nothing leads to it
       save({ person: null, address: null, done: false, leaving: true })
       asked = undefined
       if (jobs) want("stop")

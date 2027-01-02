@@ -150,7 +150,7 @@ test("a link that isn't Tailscale's own is never handed on, and a slow job's wor
 
 test("a new address that couldn't be saved at first is given to Fenir again", { tags: ["away.tailscale"] }, async (t) => {
   const h = await home(t, { there: true }), used: string[] = []
-  const way = openTailscale(h.s.server, () => 8420, { use: async (_, at) => { used.push(at); if (used.length === 2) throw new Error("not now") }, leave: async () => {}, changed() {} }, h.at.options)
+  const way = openTailscale(h.s.server, () => 8420, { use: async (_, at) => { used.push(at); if (used.length === 2) throw new Error("not now") }, leave: async () => true, changed() {} }, h.at.options)
   h.at.signedIn()
   h.at.allowed()
   h.at.web = 8420
@@ -178,10 +178,22 @@ test("after a crash while Tailscale's address changed, the one that Fenir still 
   assert.deepEqual([a.way, a.address, a.onlyHttps], ["home", null, false])
 })
 
+test("choosing the address that Fenir already has leaves it as it is, also where a crash kept Tailscale's record behind", { tags: ["away.tailscale"] }, async (t) => {
+  const h = await home(t, { there: true })
+  h.at.signedIn()
+  h.at.allowed()
+  await h.on()
+  await until("the address", async () => (await h.look()).address === address)
+  h.s.server.changeSetting("tailscale", JSON.stringify({ person: h.ana.person, address: null, done: false, leaving: false }))
+  await h.s.ok(h.ana, "PUT", "/v1/away", { way: "address", address })
+  const a = await h.away(), { person, leaving } = JSON.parse(h.s.server.setting("tailscale", () => "{}"))
+  assert.deepEqual([a.way, a.address, person, leaving], ["address", address, h.ana.person, false])
+})
+
 test("a crash while it is being left loses nothing: it still counts as on, and leaving again does all of it", { tags: ["away.tailscale"] }, async (t) => {
   const h = await home(t, { there: true })
   let crashes = true, left = 0
-  const open = () => openTailscale(h.s.server, () => 8420, { use: async () => {}, leave: () => { left++; return crashes ? new Promise(() => {}) : Promise.resolve() }, changed() {} }, h.at.options)
+  const open = () => openTailscale(h.s.server, () => 8420, { use: async () => {}, leave: () => { left++; return crashes ? new Promise(() => {}) : Promise.resolve(true) }, changed() {} }, h.at.options)
   h.at.signedIn()
   h.at.allowed()
   h.at.web = 8420
@@ -262,6 +274,11 @@ describe("what an administrator's rights do for it", { tags: ["away.tailscale"] 
     assert.deepEqual([saved.passes, did], [false, ["says so", "start", "stop"]])
     await ends(d, mark, daemon, () => did.push("says so"), 1) // nothing of Fenir's is there, so a Tailscale that is off stays so
     assert.equal(did.length, 3)
+    // One that was cut off before Tailscale was off again: all else is done, and only what was saved still says it.
+    Object.assign(saved, { passes: true, off: true })
+    down = false
+    await ends(d, mark, daemon, () => did.push("says so"), 1)
+    assert.deepEqual([saved.passes, did], [false, ["says so", "start", "stop", "stop"]])
   })
   test("only a Tailscale that Fenir installed is told to keep itself up to date", async () => {
     for (const ours of [true, false]) {

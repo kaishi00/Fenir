@@ -247,9 +247,11 @@ export function serve(server: Server, o: { /** How many bytes are free on the di
     leave: async (person, now) => {
       // By what it is, and not by which one was given last, since a crash can leave an older one.
       const { address } = await away.state()
-      if (!address || !new URL(address).hostname.endsWith(".ts.net")) return
+      if (!address || !new URL(address).hostname.endsWith(".ts.net")) return true
+      if (address === now) return false
       if (away.https().only && !now?.startsWith("https:")) await away.changeHttps(person, false, false) // it was what had HTTPS, and nobody could get in any more
       await away.change(person, "home", {})
+      return true
     },
     changed: () => updates.tell("away"),
   }, o.tailscale)
