@@ -716,7 +716,7 @@ describe("a bot that needs its person", { tags: ["browser.waits"] }, () => {
     const question = async (of = chat) => { let d: Did | undefined; await until("the question", async () => (d = (await last(of)).did?.find((x) => x.kind === "approval" && x.answer === "open"))); return d as Extract<Did, { kind: "approval" }> }
     return { a, ana, chat, did, line, give, without, last, state, heard, task, question, again: async () => { await asks.close(); return () => { asks = connect() } } }
   }
-  const click = `use browser 1 ${JSON.stringify({ do: "click", ref: "e1", page: 2 })}`, asks = `use browser 1 ${JSON.stringify({ do: "ask", text: "Sign in to the shop" })}`
+  const click = `use browser 1 ${JSON.stringify({ do: "click", ref: "e1", page: 2 })}`, asks = `use browser 1 ${JSON.stringify({ do: "ask", text: "Sign in to the shop" })}`, read = `use browser 1 ${JSON.stringify({ do: "read" })}`
 
   test("waits in the same answer, and goes on in it once the browser is given back", async (t) => {
     const { a, ana, chat, did, give, last, heard } = await waiting(t)
@@ -871,7 +871,8 @@ describe("a bot that needs its person", { tags: ["browser.waits"] }, () => {
       assert.deepEqual([(await last()).state, a.ai.asked.length, did.length, (await a.ok(ana, "GET", `/v1/chats/${chat}`)).chat.doing], ["writing", n, acts, "asks"], "nothing goes on while they have it")
       return { ...w, id, ended: async () => { const m = await a.answered(ana, chat); assert.deepEqual([m.id, (await a.messages(ana, chat)).length], [id, 2], "it is the same answer"); return m } }
     }
-    for (const [what, words] of [["a click", click], ["what it asked them to do", asks]] as const) test(`${what} waits until they give it back, also through another restart`, async (t) => {
+    // They can have taken it over just after a click took effect, so nobody says that it didn't.
+    for (const [what, words, told, came] of [["a click", click, /^The person took the browser, and .*isn't known whether this took effect\. They have given it back\. .*don't do it again before you know/, 3], ["reading a page", read, /^The person has had the browser, and .*this gave you nothing\. They have given it back/, 1], ["what it asked them to do", asks, /^The person has had the browser, and .*given it back/, 1]] as const) test(`${what} waits until they give it back, also through another restart`, async (t) => {
       const { a, ana, chat, give, heard, ended, last, again } = await stopped(t, words)
       const back = await again()
       await a.stop()
@@ -883,7 +884,8 @@ describe("a bot that needs its person", { tags: ["browser.waits"] }, () => {
       assert.deepEqual([(await last()).state, a.ai.asked.length], ["writing", n])
       await give()
       await ended()
-      assert.match(heard().text, /^This wasn't done: .*given it back/)
+      assert.match(heard().text, told)
+      assert.equal(a.db(ana).prepare("SELECT came FROM step_counts WHERE message = ?").get((await ended()).id)!.came, came)
       assert.equal(a.db(ana).prepare("SELECT waits FROM chats WHERE id = ?").get(chat)!.waits, 0)
       await give()
       assert.equal((await a.messages(ana, chat)).length, 2, "once")
