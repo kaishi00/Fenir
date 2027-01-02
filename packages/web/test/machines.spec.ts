@@ -62,6 +62,25 @@ test("another identity is shown beside the one from before, and only a press con
   expect(sent).toEqual([{ at: "key", body: other }])
 })
 
+test("a look goes on to its end also where the browser only just learned who is here", { tag: "@machine.identity" }, async ({ page, open }) => {
+  await machines(page, open, [nas], () => looks.in)
+  await expect(page.getByText("Ready")).toBeVisible()
+  // What this device saved is there only after the page, and the look ends only after that.
+  await page.addInitScript(() => {
+    const now = IDBFactory.prototype.open
+    IDBFactory.prototype.open = function (...x) {
+      const late = {} as { -readonly [K in keyof IDBOpenDBRequest]: IDBOpenDBRequest[K] }
+      setTimeout(() => { const r = now.apply(this, x); for (const k of ["onupgradeneeded", "onsuccess", "onerror"] as const) r[k] = (e: any) => { Object.assign(late, { result: r.error ? undefined : r.result, error: r.error }); late[k]?.call(r, e) } }, 600)
+      return late
+    }
+  })
+  await page.route("**/v1/machines/*/look", async (r) => { await new Promise((go) => setTimeout(go, 1500)); await r.fulfill({ json: { look: looks.in } }) })
+  await page.evaluate(() => localStorage.clear())
+  await page.reload()
+  await expect(page.getByText("Looking")).toBeVisible()
+  await expect(page.getByText("Ready")).toBeVisible()
+})
+
 test("removing one says first what that means", { tag: "@machine.ask" }, async ({ page, open }) => {
   await machines(page, open, [nas], () => looks.in)
   await page.route("**/v1/machines/*", (r) => r.fulfill({ json: {} }))
