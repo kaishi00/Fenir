@@ -49,7 +49,7 @@ describe("a repository on Fenir's computer", () => {
     assert.deepEqual(await h.run({ do: "look", folder: path.join(h.at, "src") }), { folder: fs.realpathSync.native(h.at), base: "main", name: "kitchen", remote: null })
     await refuses(h.run({ do: "look", folder: h.marks }), /no Git repository/)
     await refuses(h.run({ do: "look", folder: "kitchen" }), /whole path/)
-    await refuses(h.run({ do: "look", folder: h.dir }), /Fenir's own/)
+    for (const own of [h.dir, path.join(h.dir, "jobs", "nowhere"), `${h.dir}${path.sep}jobs${path.sep}..`]) assert.deepEqual(await h.run({ do: "look", folder: own }), { own: true }, own)
     await refuses(h.run({ do: "look", folder: h.at, base: "other" }), /no branch "other"/)
     await refuses(openCode({ dir: h.dir, shared: true }).doing("s-ben", { do: "look", folder: h.at }, { signal, part: async () => {} }), /Only Fenir's owner/)
   })
