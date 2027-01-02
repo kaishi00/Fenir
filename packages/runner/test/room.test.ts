@@ -53,8 +53,9 @@ test("a file of the person comes into the folder of its chat and nowhere else, a
     for (const name of ["../b.txt", "..", ".", "", "/b.txt", "x\\b.txt"]) await assert.rejects(take(name, ["x"]), name)
     for (const job of ["../../s-ben/jobs", "..", ""]) await assert.rejects(take("b.txt", ["x"], { job }), job)
     await assert.rejects(take("b.txt", ["x"], { file: "../b" }))
-    const left = `.fenir-coming-${randomUUID()}`, theirs = ".fenir-coming-notes"
-    for (const f of [left, theirs]) fs.writeFileSync(path.join(work, f), "half") // the last time it ended in between, and a file of somebody
+    const left = `.fenir-coming-${randomUUID()}`, theirs = `.fenir-coming-${randomUUID()}`
+    for (const f of [left, theirs]) fs.writeFileSync(path.join(work, f), "half") // the last time it ended in between, and a file of somebody that is called the same way
+    fs.writeFileSync(path.join(work, "..", "tmp", left), "")
     await take("c.txt", ["x"])
     assert.deepEqual([left, theirs].map((f) => fs.existsSync(path.join(work, f))), [false, true])
     for (const f of ["c.txt", theirs]) fs.rmSync(path.join(work, f))

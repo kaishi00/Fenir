@@ -275,8 +275,8 @@ export function openKept(server: Server, chats: Chats, long: Long, { now = Date.
     db.prepare("UPDATE files SET state = 'ready', problem = ? WHERE id = ?").run(noCopy, id)
     changed(a, id)
   }
-  /** How many bytes of an archive are read by themselves, unpacked: no more than one file may have. Real files rarely get smaller than a hundredth, and what does is most likely made to have no end, unless the owner says to read on. Any other file in it can be asked for. */
-  const mostIn = (size: number): number => Math.min(largest().file ?? Infinity, whole() ? Infinity : Math.max(25 * 2 ** 20, 100 * size))
+  /** How many bytes of an archive are read by themselves, unpacked. What one file may have is about adding them, and not about this. Real files rarely get smaller than a hundredth, and what does is most likely made to have no end, unless the owner says to read on. Any other file in it can be asked for. */
+  const mostIn = (size: number): number => whole() ? Infinity : Math.max(25 * 2 ** 20, 100 * size)
   /** Puts the text of a file where `linesOf` finds it. `left`: what of it couldn't be read, and why. Its bot hears that, and can still do other things with the file. `none`: there is nothing to read in it. `again`: as in read.ts. */
   async function textOf(a: Access, f: Pick<Row, "disk" | "name">, looks: string, stopped: AbortSignal, { again, why = unreadable(looks) }: { again?: Place; why?: string | undefined } = {}): Promise<{ type: string; left?: string; none?: true }> {
     const to = textAt(a, f.disk), from = at(a, f.disk), has = memory()

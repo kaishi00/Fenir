@@ -151,6 +151,7 @@ describe("adding", { tags: ["file.add"] }, () => {
     assert.equal(parseSpaces(await h.a.ok(ben, "GET", "/v1/space")).whole, false)
     assert.match(list(await h.add("one.zip", bytes)), /Not all of it was read by itself[^]*not read yet/)
     assert.equal(parseSpaces((await set(h.ana, true)).body).whole, true)
+    await h.a.ok(h.ana, "PUT", "/v1/space", { largest: { file: 2 ** 20 } }) // how large one may be that is added says nothing about what is in it
     const whole = list(await h.add("two.zip", bytes))
     assert.doesNotMatch(whole, /not read yet|Not all of it/)
     assert.match(whole, /ab ab ab/)
