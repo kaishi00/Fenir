@@ -33,7 +33,7 @@ const kinds: Record<string, Kind> = {
   browser: { icon: "globe", now: () => say("Using the browser"), did: () => say("Used the browser"), failed: () => say("This didn’t work in the browser") },
   run: { icon: "prompt", now: () => say("Running a command"), did: () => say("Ran a command"), failed: () => say("This command didn’t work") },
   make_file: { icon: "file", now: () => say("Making a file"), did: () => say("Made a file"), failed: () => say("This file wasn’t made") },
-  end_task: { icon: "split", now: () => say("Ending the task"), did: () => say("Ended the task"), failed: () => say("The task couldn’t end yet") },
+  end_task: { icon: "split", now: () => say("Saying how far the task is"), did: () => say("Said how far the task is"), failed: () => say("The task couldn’t end yet") },
   start_task: { icon: "split", now: () => say("Starting a task"), did: () => say("Started a task"), failed: () => say("This task wasn’t started") },
   tasks: { icon: "split", now: () => say("Looking at the tasks"), did: () => say("Looked at the tasks"), failed: () => say("This didn’t work with the tasks") },
   search_memory: { icon: "keep", now: () => say("Searching its memory"), did: () => say("Searched its memory"), failed: () => say("It couldn’t search its memory") },
@@ -172,7 +172,7 @@ function Step({ of: s, m, web, ran, writing }: { of: AnswerStep; m: Answer; web:
   if (s.kind === "thought") return <Thought of={s} />
   const now = writing && !s.cut && s.ms === undefined && s.started !== undefined, cut = !writing && !s.cut && s.ms === undefined && s.started !== undefined, long = s.ms !== undefined && s.ms >= 1000 && <span className="small muted">{time(s.ms)}</span>, k = kindOf(s.tool, s.of), command = s.command === undefined ? undefined : ran.find((c) => c.id === s.command), sent = s.tool === "search_web" ? sentFor(s.of, web) : undefined, site = s.tool === "read" && s.of !== null ? siteOf(s.of) : undefined
   return <li>{now ? <Sign of="working" /> : <Icon name={k.icon} size={17} />}<div>
-    {s.cut && <p>{{ "goes-on": () => say("Fenir was restarted. Only the wait for this command ended, and the command goes on."), over: () => say("Fenir was restarted. Only the wait for this command ended, and the command is over by now."), unknown: () => say("Fenir was restarted, and nobody knows how this command ended.") }[s.cut]()}</p>}
+    {s.cut && <p>{{ "goes-on": () => say("Fenir was restarted. Only the wait for this command ended, and the command goes on."), begins: () => say("Fenir was restarted. Only the wait for this command ended, and the command begins by itself or runs already."), stopping: () => say("Fenir was restarted. Only the wait for this command ended, and the command was told to stop."), refused: () => say("Fenir was restarted, and this command didn’t run."), over: () => say("Fenir was restarted. Only the wait for this command ended, and the command is over by now."), unknown: () => say("Fenir was restarted, and nobody knows how this command ended.") }[s.cut]()}</p>}
     {command && !now ? <><One of={command} chat={m.chat} />{long}</> : <Fragment>
       {!s.cut && <p>{cut ? say("This didn’t get to its end") : (now ? k.now : s.failed ? k.failed : k.did)()} {long}</p>}
       {s.of !== null && !(s.tool === "read" && isCode(s.of)) && (site === undefined ? <p className="small muted all-sent">{s.tool === "run" ? <code>{s.of}</code> : sent ?? (s.tool === "search_web" || s.tool === "search_memory" ? quoted(s.of) : s.of)}</p>

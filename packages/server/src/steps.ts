@@ -49,7 +49,7 @@ export function stepsOf(db: Db, message: string): AnswerStep[] {
   let from = 0 // an answer from before `said` has each thing in its text, one after the other
   const all: (AnswerStep & { nr: number })[] = parts.flatMap((p): (AnswerStep & { nr: number })[] => {
     const c = p.cut ? commandOf(db, message, p.nr, p.input) : undefined
-    if (p.call !== null) return p.started === null && p.result === null ? [] : [{ nr: p.nr, ...(p.started === null ? {} : { started: p.started }), ...(p.ms === null ? {} : { ms: p.ms }), kind: "tool", tool: p.name, of: ofCall(p.name, p.input) ?? c?.text ?? null, ...(c ? { cut: !c.outcome ? "goes-on" as const : c.outcome.kind === "unknown" ? "unknown" as const : "over" as const } : {}), ...(p.failed ? { failed: true as const } : {}), ...(c ? { command: c.id } : p.command === null ? {} : { command: p.command }) }]
+    if (p.call !== null) return p.started === null && p.result === null ? [] : [{ nr: p.nr, ...(p.started === null ? {} : { started: p.started }), ...(p.ms === null ? {} : { ms: p.ms }), kind: "tool", tool: p.name, of: ofCall(p.name, p.input) ?? c?.text ?? null, ...(c ? { cut: c.is } : {}), ...(p.failed ? { failed: true as const } : {}), ...(c ? { command: c.id } : p.command === null ? {} : { command: p.command }) }]
     if (!p.text) return []
     const start = said.length ? said[turn++]! : m.text.indexOf(p.text, from)
     if (start < 0) return []

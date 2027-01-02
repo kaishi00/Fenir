@@ -195,13 +195,13 @@ export type Message = { id: string; chat: string; n: number; created: number; te
  */
 export type Work = { tools: { tool: string; times: number }[]; thought?: number; ms: number; now?: { tool: string | null; of: string | null; started: number } }
 /** What is known of a command whose wait a restart of Fenir ended. */
-const cuts = ["goes-on", "over", "unknown"] as const
+const cuts = ["goes-on", "begins", "stopping", "over", "refused", "unknown"] as const
 export type Cut = (typeof cuts)[number]
 /**
  * One step of an answer. `started` and `ms` are left out for one from before they were kept, and `ms` for one that hasn't ended.
  * "thought": what the model showed of its thinking. "said": what it told the person before it went on, as a part of the message's text.
  * "tool": `of`: what exactly it was for, such as the command, the address or the words of a search, null if there is nothing to show. `command`: the one that this ran, by its ID in `did`.
- * `cut`: it waited for `command`, which can be of an earlier answer, and a restart of Fenir ended only that wait. It says what is known of the command: it goes on, it is over by now, or nobody knows how it ended.
+ * `cut`: it waited for `command`, which can be of an earlier answer, and a restart of Fenir ended only that wait. It says what was known of the command when the steps were asked for.
  */
 export type AnswerStep = { started?: number; ms?: number } & (
   | { kind: "thought"; text: string }

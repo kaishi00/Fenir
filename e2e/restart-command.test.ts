@@ -65,7 +65,7 @@ for (const how of ["stopped", "killed"] as const) test(`the server and its runne
     await h.start()
     begin()
     await until(`what it hears after restart ${n}`, () => w.heard.length === n, 30_000)
-    assert.match(w.heard.at(-1)!, /^Fenir was restarted\. That ended only this wait, and not the command, which goes on by itself\. Don't run it again\. To go on waiting for the same one, call this with the code f-[0-9a-f]{8}\.$/)
+    assert.match(w.heard.at(-1)!, /^Fenir was restarted\. That ended only this wait, and not the command, which (?:goes on by itself|begins by itself or runs already)\. Don't run it again\. To go on waiting for the same one, call this with the code f-[0-9a-f]{8}\.$/)
     await until("it to wait again", async () => (await client.ok("GET", `/v1/chats/${task}/messages`)).messages.at(-1).work?.now?.tool === "run", 30_000)
   }
   fs.writeFileSync(go, "")
