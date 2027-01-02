@@ -20,11 +20,13 @@ import { openWebPush } from "../src/notices/webpush.ts"
 import type { Role } from "../src/storage.ts"
 import { quoted } from "../src/admin.ts"
 import type { Tool } from "../src/answers.ts"
+import type { Options as TailscaleOptions } from "../src/away/tailscale.ts"
 import { app, type Device } from "./app.ts"
+import { computer } from "./tailscale.ts"
 
 /** Someone's Fenir, and a bot that has the switch on unless `on` is false. `real`: a runner runs its commands. */
-async function home(t: TestContext, o: { log?: Log; small?: number; role?: Role; on?: boolean; real?: boolean; commands?: Bot["commands"] } = {}) {
-  const { role = "owner", on = true, commands = "trusted" } = o, a = await app(t, { memory: true, ...(o.log ? { log: o.log } : {}), ...(o.small ? { small: o.small } : {}) }), ana = a.person("Ana", role), bot = (await a.bots(ana))[0]!, chat = await a.chat(ana)
+async function home(t: TestContext, o: { tailscale?: TailscaleOptions; log?: Log; small?: number; role?: Role; on?: boolean; real?: boolean; commands?: Bot["commands"] } = {}) {
+  const { role = "owner", on = true, commands = "trusted" } = o, a = await app(t, { memory: true, ...(o.tailscale ? { tailscale: o.tailscale } : {}), ...(o.log ? { log: o.log } : {}), ...(o.small ? { small: o.small } : {}) }), ana = a.person("Ana", role), bot = (await a.bots(ana))[0]!, chat = await a.chat(ana)
   const kind = role === "owner" ? "local" : "household", pairing = openPairing(a.server), secret = pairing.handOver(kind), { runner } = pairing.local(ana.person, "home", process.platform, kind)
   a.db(ana).prepare("UPDATE bots SET commands = ?, administers = ?").run(commands, Number(on))
   if (o.real) {
@@ -123,6 +125,57 @@ describe("a bot that may administer Fenir", () => {
     const c = await h.sent({ command: "fenir admin reach way=home" })
     assert.match(JSON.stringify((await h.admin(c.key!, { do: "reach", way: "home" })).body), /tool/)
     assert.deepEqual(await way(), ["address", address])
+  })
+
+  test("it sets Tailscale up once the person said yes, and says what only they can do", { tags: ["admin.access", "away.tailscale"] }, async (t) => {
+    const at = computer(), h = await home(t, { tailscale: at.options }), cards = async () => (await h.did()).filter((d) => d.kind === "approval")
+    at.web = Number(new URL(h.a.base).port)
+    const asks = async () => JSON.parse(/<outside>\n(.*)\n<\/outside>/s.exec(await h.fenir({ do: "access" }))![1]!) as { way: string; own_address?: object; tailscale: { still_to_do?: string; link?: string; works?: boolean } }
+    for (const answer of ["declined", "once"]) {
+      const n = (await cards()).length
+      h.a.ai.next.push({ name: "fenir", input: { do: "reach", way: "tailscale" } })
+      await h.a.send(h.ana, h.chat, "I want it on my phone when I'm out")
+      await until("the question", async () => (await cards()).length > n)
+      assert.deepEqual([(await cards()).at(-1)!.may, at.did], [["once"], []]) // nothing before a yes
+      await h.a.ok(h.ana, "POST", `/v1/approvals/${(await cards()).at(-1)!.id}`, { answer })
+      await h.a.answered(h.ana, h.chat)
+    }
+    await until("the sign-in", async () => (await asks()).tailscale.link === at.signIn)
+    at.signedIn()
+    at.allowed()
+    await until("the address", async () => (await asks()).tailscale.works === true)
+    const { way, own_address } = await asks()
+    assert.deepEqual([way, own_address], ["address", { address: "https://fenir.tail1.ts.net/", works: true }])
+    assert.match(await h.fenir({ do: "reach", way: "tailscale" }), /already/)
+  })
+
+  test("it calls a set-up that isn't finished off, also when nothing else changes", { tags: ["admin.access", "away.tailscale"] }, async (t) => {
+    const at = computer(), h = await home(t, { tailscale: at.options }), look = () => h.a.ok(h.ana, "GET", "/v1/away/tailscale")
+    await h.a.ok(h.ana, "PUT", "/v1/away/tailscale")
+    await until("the sign-in", async () => (await look()).link === at.signIn)
+    h.a.ai.next.push({ name: "fenir", input: { do: "reach", way: "home" } })
+    await h.a.send(h.ana, h.chat, "Forget about Tailscale")
+    const card = async () => (await h.did()).find((d) => d.kind === "approval")
+    await until("the question", async () => await card() !== undefined)
+    await h.a.ok(h.ana, "POST", `/v1/approvals/${(await card())!.id}`, { answer: "once" })
+    await h.a.answered(h.ana, h.chat)
+    assert.equal((await look()).on, false)
+  })
+
+  test("a relay ends Tailscale, also one that is at the very address Tailscale gave", { tags: ["admin.access", "away.tailscale"] }, async (t) => {
+    const at = computer(), h = await home(t, { tailscale: at.options }), look = () => h.a.ok(h.ana, "GET", "/v1/away/tailscale")
+    at.web = Number(new URL(h.a.base).port)
+    at.signedIn()
+    at.allowed()
+    await h.a.ok(h.ana, "PUT", "/v1/away/tailscale")
+    await until("the address", async () => (await look()).address !== null)
+    h.a.ai.next.push({ name: "fenir", input: { do: "reach", way: "relay", relay: (await look()).address } })
+    await h.a.send(h.ana, h.chat, "Use my relay")
+    const card = async () => (await h.did()).find((d) => d.kind === "approval")
+    await until("the question", async () => await card() !== undefined)
+    await h.a.ok(h.ana, "POST", `/v1/approvals/${(await card())!.id}`, { answer: "once" })
+    await h.a.answered(h.ana, h.chat)
+    assert.deepEqual([(await h.a.ok(h.ana, "GET", "/v1/away")).way, (await look()).on], ["relay", false])
   })
 
   test("only the owner allows it, for one bot, and it counts at once, both ways", { tags: ["admin.allow"] }, async (t) => {

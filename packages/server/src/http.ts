@@ -8,6 +8,7 @@ import { openAccounts, type Accounts } from "./accounts.ts"
 import { asksOf, openAnswers, type Answers, type Tool } from "./answers.ts"
 import { openAdmin, type Admin } from "./admin.ts"
 import { openAway, type AwayOpen, type Options as AwayOptions } from "./away/open.ts"
+import { openTailscale, type Options as TailscaleOptions, type Tailscale } from "./away/tailscale.ts"
 import { isLoopback } from "./at-home.ts"
 import { Wire } from "./away/wire.ts"
 import { askPerson, openApprovals, type Approvals } from "./approvals.ts"
@@ -100,7 +101,7 @@ class OtherSite extends Error {}
 
 export type Context = {
   server: Server; people: People; commands: Commands; runnerAsks: RunnerAsks; appAsks: RunnerAsks; jobs: Jobs; browser: BrowserOf; work: Work; machines: Machines; computers: Computers; views: Views; pairing: Pairing; plans: Record<PlanId, Plan>; claude: Claude
-  chats: Chats; accounts: Accounts; shares: Shares; models: Models; pins: Pins; profile: Profile; updates: Updates; answers: Answers; tasks: Tasks; handing: HandingOf; schedules: Schedules; events: Events; follows: FollowUps; wakes: Pick<OpenWakes, "choose"> & { changed(a: Access): void }; reader: Reader; memory: Boundary; asks: AsksOpen; approvals: Approvals; kept: Kept; hearing: Hearing; long: Long; skills: Skills; saves: SkillSaves; meaning: Meaning; notices: Notices; push: WebPush; phones: Phones; web: WebSettings; pages: Pages; admin: Admin; newer: Keeper | undefined; away: AwayOpen
+  chats: Chats; accounts: Accounts; shares: Shares; models: Models; pins: Pins; profile: Profile; updates: Updates; answers: Answers; tasks: Tasks; handing: HandingOf; schedules: Schedules; events: Events; follows: FollowUps; wakes: Pick<OpenWakes, "choose"> & { changed(a: Access): void }; reader: Reader; memory: Boundary; asks: AsksOpen; approvals: Approvals; kept: Kept; hearing: Hearing; long: Long; skills: Skills; saves: SkillSaves; meaning: Meaning; notices: Notices; push: WebPush; phones: Phones; web: WebSettings; pages: Pages; admin: Admin; newer: Keeper | undefined; away: AwayOpen; tailscale: Tailscale
   params: Record<string, string>; query: URLSearchParams; body: unknown; gone: AbortSignal; now: () => number
   /** Where a browser was in the list of updates when it lost the connection. */
   lastEventId: string | undefined
@@ -220,6 +221,7 @@ export function serve(server: Server, o: {
   newer?: Keeper
   awake?: Awake
   away?: AwayOptions
+  tailscale?: TailscaleOptions
   itself?: (req: http.IncomingMessage) => boolean
   log?: Pick<Log, "read" | "gone">
   look?: Look | undefined
@@ -263,7 +265,7 @@ export function serve(server: Server, o: {
   const wakes = openWakes(server, chats, tasks, models, meaning, { ...o, halt: (a, chat) => answers.drop(a, chat) }), schedules = openSchedules(server, chats, tasks, openChecks(server, chats, commands, pairing, approvals, o), { ...o, also: wakes, tell: (person) => updates.tell("schedules", person), came: notices.now })
   const follows = openFollows(chats, o), events = openEvents(server, chats, tasks, long, { ...o, look: "look" in o ? o.look : openStanding({ signed: work.github, isOwner: work.isOwner, at: o.github, now: o.now }), changed: (person) => updates.tell("events", person) })
   const forTasks = taskTools(chats, tasks, approvals, (a, chat) => tools.some((t) => t.work === true && (t.there?.(a, chat) ?? true)) || mayHand(chats.open(a), chat), openPlaces(chats, work, levelOf, askPerson(approvals, tasks))) // a task without tools could do nothing that an answer can't
-  const admin = openAdmin(server, chats, { commands, accounts, models, reader: () => reader, pins: () => pins, web: () => onWeb, meaning, updates, away: () => away, tasks, shares, left: (a, chat) => answers.left(a, chat), asks: askPerson(approvals, tasks) }, o)
+  const admin = openAdmin(server, chats, { commands, accounts, models, reader: () => reader, pins: () => pins, web: () => onWeb, meaning, updates, away: () => away, tailscale: () => tailscale, tasks, shares, left: (a, chat) => answers.left(a, chat), asks: askPerson(approvals, tasks) }, o)
   const own: Tool[] = [...memoryTools(memory, chats, asks), profile.tool, reminderTool(chats, schedules, notices.reaches, async (a) => (await models.list(a)).models, o.now), comeBackTool(chats, o.now), ...wakes.tools, ...forTasks, long.tool, searchTool(chats, long, onWeb, o.now), browserTool(chats, browser, () => kept, askPerson(approvals, tasks), tasks), commandTool(server, chats, commands, levelsOf, approvals, tasks, () => long, () => work, machines, computers, trips, openSoFar(server, commands, runnerAsks), { ...o, files: { fetch: jobs.fetch, got: (...f) => kept.got(...f) } }), ...codeTools(chats, work, approvals, tasks, levelOf), eventTool(chats, events, o.now), makeTool(() => kept), videoTool(() => kept), soundTool(() => kept), admin.tool, use.tool, saves.tool], tools: Tool[] = [...(o.tools?.(own, long, approvals, tasks) ?? own), ...workTools(chats, tasks, { beforeEnd: work.beforeEnd, state: work.state })]
   const reader = openReader(server, chats, models, memory, {
     now: (a, bot) => chats.bot(a, bot).personality, suggest: (a, chat, line, replaces) => profile.suggest(a, chat, { to: "personality", line, ...(replaces === undefined ? {} : { replaces }) }),
@@ -290,6 +292,19 @@ export function serve(server: Server, o: {
   /** Requests that came without HTTPS and are still open. */
   const plain = new Set<http.ServerResponse>()
   const away = openAway(server, people, (w) => { far.emit("connection", w) }, () => { if (away.https().only) for (const res of plain) res.destroy(); updates.tell("away") }, { port: () => (web.address() as AddressInfo | null)?.port, ...o.away })
+  const tailscale = openTailscale(server, () => (web.address() as AddressInfo | null)?.port, {
+    use: (person, address) => away.change(person, "address", { address }),
+    leave: async (person, gave, now) => {
+      // Also by what it is, and not only by which one was given last, since a crash can leave an older one.
+      const { address } = await away.state()
+      if (!address || (address !== gave && !new URL(address).hostname.endsWith(".ts.net"))) return true
+      if (address === now) return false
+      if (away.https().only && !now?.startsWith("https:")) await away.changeHttps(person, false, false) // it was what had HTTPS, and nobody could get in any more
+      await away.change(person, "home", {})
+      return true
+    },
+    changed: () => updates.tell("away"),
+  }, o.tailscale)
   /** Only what adds HTTPS can say that it did, here or on another computer of the home. A browser never sends this by itself, and who adds it by hand gives away nothing but their own connection, and still has to sign in. */
   const overHttps = (req: http.IncomingMessage) => req.headers["x-forwarded-proto"] === "https"
   const itself = o.itself ?? ((req: http.IncomingMessage) => isLoopback(req.socket.remoteAddress ?? ""))
@@ -324,7 +339,7 @@ export function serve(server: Server, o: {
         }
         if (phone && !beforeSignIn.has(r.name)) session()
         const c: Omit<Context, "body"> = {
-          server, people, commands, runnerAsks, appAsks, jobs, browser, work, machines, computers, views, pairing, plans, claude, chats, accounts, shares, models, pins, profile, updates, answers, tasks, handing, schedules, events, follows, wakes: { choose: wakes.choose, changed: (a) => changedFor(() => a) }, reader, memory, asks, approvals, kept, hearing, long, skills, saves, meaning, notices, push, phones, web: onWeb, pages, newer: o.newer, admin, bearer, away, phone, params, query, gone, now: o.now ?? Date.now, arrived, cookie, ownSite, session,
+          server, people, commands, runnerAsks, appAsks, jobs, browser, work, machines, computers, views, pairing, plans, claude, chats, accounts, shares, models, pins, profile, updates, answers, tasks, handing, schedules, events, follows, wakes: { choose: wakes.choose, changed: (a) => changedFor(() => a) }, reader, memory, asks, approvals, kept, hearing, long, skills, saves, meaning, notices, push, phones, web: onWeb, pages, newer: o.newer, admin, bearer, away, tailscale, phone, params, query, gone, now: o.now ?? Date.now, arrived, cookie, ownSite, session,
           lastEventId: req.headers["last-event-id"] as string | undefined, range: req.headers.range,
           header: (name) => { const h = req.headers[name]; return typeof h === "string" ? h : undefined },
           person: () => session().person, https: overHttps(req), awake: o.awake,
@@ -387,7 +402,7 @@ export function serve(server: Server, o: {
   Object.assign(far, { httpAllowHalfOpen: true }) // which its types leave out
   far.emit("listening") // it never does, and only then looks at what takes too long
   const lookUps = openLookUps(server, chats, models, { ...o, counted: tasks.next })
-  web.on("listening", () => { void away.start(); void notices.start(); void schedules.start(); void tasks.resume((a) => answers.goOn(a)); void events.resume(); void reader.start(); void kept.start(); void work.start(); trips.resume() })
-  web.on("close", () => { void away.close(); far.close(); views.close(); trips.close(); work.close(); runnerAsks.close(); appAsks.close(); schedules.close(); wakes.close(); clearTimeout(soon); notices.close(); lookUps.close(); events.close(); tasks.close(); kept.close(); void hearing.close(); answers.close(); reader.close(); updates.close(); accounts.close(); models.close(); plans.chatgpt.close(); plans.grok.close(); claude.close(); void memory.close(); void long.close(); void meaning.close(); chats.close() })
+  web.on("listening", () => { void away.start(); tailscale.start(); void notices.start(); void schedules.start(); void tasks.resume((a) => answers.goOn(a)); void events.resume(); void reader.start(); void kept.start(); void work.start(); trips.resume() })
+  web.on("close", () => { void tailscale.close(); void away.close(); far.close(); views.close(); trips.close(); work.close(); runnerAsks.close(); appAsks.close(); schedules.close(); wakes.close(); clearTimeout(soon); notices.close(); lookUps.close(); events.close(); tasks.close(); kept.close(); void hearing.close(); answers.close(); reader.close(); updates.close(); accounts.close(); models.close(); plans.chatgpt.close(); plans.grok.close(); claude.close(); void memory.close(); void long.close(); void meaning.close(); chats.close() })
   return web
 }

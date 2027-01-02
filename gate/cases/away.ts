@@ -19,6 +19,19 @@ export const cases: Cases = {
     assert.equal(h.server.setting("away", () => ""), before)
     assert.equal((await h.ok(ben.key, "GET", "/v1/away")).way, null)
   },
+  // It can hold a link where whoever opens it first signs Fenir's computer in.
+  "away-tailscale": async (h) => {
+    const { ana, ben, gia } = h.people
+    for (const none of [undefined, ana.secret]) assert.equal((await h.call(none, "GET", "/v1/away/tailscale")).status, 401)
+    for (const p of [ben, gia]) assert.equal((await h.call(p.key, "GET", "/v1/away/tailscale")).status, 409)
+    assert.equal((await h.ok(ana.key, "GET", "/v1/away/tailscale")).on, false)
+  },
+  "away-tailscale-on": async (h) => {
+    const { ana, ben, gia } = h.people, before = h.server.setting("tailscale", () => "{}")
+    for (const none of [undefined, ana.secret]) assert.equal((await h.call(none, "PUT", "/v1/away/tailscale")).status, 401)
+    for (const p of [ben, gia]) assert.equal((await h.call(p.key, "PUT", "/v1/away/tailscale")).status, 409)
+    assert.equal(h.server.setting("tailscale", () => ""), before)
+  },
   "away-https": async (h) => {
     const { ana, ben, gia } = h.people, before = h.server.setting("away", () => "{}")
     for (const none of [undefined, ana.secret]) assert.equal((await h.call(none, "PUT", "/v1/away/https", { only: true })).status, 401)

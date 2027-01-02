@@ -12,6 +12,7 @@ import type { Transport } from "../src/notices/send.ts"
 import { apply, emptyState, loaded, parseBots, parseChats, parseMessages, readUpdates, type AppState, type Bot, type Message, type Update } from "@fenir/protocol"
 import { folder, until } from "../../runner/test/helpers.ts"
 import type { Options as AwayOptions } from "../src/away/open.ts"
+import type { Options as TailscaleOptions } from "../src/away/tailscale.ts"
 import { openChats } from "../src/chats.ts"
 import type { Approvals } from "../src/approvals.ts"
 import type { Long } from "../src/long/store.ts"
@@ -73,6 +74,7 @@ export async function app(t: TestContext, o: {
   newestAgainMs?: number
   dir?: string
   away?: AwayOptions
+  tailscale?: TailscaleOptions
   itself?: (req: http.IncomingMessage) => boolean
   look?: Look
   github?: string

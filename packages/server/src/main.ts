@@ -17,6 +17,7 @@ import { announce } from "./away/announce.ts"
 import { openCommands } from "./commands.ts"
 import { ask, said } from "./newer/apply.ts"
 import { itRuns } from "./newer/copies.ts"
+import { openJobs } from "./away/jobs.ts"
 import { openKeeper } from "./newer/keeper.ts"
 import { installed, keys } from "./newer/release.ts"
 import { openLocal } from "./local.ts"
@@ -144,8 +145,9 @@ if (action === "reset-password") {
   const pairing = openPairing(server), local = openLocal(server, pairing), own = openOwn({ names: () => openNames(server).doors(), saved: { get: () => JSON.parse(server.setting("own-address", () => "{}")) as Found, set: (all) => server.changeSetting("own-address", JSON.stringify(all)) } }), vm = openVm(server, pairing, { own })
   // Only a release can be replaced by a newer one, and only one that Fenir signed.
   const keeper = installed() && keys.length ? openKeeper(server, { install: (newer, now) => ask(values.dir, newer, now), said, folder: path.join(values.dir, "update"), looks: !values["no-downloads"] }) : undefined
+  // One that a test starts says nothing on the network. It is often killed, and would stay in people's lists for minutes.
   const awake = installed() ? openAwake(server) : undefined
-  const web = serve(server, { people, vm, own, log, ...(awake ? { awake } : {}), ...(keeper ? { newer: keeper } : {}), goneAfterMs, providers: Object.fromEntries(at), claude: [values.claude], pushAt: values["push-at"], relayAt: values["relay-at"], settleMs, away: { announce, ...(atHome ? { home: () => homeAddresses((web.address() as AddressInfo).port) } : {}) }, meaning: { first: !values["no-downloads"] }, hearing: { first: !values["no-downloads"] }, ...(values.web === undefined ? {} : { web: values.web }) })
+  const web = serve(server, { people, vm, own, log, ...(awake ? { awake } : {}), ...(keeper ? { newer: keeper } : {}), goneAfterMs, providers: Object.fromEntries(at), claude: [values.claude], pushAt: values["push-at"], relayAt: values["relay-at"], settleMs, away: { ...(process.env.NODE_TEST_CONTEXT ? {} : { announce }), ...(atHome ? { home: () => homeAddresses((web.address() as AddressInfo).port) } : {}) }, tailscale: { jobs: openJobs(values.dir) }, meaning: { first: !values["no-downloads"] }, hearing: { first: !values["no-downloads"] }, ...(values.web === undefined ? {} : { web: values.web }) })
   // It is asked here, on this computer, whatever other addresses the server has.
   const here = ({ "0.0.0.0": "127.0.0.1", "::": "[::1]", home: "127.0.0.1" } as Record<string, string>)[values.host] ?? (isIPv6(values.host) ? `[${values.host}]` : values.host)
   const runs = !values["no-runner"] && ["127.0.0.1", "localhost", "[::1]"].includes(here)

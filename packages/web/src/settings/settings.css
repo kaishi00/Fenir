@@ -193,6 +193,7 @@
 .ways .pick .muted { flex-basis: 100%; }
 .ways .pick[aria-disabled="true"] { cursor: default; }
 .ways li > :not(.pick) { margin: 0 10px 8px; }
+.ways .over-tailscale { display: grid; gap: 8px; justify-items: start; overflow-wrap: anywhere; }
 @media (forced-colors: active) { .ways [data-chosen] { outline: 2px solid Highlight; outline-offset: -2px; } }
 .scan { width: min(260px, 100%); border-radius: calc(8px * var(--k)); forced-color-adjust: none; }
 .at-home { display: grid; gap: 6px; }

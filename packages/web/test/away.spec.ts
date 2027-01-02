@@ -89,6 +89,36 @@ test("the owner sees where a browser at home opens Fenir, and can let in only HT
   expect(sent).toEqual([{ only: false }])
 })
 
+test("Tailscale is set up step by step, and the owner only says yes on its pages", { tag: "@away.tailscale" }, async ({ page, open }) => {
+  const away = { way: null as string | null, key: "5e".repeat(32), relay: null, address: null as string | null, at: [], up: false, trouble: null, ready: false }, puts: string[] = []
+  const t = { can: true, on: false, address: null as string | null, step: null as string | null, link: null as string | null, trouble: null as string | null, problem: null as string | null }, at = "https://fenir.tail1.ts.net/"
+  await page.route("**/v1/away", (r) => r.fulfill({ json: away }))
+  await page.route("**/v1/away/tailscale", (r) => { if (r.request().method() === "PUT") { puts.push("on"); Object.assign(t, { on: true, step: t.address ? null : "install", trouble: null }) } return r.fulfill({ json: t }) })
+  await open("away", page0)
+  const way = page.getByRole("radio", { name: /^Tailscale/ }), now = async (x: Partial<typeof t>) => { Object.assign(t, { link: null, trouble: null, problem: null }, x); await page.reload() }
+  await expect(page.getByRole("radio", { name: /^An address of your own/ })).toBeVisible()
+  await way.click()
+  await expect(way).toBeChecked()
+  await expect(page.getByText("Fenir is installing Tailscale on its computer.")).toBeVisible()
+  expect(puts).toEqual(["on"])
+  await now({ trouble: "failed", problem: "no network" })
+  await expect(page.getByText("That didn’t work yet. Fenir tries again by itself.")).toBeVisible()
+  await expect(page.getByText("no network")).toBeVisible()
+  await now({ step: "sign-in", link: "https://login.tailscale.com/a/1" })
+  await expect(page.getByRole("link", { name: "Sign in to Tailscale" })).toHaveAttribute("href", "https://login.tailscale.com/a/1")
+  await now({ step: "https", link: "https://login.tailscale.com/f/serve?node=1" })
+  await expect(page.getByRole("link", { name: "Turn on HTTPS at Tailscale" })).toBeVisible()
+  Object.assign(away, { way: "address", address: at })
+  await now({ step: null, address: at })
+  await expect(page.getByText(at, { exact: true })).toBeVisible()
+  await expect(way).toBeChecked()
+  await expect(page.getByRole("radio", { checked: true })).toHaveCount(1)
+  await now({ trouble: "stopped" })
+  await button(page, "Turn it on again").click()
+  await expect(page.getByText(at, { exact: true })).toBeVisible()
+  expect(puts).toEqual(["on", "on"])
+})
+
 /** What a camera reads from the page. */
 async function read(page: Page, code: Locator): Promise<string | undefined> {
   const png = `data:image/png;base64,${(await code.screenshot({ scale: "css" })).toString("base64")}`

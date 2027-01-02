@@ -14,9 +14,12 @@ cd / # the other accounts may not open the folder that this was started in
 
 if [ "$system" = Linux ]; then
   account=fenir data=/var/lib/fenir others=/var/lib/fenir-home
-  for unit in fenir-update.path fenir-update.service fenir-household.path fenir-household.service fenir-runner.service fenir.service; do
+  for unit in fenir-away.path fenir-away.service fenir-update.path fenir-update.service fenir-household.path fenir-household.service fenir-runner.service fenir.service; do
     systemctl disable --now "$unit" 2>/dev/null || true
   done
+  # Tailscale stays, since other programs can use it. It only doesn't pass Fenir on any more. Nothing in the server's folder
+  # is touched for that, since the server could have put a link there that leads elsewhere.
+  if [ -f "$app/packages/server/src/away/jobs.ts" ]; then "$app/node" "$app/packages/server/src/away/jobs.ts" --stop 8420 || fail "Tailscale may still pass port 8420 on. Fenir is stopped, and not removed yet. Run this again."; fi
 elif [ "$system" = Darwin ]; then
   account=_fenir data="/Library/Application Support/Fenir" others=
   for name in update runner server; do
@@ -42,12 +45,12 @@ gone() {
 if [ -f "$app/scripts/setup/firewall.sh" ]; then sh "$app/scripts/setup/firewall.sh" close "$app/node" || echo "This computer's firewall may still let the home network reach port 8420." >&2; fi
 gone -f "^$app/node "
 for user in "$account" ${others:+fenir-home}; do if id -u "$user" >/dev/null 2>&1; then gone -U "$user"; fi; done
-rm -rf "$app" "$app.new" "$app.before" "$app-update" /opt/fenir-browsers
+rm -rf "$app" "$app.new" "$app.before" "$app-update" "$app-away" /opt/fenir-browsers
 if [ "$(readlink /usr/local/bin/fenir || true)" = "$app/scripts/setup/fenir.sh" ]; then rm /usr/local/bin/fenir; fi
 # Last, since these files say whose account it worked for, which another try after a cut needs.
 forget() {
   if [ "$system" = Linux ]; then
-    for unit in fenir-update.path fenir-update.service fenir-household.path fenir-household.service fenir.service fenir-runner.service; do rm -f "/etc/systemd/system/$unit"; done
+    for unit in fenir-away.path fenir-away.service fenir-update.path fenir-update.service fenir-household.path fenir-household.service fenir.service fenir-runner.service; do rm -f "/etc/systemd/system/$unit"; done
     systemctl daemon-reload
   else rm -f /Library/LaunchDaemons/dev.fenir.update.plist /Library/LaunchDaemons/dev.fenir.server.plist /Library/LaunchDaemons/dev.fenir.runner.plist
   fi

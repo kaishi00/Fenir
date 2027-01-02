@@ -323,8 +323,28 @@ Type=oneshot
 Environment=SUDO_USER=$owner
 ExecStart=$app/node $app/packages/server/src/newer/apply.ts $data
 UNIT
+  # What Tailscale needs an administrator for, once the owner wants Fenir reached over it. Only these names count.
+  cat > /etc/systemd/system/fenir-away.path <<UNIT
+[Unit]
+Description=Starts what Fenir needs an administrator for to be reached
+
+[Path]
+PathExistsGlob=$data/jobs/away-*.wanted
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+  cat > /etc/systemd/system/fenir-away.service <<UNIT
+[Unit]
+Description=Lets Fenir be reached
+
+[Service]
+Type=oneshot
+PrivateTmp=yes
+ExecStart=$app/node $app/packages/server/src/away/jobs.ts $data 8420
+UNIT
   systemctl daemon-reload
-  systemctl enable --now fenir fenir-runner fenir-household.path fenir-update.path
+  systemctl enable --now fenir fenir-runner fenir-household.path fenir-update.path fenir-away.path
   log() { journalctl -o cat "_SYSTEMD_INVOCATION_ID=$(systemctl show -P InvocationID fenir)"; }
 else
   # job <name> <account> <file for what it says> <program and arguments, as XML> [when it runs, as XML]
