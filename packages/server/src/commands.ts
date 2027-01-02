@@ -29,6 +29,8 @@ export type View = { id: string; state: State; outcome?: Outcome; output?: Outpu
 export type Asked = { id: string; message?: string; part?: number }
 
 export class Refused extends Told {}
+/** The disk is full. The same can work later. */
+export class NoSpace extends Refused {}
 /** One that ends by itself, and when. */
 export class Later extends Refused {
   readonly until: number

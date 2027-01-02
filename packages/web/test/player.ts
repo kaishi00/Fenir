@@ -24,7 +24,7 @@ export type Player = {
   /** How long an answer takes. */
   slowMs: number
   /** The same for the app's own files. */
-  slowFilesMs: number; /** Whether there is a newer version of the app. */ newer?: boolean; /** A language that Fenir doesn't offer, by its file. */ words?: Record<string, Record<string, string>>
+  slowFilesMs: number; /** Whether there is a newer version of the app. */ newer?: boolean; /** What gets its answer only then. A request that leaves while keep.js has just taken over never comes by `page.route`. */ holds?: { ask: string; until: Promise<void> }; /** A language that Fenir doesn't offer, by its file. */ words?: Record<string, Record<string, string>>
   /** Nobody answers, and what was open breaks. */
   down: boolean
   /** Not even the app's own files come. */
@@ -151,8 +151,7 @@ export async function play(from: string | Recording, o: { after?: string; signed
     if (where === "/v1/people" && !all.some((s) => what(s) === "GET /v1/people")) { const me = steps.slice(0, until).filter(isAsked).findLast((s) => what(s) === "GET /v1/me" && s.status === 200)?.answer as { person: string; name: string; role: string } | undefined; return { people: me ? [{ id: me.person, name: me.name, role: me.role }] : [] } }
     if (where === "/v1/away") return steps.slice(0, until).filter(isAsked).findLast((s) => s.status === 200 && s.ask.path === where)?.answer ?? { way: null, key: "5e".repeat(32), relay: null, address: null, at: ["192.168.1.20:45203"], up: false, trouble: null, ready: true }
     if (where === "/v1/web") return steps.slice(0, until).filter(isAsked).findLast((s) => s.status === 200 && s.ask.path === where)?.answer ?? { on: false, service: "parallel", limit: null, today: 0, month: 0, note: "Parallel gets what a bot searches for.", owner: { key: null, searxng: null, firecrawl: null, home: [], browsers: "auto", people: [] } }
-    if (where === "/v1/largest") return steps.slice(0, until).filter(isAsked).findLast((s) => s.status === 200 && s.ask.path === where)?.answer ?? { bytes: 500_000_000 }
-    if (where === "/v1/space") return steps.slice(0, until).filter(isAsked).findLast((s) => s.status === 200 && s.ask.path === where)?.answer ?? { people: [] }
+    if (where === "/v1/space") return steps.slice(0, until).filter(isAsked).findLast((s) => s.status === 200 && s.ask.path === where)?.answer ?? { people: [], largest: { file: null, media: null }, memory: 4 * 2 ** 30 }
     if (where === "/v1/skill-limits") return { files: 200, mb: 5, versions: 5 }
     if (where === "/v1/portion") return { memory: 50, processes: 1024, disk: 10, hours: null }
     if (where === "/v1/files") return steps.slice(0, told).filter(isAsked).findLast((s) => what(s) === "GET /v1/files")?.answer ?? { files: [], next: null }
@@ -253,6 +252,7 @@ export async function play(from: string | Recording, o: { after?: string; signed
     let text = ""
     try { for await (const part of req) text += part } catch { return } // the page closed while it still sent
     if (p.slowMs) await new Promise((go) => setTimeout(go, p.slowMs))
+    if (p.holds?.ask === `${req.method} ${req.url}`) await p.holds.until
     if (p.down) return res.destroy()
     const url = new URL(req.url!, "http://fenir")
     if (url.pathname === "/v1/updates" && signedIn) { p.asked.push("GET /v1/updates"); return listen(res, url.searchParams.get("after")) }
