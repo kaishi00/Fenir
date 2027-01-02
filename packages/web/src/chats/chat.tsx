@@ -20,6 +20,7 @@ import { WithIt } from "../files/files.tsx"
 import { putInto } from "../files/uploads.ts"
 import { draft } from "./drafts.ts"
 import { staysOut } from "./ways.ts"
+import { placed, type Placed } from "./place.ts"
 import { useReading } from "./read.ts"
 import { resize } from "../frame/panels.ts"
 import { firstWord, letGo, sentAt } from "./send.ts"
@@ -54,11 +55,9 @@ export function Chat({ id, beside = false }: { id: string; beside?: boolean }) {
     return done
   }, [id])
   useReading(flow, id)
-  const last = all.at(-1), said = all.findLast((m) => m.from !== "fenir" || forBot(m.card))
+  const said = all.findLast((m) => m.from !== "fenir" || forBot(m.card))
   const writing = all.findLast((m) => m.from === "model" && m.state === "writing")
   const onItsWay = mine.some((u) => u.how !== "refused")
-  // Not when `mine` changes: a message leaves it a moment before it is in the chat, and then `last` is still the answer before.
-  useEffect(() => { if (last?.from !== "model" || onItsWay) return; if (last.text && sentAt.has(id)) firstWord(id); else if (last.state !== "writing") sentAt.delete(id) }, [id, last?.id, last?.from === "model" && last.state, !last?.text])
 
   // More of what is saved first, and then from the server.
   // `top`: the first one drawn. It stays that when new ones come, so that nobody loses the one they are reading.
@@ -69,6 +68,10 @@ export function Chat({ id, beside = false }: { id: string; beside?: boolean }) {
   useLayoutEffect(() => {
     if (wants && from > 0) { setWants(false); show() } else if (at < 0 && all.length && next !== undefined) setTop(all[from]!.id)
   })
+  // What comes of a task while the answer is still written stands in or above it, so the answer stays the last one.
+  const was = useRef<Placed>(undefined), shownRows = useMemo(() => all.slice(from), [all, from]), place = useMemo(() => (was.current = placed(shownRows, was.current)), [shownRows]), last = place.rows.at(-1)
+  // Not when `mine` changes: a message leaves it a moment before it is in the chat, and then `last` is still the answer before.
+  useEffect(() => { if (last?.from !== "model" || onItsWay) return; if (last.text && sentAt.has(id)) firstWord(id); else if (last.state !== "writing") sentAt.delete(id) }, [id, last?.id, last?.from === "model" && last.state, !last?.text])
   // The one that a link leads to can be further up than what is here.
   const goal = useStore(target, (t) => (t?.chat === id ? t.message : undefined)), found = goal === undefined ? -1 : all.findIndex((m) => m.id === goal)
   useLayoutEffect(() => { if (found >= 0 && found < from) setTop(all[Math.max(0, found - 5)]!.id) })
@@ -80,9 +83,9 @@ export function Chat({ id, beside = false }: { id: string; beside?: boolean }) {
   useEffect(() => { open.current = next !== undefined })
 
   if (gone) return <Gone id={id} unsent={left} bot={chat?.bot} beside={beside} />
-  const rows: Row[] = [], shownRows = all.slice(from)
+  const rows: Row[] = []
   let before = from > 0 ? all[from - 1]!.created : undefined
-  for (const at of [...shownRows, ...mine.map((u) => ({ id: u.id, created: u.created, from: "me" as const, text: u.text, files: u.files, skills: u.skills }))]) {
+  for (const at of [...place.rows, ...mine.map((u) => ({ id: u.id, created: u.created, from: "me" as const, text: u.text, files: u.files, skills: u.skills }))]) {
     if (at.from === "model" && at.state === "steered" && !at.text && !at.did?.length) continue // it had only begun to look when the person wrote
     rows.push({ at, day: before === undefined || !sameDay(before, at.created) || at.created - before > 3_600_000 ? `${dayOf(at.created)}, ${timeOf(at.created)}` : undefined })
     before = at.created
@@ -106,7 +109,7 @@ export function Chat({ id, beside = false }: { id: string; beside?: boolean }) {
       {at.id === since && <p className="note small muted">This chat is longer than the model can read. {bot?.name ?? "Fenir"} answers from the messages below, and you still see everything.</p>}
       {at.id === onward && <Recap key={upto} chat={id} name={bot?.name ?? "Fenir"} />}
       <div className="row" data-row={at.id}>
-        {at.from === "model" ? <Reply of={at} bot={bot} models={models} last={at === said && !mine.length} task={chat && chat.kind === "task"} open={open} /> : at.from === "fenir" ? <Told of={at} /> : <Said id={at.id} text={at.text} files={at.files} skills={at.skills} chat={id} bot={at.from === "me" ? undefined : chat?.bot} at={at.created} kept={at.from === "me" && (told || mine.find((u) => u.id === at.id)!.how === "refused")} />}
+        {at.from === "model" ? <Reply of={at} bot={bot} models={models} last={at === said && !mine.length} task={chat && chat.kind === "task"} open={open} came={place.within.get(at.id)} /> : at.from === "fenir" ? <Told of={at} /> : <Said id={at.id} text={at.text} files={at.files} skills={at.skills} chat={id} bot={at.from === "me" ? undefined : chat?.bot} at={at.created} kept={at.from === "me" && (told || mine.find((u) => u.id === at.id)!.how === "refused")} />}
         {at.from === "person" && writing && at.created > writing.created && <p className="way small muted">{bot?.name ?? "Fenir"} reads this at the next step, or right after this answer</p>}
         {at.from === "me" && <Way of={mine.find((u) => u.id === at.id)!} />}
       </div>
@@ -151,7 +154,7 @@ function Finished({ of: m, name, here }: { of: Extract<Message, { from: "model" 
  */
 function useScroll(flow: RefObject<HTMLDivElement | null>, id: string, last: string | undefined, sent: string | undefined, more: () => void, goal: string | undefined, spot: Spot | undefined, top: string | undefined, live: boolean) {
   /** What comes in glides in. What is there when one looks, or what changes because the window does, is simply there. */
-  const moves = useRef(0), placed = useRef<{ wide: number; walker: Element | null; y: number }>(undefined)
+  const moves = useRef(0), placed = useRef<{ wide: number; walker: Element | null; y: number; words: HTMLElement | undefined; at: number }>(undefined)
   if (live) moves.current = Infinity; else if (moves.current === Infinity) moves.current = performance.now() + 1500
   const first = useRef(top)
   first.current = top
@@ -178,8 +181,10 @@ function useScroll(flow: RefObject<HTMLDivElement | null>, id: string, last: str
       atRest(f)
       const walker = f.querySelector<HTMLElement>(".walker"), y = walker?.offsetTop ?? 0
       s.scrollTop = s.scrollHeight
-      placed.current = { wide: f.clientWidth, walker, y }
-      const by = s.scrollTop - top, soon = before?.wide === f.clientWidth && performance.now() < moves.current
+      // What comes in above the last words, such as what a task did, leaves those where they are.
+      const words = [...f.querySelectorAll<HTMLElement>(".reply > .its-words")].at(-1), at = words?.offsetTop ?? 0
+      placed.current = { wide: f.clientWidth, walker, y, words, at }
+      const by = s.scrollTop - top - (words && words === before?.words ? Math.max(0, at - before.at) : 0), soon = before?.wide === f.clientWidth && performance.now() < moves.current
       glide(f, soon && by > 0 ? Math.min(by, s.clientHeight * 0.6) : 0, soon && walker && walker === before.walker ? Math.max(0, y - before.y) : 0)
     }
     else if (r?.row.isConnected) { const off = rectOf(r.row).top - rectOf(s).top - r.y; if (Math.abs(off) > 0.5) s.scrollTop += off }

@@ -64,6 +64,19 @@ test("whoever may not push gets the changes as a file, and nothing that would be
   await expect(file).toHaveAttribute("href", `/v1/tasks/chat-3/patch?now=${s.has.now}`)
 })
 
+test("whose changes come along is said beside \"Looks good\", with the way to each, and also that nobody can say it", { tag: "@code.good" }, async ({ page, open }) => {
+  const s = await coding(page, open, { changes: { also: [{ chat: "chat-5", title: "Offer oat milk" }], apart: [{ title: null, files: ["tea.txt"] }, { title: null, files: ["cup.txt"], elsewhere: true }] } })
+  await button(page, "Changes").click()
+  await expect(s.panel.getByText("The changes of another task come along, since this one builds on them: Offer oat milk")).toBeVisible()
+  await expect(s.panel.getByRole("link", { name: "Offer oat milk" })).toHaveAttribute("href", "/chat/chat-5")
+  await expect(s.panel.getByText("When it began, the newest code of main didn’t go together with what it builds on, in tea.txt.")).toBeVisible()
+  await expect(s.panel.getByText("When it began, the code of main at the repository’s address didn’t go together with what your folder has, in cup.txt.")).toBeVisible()
+  s.has.also = null
+  await button(s.panel, "Look again").click()
+  await expect(s.panel.getByText("Fenir can’t tell now whether changes of other tasks come along.")).toBeVisible()
+  await expect(button(s.panel, "Looks good, bring it into main")).toBeEnabled()
+})
+
 test("a task whose newest code can't be had says why, and begins from older code only after a press", async ({ page, open }) => {
   const s = await coding(page, open)
   await s.did([{ kind: "approval", id: "approval-1", of: "older", value: kitchen.remote!, title: "The newest state of main in kitchen can’t be had now. Begin from an older one?", command: "Could not resolve host github.com\n\nThe newest that is here ends with: Offer tea", may: ["once"], answer: "open" }], true)

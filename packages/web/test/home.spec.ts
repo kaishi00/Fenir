@@ -8,7 +8,7 @@ test("a task that waits for an answer is answered on Home, and then stands with 
   const server = await open("tasks", tasks), card = page.getByRole("article", { name: "Fenir needs you in “Find a plumber”" }), answer = page.getByLabel("Your answer to Fenir, for “Find a plumber”")
   await expect(page.getByRole("heading", { name: "Fenir needs you." })).toBeVisible()
   await expect(card).toContainText("Which day suits you?")
-  await expect(section(page, "Going on").getByRole("link")).toContainText([/Sort the garage list.*Waits its turn/, /Plan a week in Portugal.*Thinking/])
+  await expect(section(page, "Going on").getByRole("link")).toContainText([/Sort the garage list.*Queued/, /Plan a week in Portugal.*Thinking/])
   await expect(section(page, "New").getByRole("link")).toContainText([/New answer/])
   // What isn't sent yet stays, also when one looks elsewhere.
   await answer.fill("Tuesday")

@@ -7,6 +7,7 @@ import { setTimeout as pause } from "node:timers/promises"
 import { hasPublicName } from "@fenir/home"
 import { object, parseChanges, parseHanded, parsePatch, text, type Changes, type Did, type Handed, type Handing, type Repository } from "@fenir/protocol"
 import { closing as shutting, type AskPerson } from "../approvals.ts"
+import { titled } from "../between.ts"
 import { addDid, touch, type Chats } from "../chats.ts"
 import { reachOf, type Level } from "../command-tool.ts"
 import { Refused, type Commands } from "../commands.ts"
@@ -15,7 +16,7 @@ import { NotFound, transaction, type Access, type Db, type Server } from "../sto
 import type { Tasks } from "../tasks.ts"
 import { untagged } from "../outside.ts"
 import { mayUseWeb, writingIn } from "../web/pages.ts"
-import { beforeEnd, beginsWith, begunWith, news, reachable, toCompare, type Begun, type Compared } from "./beside.ts"
+import { beforeEnd, beginsWith, begunWith, news, reachable, toCompare, leftOut, type Begun, type Compared } from "./beside.ts"
 
 /** Where the languages that people use most get their packages from. A repository begins with these, and its person can change them. */
 export const usualSites = ["registry.npmjs.org", "registry.yarnpkg.com", "pypi.org", "files.pythonhosted.org", "crates.io", "index.crates.io", "static.crates.io", "proxy.golang.org", "sum.golang.org", "rubygems.org", "index.rubygems.org", "repo.maven.apache.org"]
@@ -201,9 +202,15 @@ export function openWork(server: Server, chats: Chats, commands: Commands, runne
   /** What the person can do with the changes. */
   const can = (a: Access, r: Repository): Handing[] => (!isOwner(a) ? [] : [...(r.folder ? ["bring" as const] : []), ...(r.remote ? ["push" as const, "pull" as const, "merge" as const] : [])])
   async function changes(a: Access, chat: string, signal?: AbortSignal): Promise<Changes> {
-    const { c, r } = mine(a, chat)
+    const { db, c, r } = mine(a, chat)
     const x = parseChanges({ ...object(await ask(a, { do: "changes", ...about(r), chat }, { signal, most: 4 << 20 }), "changes"), url: c.url, end: null, can: can(a, r) })
-    return { ...x, end: c.ended !== null && (c.now === x.now || x.now === null) ? c.ended : null }
+    const end = c.ended !== null && (c.now === x.now || x.now === null) ? c.ended : null
+    return { ...x, end, apart: leftOut(db, c.begun), also: x.now === null || end ? [] : await within(a, chat, signal).then((all) => all.map((o) => { const { id, title } = titled(db, o); return { chat: id, title } }), (e) => { signal?.throwIfAborted(); if (!(e instanceof Refused || e instanceof NotFound || e instanceof OutcomeUnknown)) throw e; return null }) }
+  }
+  /** Those whose changes are in its own, and didn't come in yet. */
+  async function within(a: Access, chat: string, signal?: AbortSignal): Promise<string[]> {
+    const { db, r } = mine(a, chat), all = reachable(db, chat).map((o) => ({ chat: o.chat, live: false }))
+    return all.length ? (await ask(a, { do: "compare", ...about(r), chat, with: all }, { signal }) as Compared).all.filter((x) => x.inside).map((x) => x.chat) : []
   }
 
   /** Carries it out, for exactly the changes that `state` names, and only while nothing else came since. `to`: where a push goes, as it was asked about. Who may is the caller's to check. Asked again, it finds what was done before. */
@@ -338,11 +345,7 @@ export function openWork(server: Server, chats: Chats, commands: Commands, runne
       const { db, r } = mine(a, chat), all = reachable(db, chat), x = object(await ask(a, { do: "update", ...about(r), chat, also: all.map(({ chat, branch }) => ({ chat, branch })) }, { signal }), "update")
       return { behind: Number(x.behind), ...(x.older === undefined ? {} : { older: text(x.older, "older") }), ...(x.apart === undefined ? {} : { apart: x.apart as { branch: string; behind: number; files: string[] } }), also: (x.also as { chat: string; behind: number }[] | undefined ?? []).flatMap((y) => { const o = all.find((z) => z.chat === y.chat); return o ? [{ ...o, behind: Number(y.behind) }] : [] }) }
     },
-    /** Those whose changes are in its own, and didn't come in yet. */
-    async within(a: Access, chat: string, signal: AbortSignal): Promise<string[]> {
-      const { db, r } = mine(a, chat), all = reachable(db, chat).map((o) => ({ chat: o.chat, live: false }))
-      return all.length ? (await ask(a, { do: "compare", ...about(r), chat, with: all }, { signal }) as Compared).all.filter((x) => x.inside).map((x) => x.chat) : []
-    },
+    within,
     /** All that a task has now, also if it did nothing yet. */
     async state(a: Access, chat: string, signal: AbortSignal): Promise<string | undefined> {
       const c = copyOf(chats.open(a), chat)
