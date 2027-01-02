@@ -464,6 +464,7 @@
 .remembered { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; overflow-wrap: anywhere; }
 .remembered span { min-width: 0; flex: 0 1 auto; max-width: calc(100% - 24px); }
 .remembered b { color: var(--ink); font-weight: 500; }
+.remembered > a.text-button { display: inline-flex; align-items: center; }
 .remembered:focus { outline: 0; }
 .mine ~ :is(.remembered, [role="status"], .fact) { justify-self: end; max-width: 84%; }
 .mine ~ [role="status"]:not(:empty) { padding-top: 6px; }
