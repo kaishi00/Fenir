@@ -4,6 +4,7 @@ import { describe, test, type TestContext } from "node:test"
 import { parseAccounts, parseChat, parseModels, parseSpent, parseUses, type Limit } from "@fenir/protocol"
 import { provider } from "../../../e2e/provider.ts"
 import { until } from "../../runner/test/helpers.ts"
+import { openShares } from "../src/shares.ts"
 import { app, follow, type App, type Device } from "./app.ts"
 
 const day = 86_400_000, gone = "This model isn't there any more. Choose another one.", unusable = "This shared model can't be used right now. Choose another one, or try again later."
@@ -39,7 +40,7 @@ describe("a shared model", { tags: ["models.shared"] }, () => {
     }
     assert.equal((await shown(a, ana)).models[0]!.from, null)
     assert.equal(p.asked.length, 2)
-    assert.deepEqual(parseAccounts(await a.ok(ana, "GET", "/v1/accounts"))[0]!.share, { limits: [], fast: false })
+    assert.deepEqual(parseAccounts(await a.ok(ana, "GET", "/v1/accounts"))[0]!.share, { limits: [], fast: false, kept: 20 })
   })
 
   test("a message that is too long for it says so, as with a model of their own", async (t) => {
@@ -83,7 +84,7 @@ describe("a shared model", { tags: ["models.shared"] }, () => {
     for (const [body, status] of [
       [{}, 400], [{ on: "yes" }, 400], [{ on: true, limits: [{ person: ben.person, tokens: 1.5, days: 1 }] }, 400], [{ on: true, limits: [{ person: ben.person, tokens: 0, days: 1 }] }, 409],
       [{ on: true, limits: [{ person: ben.person, tokens: 5, days: 0 }] }, 409], [{ on: true, limits: [{ person: ana.person, tokens: 5, days: 1 }] }, 409], [{ on: true, limits: [{ person: randomUUID(), tokens: 5, days: 1 }] }, 409],
-      [{ on: false, limits: [] }, 409], [{ on: false, fast: true }, 409], [{ on: true, fast: "yes" }, 400], [{ on: true, limits: [1, 2].map((days) => ({ person: ben.person, tokens: 5, days })) }, 409],
+      [{ on: false, limits: [] }, 409], [{ on: false, fast: true }, 409], [{ on: true, fast: "yes" }, 400], [{ on: false, kept: 0 }, 409], [{ kept: 100 }, 409], [{ kept: "none" }, 400], [{ on: true, limits: [1, 2].map((days) => ({ person: ben.person, tokens: 5, days })) }, 409],
     ] as const) assert.equal((await a.call(ana, "PUT", `${at}/share`, body)).status, status, JSON.stringify(body))
   })
 
@@ -119,6 +120,41 @@ describe("a shared model", { tags: ["models.shared"] }, () => {
     clock.now += day + 1000
     await a.stop(); await a.start()
     await until("it to ask", () => p.asked.length > 1)
+  })
+
+  test("the owner decides how much of a limit is kept from what Fenir does by itself, and nothing of it can be", async (t) => {
+    const { a, ana, ben, at } = await house(t, (ben) => [{ person: ben.person, tokens: 100, days: 1 }]), shares = openShares(a.server)
+    const [his] = shares.others(a.server.access(ben.person, ben.space))
+    // By itself it would come to this much. Nothing is counted for a request that is taken back.
+    const goes = (tokens: number, beside: boolean, work = "summary one") => { const id = randomUUID(); try { shares.begin(his!, ben.person, id, tokens, beside ? work : undefined).done(); shares.counted(id, undefined); return true } catch (e) { assert.match((e as Error).message, /kept for chats and tasks/); return false } }
+    assert.deepEqual([goes(80, true), goes(81, true), goes(81, false)], [true, false, true])
+    await a.ok(ana, "PUT", `${at}/share`, { kept: 50 })
+    assert.deepEqual([goes(50, true), goes(51, true)], [true, false])
+    await a.ok(ana, "PUT", `${at}/share`, { kept: 30, limits: [{ person: ben.person, tokens: 5130, days: 1 }] })
+    a.server.db.prepare("DELETE FROM uses").run()
+    assert.ok(!goes(3592, true) && goes(3591, true), "what fits exactly goes")
+    shares.begin(his!, ben.person, randomUUID(), 1000).done()
+    assert.ok(!goes(3591, true), "until something else was used")
+    a.server.db.prepare("DELETE FROM uses").run()
+    const stuck = async () => parseAccounts(await a.ok(ana, "GET", "/v1/accounts"))[0]!.share!.stuck
+    assert.equal(await stuck(), undefined, "what only has to wait isn't stuck")
+    assert.ok(!goes(3600, true))
+    assert.deepEqual(await stuck(), [{ person: ben.person, needs: 3600 }], "the owner sees what never fits")
+    await a.ok(ana, "PUT", `${at}/share`, { limits: [{ person: ben.person, tokens: 5200, days: 1 }] })
+    assert.equal(await stuck(), undefined, "a higher limit has room for it")
+    await a.ok(ana, "PUT", `${at}/share`, { kept: 99 })
+    assert.deepEqual(await stuck(), [{ person: ben.person, needs: 3600 }], "and too much kept doesn't")
+    a.server.db.prepare("DELETE FROM uses").run()
+    assert.ok(goes(52, true, "notice another"))
+    assert.deepEqual(await stuck(), [{ person: ben.person, needs: 3600 }], "other work that goes doesn't hide it")
+    assert.ok(goes(52, true))
+    assert.equal(await stuck(), undefined, "it went")
+    assert.ok(!goes(3600, true))
+    a.server.db.prepare("UPDATE stuck SET at = 0").run()
+    assert.equal(await stuck(), undefined, "it isn't tried any more")
+    await a.ok(ana, "PUT", `${at}/share`, { kept: 0, limits: [{ person: ben.person, tokens: 100, days: 1 }] })
+    assert.deepEqual([goes(100, true), goes(101, true)], [true, true])
+    assert.deepEqual(parseAccounts(await a.ok(ana, "GET", "/v1/accounts"))[0]!.share, { limits: [{ person: ben.person, tokens: 100, days: 1 }], fast: false, kept: 0 })
   })
 
   test("two requests at the limit at once: only those that were running already go over it", async (t) => {

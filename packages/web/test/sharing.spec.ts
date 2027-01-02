@@ -155,6 +155,41 @@ test("the owner lets others use fast mode, if the shared account has it", { tag:
   expect(asked).toEqual([{ fast: true }, { fast: false }])
 })
 
+test("the owner changes what is kept of each limit, down to nothing", { tag: "@models.shared" }, async ({ page, open }) => {
+  const asked: unknown[] = [], share = { limits: [{ person: "person-2", tokens: 75_000, days: 7 }], fast: false, kept: 20 }
+  const account = { id: "account-1", kind: "address", provider: "openai", name: "Home server", address: "http://homeserver:11434/v1", key: "rver", models: ["small"], pending: null, share }
+  await page.route("**/v1/accounts", (r) => r.fulfill({ json: { accounts: [account] } }))
+  await page.route("**/share", (r) => { const b = r.request().postDataJSON(); asked.push(b); Object.assign(share, b); return r.fulfill({ json: { account } }) })
+  await open("sharing", { signedIn: true, after: "PUT /v1/accounts/account-1/share #2", path: "/settings/models" })
+  await button(page, "Change Home server").click()
+  const kept = page.getByRole("radiogroup", { name: "Kept of each limit" })
+  await expect(kept.getByRole("radio", { name: "20%" })).toBeChecked()
+  await kept.getByRole("radio", { name: "Nothing" }).click()
+  await expect.poll(() => asked).toEqual([{ kept: 0 }])
+  await expect(kept.getByRole("radio", { name: "Nothing" })).toBeChecked()
+  // Two arrows in a row, before the first is saved: the last one counts, and the focus is on it.
+  await expect(page.getByText("needs about 6,200 tokens at once", { exact: false })).toHaveCount(0)
+  Object.assign(share, { stuck: [{ person: "person-2", needs: 6200 }] })
+  const go = Promise.withResolvers<void>()
+  await page.route("**/share", async (r) => { await go.promise; return r.fallback() })
+  await kept.getByRole("radio", { name: "Nothing" }).focus()
+  await page.keyboard.press("ArrowRight")
+  await page.keyboard.press("ArrowRight")
+  await expect(kept.getByRole("radio", { name: "20%" })).toBeFocused()
+  await expect(kept.getByRole("radio", { name: "20%" })).toBeChecked()
+  go.resolve()
+  await expect.poll(() => asked).toEqual([{ kept: 0 }, { kept: 10 }, { kept: 20 }])
+  await expect(page.getByText("needs about 6,200 tokens at once", { exact: false })).toBeVisible()
+  await expect(kept.getByRole("radio", { name: "20%" })).toBeChecked()
+  // One whose answer never came may be saved or not, so what is shown can be chosen again.
+  await page.route("**/share", (r) => r.abort(), { times: 1 })
+  await kept.getByRole("radio", { name: "Nothing" }).click()
+  await expect(page.getByText("Whether it changed isn’t known yet.")).toBeVisible()
+  await kept.getByRole("radio", { name: "20%" }).click()
+  await expect.poll(() => asked.length).toBe(4)
+  expect(asked.at(-1)).toEqual({ kept: 20 })
+})
+
 test("someone else sees whose model it is, and when their limit opens again", { tag: "@models.shared" }, async ({ page, open }) => {
   await page.clock.setFixedTime(Date.UTC(2026, 0, 5, 12))
   await open("shared-limit", { signedIn: true, after: "POST /v1/join", path: "/settings/models" })

@@ -37,8 +37,10 @@ export type Account = { id: string; kind: "key" | "address"; provider: (typeof p
  */
 export type PendingKey = { key: string; why: string; again: number | null }
 
-/** How others may use an account. Whoever has no limit has none. `fast`: whether they may choose faster answers, which cost its owner more. */
-export type Share = { limits: Limit[]; fast: boolean }
+/** How others may use an account. Whoever has no limit has none. `fast`: whether they may choose faster answers, which cost its owner more. `kept`: how many percent of a limit Fenir leaves for chats and tasks, scheduled ones too, when it works by itself. 0: none. `stuck`: for whom that work needs more at once than it can ever have beside what is kept, and how many tokens. Left out if there is nobody. */
+export type Share = { limits: Limit[]; fast: boolean; kept: number; stuck?: { person: string; needs: number }[] }
+/** What an account keeps as long as its owner chose nothing. */
+export const usuallyKept = 20
 /** At most so many tokens in the last so many days. */
 export type Limit = { person: string; tokens: number; days: number }
 /** What a person used of a shared account on a day, such as 2026-01-05. */
@@ -643,7 +645,7 @@ export const parseUses = (x: unknown): Use[] => list(object(x, "answer").uses, "
   const u = object(y, "use")
   return { person: id(u.person, "person"), name: text(u.name, "name"), day: text(u.day, "day"), totals: parseTotals(u.totals) }
 })
-const parseShare = (s: Record<string, unknown>): Share => ({ limits: parseLimits(s.limits), fast: s.fast === true })
+const parseShare = (s: Record<string, unknown>): Share => ({ limits: parseLimits(s.limits), fast: s.fast === true, kept: typeof s.kept === "number" ? s.kept : usuallyKept, ...(s.stuck === undefined ? {} : { stuck: list(s.stuck, "stuck", (x) => { const o = object(x, "stuck"); return { person: id(o.person, "person"), needs: integer(o.needs, "needs") } }) }) })
 const parsePending = (p: Record<string, unknown>): PendingKey => ({ key: text(p.key, "key"), why: text(p.why, "why"), again: p.again === null ? null : integer(p.again, "again") })
 export const parseAccounts = (x: unknown): Account[] => list(object(x, "answer").accounts, "accounts", parseAccount)
 export const parseBots = (x: unknown): Bot[] => list(object(x, "answer").bots, "bots", parseBot)

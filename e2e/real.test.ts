@@ -36,7 +36,7 @@ test("the checks of keys, addresses and two people at once pass when all is well
   const log = path.join(folder(t), "log")
   fs.writeFileSync(log, h.log())
   assert.match(await together(l, { dir: h.dir, log }), /^four answers, \d of them at once, from 3 models\. .*on the disk either or in the log$/)
-  assert.deepEqual((await accounts(l.owner))[1]!.share, { limits: [], fast: false }) // as it was
+  assert.deepEqual((await accounts(l.owner))[1]!.share, { limits: [], fast: false, kept: 20 }) // as it was
   for (const c of [ana, ben]) assert.equal((await c.ok("GET", "/v1/chats")).chats.length, 1) // only the Bot Chat is left
 
   // Someone with only the shared model, and a model that fails: that is said at once, and no chat stays.
