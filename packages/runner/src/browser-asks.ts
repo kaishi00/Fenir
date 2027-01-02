@@ -7,6 +7,9 @@ import { CantDo, type Doing } from "./asks.ts"
 /** Until `signal`, as the other end expects it. */
 const over = (signal: AbortSignal) => new Promise<void>((end) => { if (signal.aborted) end(); else signal.addEventListener("abort", () => end(), { once: true }) })
 
+/** What goes in one message, which has 8 MB. Without a rest when written in base64, so that the pieces only have to be put together. */
+const pieceBytes = 3 << 20
+
 /** Their shapes are the server's to check. Nothing in them says whose browser it is. */
 export async function doInBrowser(b: Browsers | JoinedBrowsers, w: Record<string, unknown>, { signal, part }: Parameters<Doing>[2]): Promise<unknown> {
   const bot = () => text(w.bot, "bot"), chat = () => (isId(w.chat) ? w.chat : text(undefined, "chat"))
@@ -21,7 +24,12 @@ export async function doInBrowser(b: Browsers | JoinedBrowsers, w: Record<string
       case "input": return await b.input(bot(), chat(), w.input as never)
       case "size": return await b.size(bot(), chat(), parseBrowserSize(w.size))
       case "watch":
-        await b.watch(bot(), chat(), ({ jpeg, ...rest }) => part({ ...rest, ...(jpeg ? { jpeg: jpeg.toString("base64") } : {}) }), signal)
+        await b.watch(bot(), chat(), async ({ jpeg, ...rest }) => {
+          let from = 0
+          // A large one comes in pieces, the last one with everything else.
+          for (; jpeg && jpeg.length - from > pieceBytes; from += pieceBytes) await part({ piece: jpeg.toString("base64", from, from + pieceBytes) })
+          await part({ ...rest, ...(jpeg ? { jpeg: jpeg.toString("base64", from) } : {}) })
+        }, signal)
         return await over(signal)
       case "hold": return await b.hold(bot(), chat(), signal)
       case "takeOver": case "handBack": return await b[w.do](bot(), chat(), { move: w.move === undefined ? undefined : text(w.move, "move") })
