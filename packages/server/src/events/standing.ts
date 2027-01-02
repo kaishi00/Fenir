@@ -108,8 +108,9 @@ export function openStanding(o: { signed: Signed; isOwner(a: Access): boolean; a
     const fresh = found.filter((x) => x.at > newer && !told.includes(x.same)).sort((x, y) => x.at - y.at), newest = Math.max(...found.map((x) => x.at))
     if (!fresh.length) return { over: false, text: "Nothing new so far." }
     // GitHub's times are whole seconds, so until this one is over another could come that looks as old. And what came after the first answer can be missing in it.
+    // GitHub can also show one late, so that second stays open, and those of it that are told now are kept by their IDs.
     const wait = calm(g.began(), newest, 2000)
-    return wait ? { over: false, text: "Something is just coming.", ...wait } : { over: true, text: fresh.map((x) => x.text).join("\n\n---\n\n"), newest }
+    return wait ? { over: false, text: "Something is just coming.", ...wait } : { over: true, text: fresh.map((x) => x.text).join("\n\n---\n\n"), newest: newest - 1, told: [...told.filter((id) => !found.some((x) => x.same === id)), ...found.filter((x) => x.at === newest).map((x) => x.same)] }
   }
 
   return {

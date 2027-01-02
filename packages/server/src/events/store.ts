@@ -17,8 +17,8 @@ import { addWait, dropTexts, endWait, firstSince, isNew, openWaits, waitsIn, wai
 export type Delivery = { address: string; header(name: string): string | undefined; body: Buffer }
 /** It doesn't come from whoever has the secret. */
 export class NotSigned extends Error {}
-/** How something stands. `over`: what was waited for has happened. `next`: after how long to look again in any case, and `spare`: how long to wait at least if it is asked again and again. `newest`: the time of the newest that `text` tells of. Of what isn't over, `text` has only words of Fenir's own. */
-export type Standing = { over: boolean; text: string; next?: number; spare?: number; newest?: number }
+/** How something stands. `over`: what was waited for has happened. `next`: after how long to look again in any case, and `spare`: how long to wait at least if it is asked again and again. `newest`: all until then is told with `text`, and `told`: which ones of what is newer. Of what isn't over, `text` has only words of Fenir's own. */
+export type Standing = { over: boolean; text: string; next?: number; spare?: number; newest?: number; told?: string[] }
 /**
  * Finds out how something stands, for what an event alone doesn't tell, and for everything from a source that Fenir asks itself.
  * It is asked when a wait begins, after an event, after a start and at the end of the time, so a lost event does no harm.
@@ -65,7 +65,7 @@ export function openEvents(server: Server, chats: Chats, tasks: Pick<Tasks, "nex
   async function over(a: Access, w: Wait, how: "came" | "late", s: Standing | undefined): Promise<boolean> {
     const text = s?.text, db = chats.open(a), whole = text === undefined ? undefined : await keep(a, w, text)
     if (stop.signal.aborted) return false
-    const did = transaction(db, () => endWait(db, w.id, how, { now: now(), ...(text === undefined ? {} : { text: cut(text), whole }), newest: how === "came" ? s?.newest : undefined }))
+    const did = transaction(db, () => endWait(db, w.id, how, { now: now(), ...(text === undefined ? {} : { text: cut(text), whole }), ...(how === "came" ? { newest: s?.newest, told: s?.told } : {}) }))
     if (did) tell(a)
     else unkept(db, whole)
     return did

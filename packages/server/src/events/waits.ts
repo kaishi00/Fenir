@@ -29,9 +29,9 @@ export const beganToWait = (db: Db, message: string): boolean => db.prepare("SEL
 export const firstSince = (db: Db, chat: string, then: number, message: string): boolean => db.prepare("SELECT 1 FROM messages WHERE chat = ? AND sender = 'model' AND created > ? AND id <> ?").get(chat, then, message) === undefined
 
 const atRest = "SELECT 1 FROM tasks WHERE chat = ? AND state = 'waiting' AND why = 'event'"
-/** A wait is over. False if it was before. `event`: the number of the one that ended it, if one did. `newest`: the time of the newest that was read, where all until then was. `same`: which one was sent. `silent`: whoever asks gets to know it otherwise. */
-export function endWait(db: Db, id: string, how: How, o: { now: number; event?: number; newest?: number | undefined; same?: string | null | undefined; text?: string; whole?: { id: string; size: number } | undefined; silent?: true }): boolean {
-  const w = db.prepare("UPDATE event_waits SET over = ?1, how = ?2, told = CASE WHEN ?5 IS NOT NULL THEN '[]' WHEN ?6 IS NOT NULL THEN json_insert(told, '$[#]', ?6) ELSE told END, till = coalesce(?5, till), seen = coalesce(?3, (SELECT max(nr) FROM events), 0) WHERE id = ?4 AND over IS NULL RETURNING chat, what").get({ 1: o.now, 2: how, 3: o.event ?? null, 4: id, 5: o.newest ?? null, 6: o.same ?? null }) as { chat: string; what: string } | undefined
+/** A wait is over. False if it was before. `event`: the number of the one that ended it, if one did. `newest`: the time of the newest that was read, where all until then was, and `told`: which newer ones were too. `same`: which one was sent. `silent`: whoever asks gets to know it otherwise. */
+export function endWait(db: Db, id: string, how: How, o: { now: number; event?: number; newest?: number | undefined; told?: string[] | undefined; same?: string | null | undefined; text?: string; whole?: { id: string; size: number } | undefined; silent?: true }): boolean {
+  const w = db.prepare("UPDATE event_waits SET over = ?1, how = ?2, told = CASE WHEN ?5 IS NOT NULL THEN ?7 WHEN ?6 IS NOT NULL THEN json_insert(told, '$[#]', ?6) ELSE told END, till = coalesce(?5, till), seen = coalesce(?3, (SELECT max(nr) FROM events), 0) WHERE id = ?4 AND over IS NULL RETURNING chat, what").get({ 1: o.now, 2: how, 3: o.event ?? null, 4: id, 5: o.newest ?? null, 6: o.same ?? null, 7: JSON.stringify(o.told ?? []) }) as { chat: string; what: string } | undefined
   if (!w) return false
   touch(db, w.chat)
   if (o.silent) return true
