@@ -10,7 +10,7 @@ export const keptOfBeginning = 2 * 2 ** 20, keptOfEnd = 8 * 2 ** 20
 const near = 2 ** 16
 
 /** Without colors, and of a line that was written over again and again, as progress is, only how it ended. */
-const plain = (text: string): string =>
+export const plain = (text: string): string =>
   text.replace(/\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, "").split("\n").map((line) => {
     let end = line.length // a pattern for this would take minutes for a line of some megabytes
     while (line[end - 1] === "\r") end--
@@ -19,9 +19,9 @@ const plain = (text: string): string =>
 
 /** Where something is missing. What it is goes along as `gap`: in here, a search would find its words. */
 const joined = (head: string, gap: Gap, tail: string) => ({ text: `${plain(head).replace(/\n$/, "")}\n[…]\n${plain(tail)}`, gap })
-const inCharacter = (byte: number | undefined) => byte !== undefined && (byte & 0xc0) === 0x80
+export const inCharacter = (byte: number | undefined) => byte !== undefined && (byte & 0xc0) === 0x80
 /** How much of it there is before a character that isn't all in it. What follows in the file may be from further on. */
-function wholeCharacters(text: Buffer): number {
+export function wholeCharacters(text: Buffer): number {
   let at = text.length - 1
   while (at > text.length - 4 && inCharacter(text[at])) at--
   const first = text[at]!, length = first >= 0xf0 ? 4 : first >= 0xe0 ? 3 : first >= 0xc0 ? 2 : 1

@@ -810,6 +810,16 @@ describe("a command that nobody knows the end of", { tags: ["commands.doubt"] },
     assert.match(await h.run({ code: `f-${first.slice(0, 8)}` }), /The person says that it did what it was to do/)
   })
 
+  test("a bot that only looks hears it at once, and the person isn't asked", { tags: ["commands.look"] }, async (t) => {
+    const h = await home(t, "trusted", { real: false, atFirstMs: 50 }), code = /f-[0-9a-f]{8}/.exec(await h.run({ command: "restart-the-nas" }))![0], sent = (await h.sync([])).run
+    await h.sync([{ id: sent[0]!.id, state: "running" }])
+    await h.sync([], "other")
+    assert.match(await h.run({ code, minutes: 0 }), /^Nobody knows how it ended[^]*To ask the person what to do about it, call this with the code/)
+    assert.deepEqual(await h.cards("approval"), [])
+    await h.use({ code })
+    assert.equal((await h.open()).of, "doubt")
+  })
+
   test("in a box that reached sites, the bot hears that something may have been sent there", async (t) => {
     const h = await home(t, "contained", { real: false, atFirstMs: 50 }), code = /f-[0-9a-f]{8}/.exec(await h.run({ command: "post it" }))![0], sent = (await h.sync([])).run
     assert.equal(sent[0]!.web, true)
