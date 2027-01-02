@@ -43,6 +43,8 @@ function Remove-Fenir {
   }
   $ours | Unregister-ScheduledTask -Confirm:$false
   Get-NetFirewallRule -Group 'Fenir' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+  Set-InPath (Join-Path $programs 'bin') $false
+  Clear-Command (Join-Path $programs 'bin\fenir.exe')
   $tasks = New-Object -ComObject Schedule.Service
   $tasks.Connect()
   try { $tasks.GetFolder('\').DeleteFolder('Fenir', 0) } catch { } # none was there
@@ -71,7 +73,7 @@ if ($Said) {
 $Said = [IO.Path]::GetTempFileName()
 $more = if ($Data) { ' -Data' } else { '' }
 try {
-  $asked = Start-Process powershell.exe -Verb RunAs -PassThru -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Local `"$Local`" -Said `"$Said`"$more"
+  $asked = Start-Process (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') -Verb RunAs -PassThru -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Local `"$Local`" -Said `"$Said`"$more"
   while (-not $asked.HasExited -and "$(Get-Content $Said -ErrorAction SilentlyContinue)" -ne 'stopped') { Start-Sleep -Milliseconds 200 }
   if (-not $asked.HasExited) {
     try { Stop-Commands } finally {

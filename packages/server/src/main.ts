@@ -88,6 +88,7 @@ async function whoOf(people: People): Promise<Person | undefined> {
 
 if (action === "reset-password") {
   const who = rest.join(" ").trim()
+  if (rest.length && !who) throw new Error("Say whose password it is: reset-password <name or id>")
   const server = openServer(values.dir), people = openPeople(server)
   try {
     const p = who ? whoIn(people, who) : await whoOf(people)

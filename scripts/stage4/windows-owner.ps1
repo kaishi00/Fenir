@@ -86,7 +86,7 @@ if ($Part -eq 'another-account') {
   if ($LASTEXITCODE) { throw "$(Get-Content $told)" }
   if ("$(Get-Content $told)" -notmatch 'Fenir runs at') { throw 'It said nothing.' }
   if (Get-Runner) { throw 'The update left the old runner there.' }
-  if (@(Get-ChildItem "$env:ProgramFiles\Fenir").Count -ne 2) { throw 'Only the version before should still be there.' }
+  if (@(Get-ChildItem "$env:ProgramFiles\Fenir" | Where-Object Name -ne bin).Count -ne 2) { throw 'Only the version before should still be there.' }
   # Its task waits until it signs in, which nobody can do here. So what that would start is started for it.
   $does = (Get-ScheduledTask -TaskPath '\Fenir\' -TaskName Runner).Actions[0]
   Start-Process $does.Execute $does.Arguments -Credential $credential -LoadUserProfile -UseNewEnvironment -WorkingDirectory $does.WorkingDirectory
@@ -117,6 +117,11 @@ if ($Part -eq 'release') {
   if (-not (Test-Path "$env:ProgramFiles\Fenir\*\release.json")) { throw "That wasn't the release." }
   if ((Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8420/).Content -notmatch '<title>') { throw "The web app isn't there." }
   if (-not (Invoke-RestMethod http://127.0.0.1:8420/v1/house).setUp) { throw 'What people had is gone.' }
+  # The command `fenir`, as a new window finds it.
+  $bin = Join-Path $env:ProgramFiles 'Fenir\bin'
+  if ([Environment]::GetEnvironmentVariable('Path', 'Machine').Split(';') -notcontains $bin) { throw "New windows don't find the command fenir." }
+  node scripts/stage4/fenir-command.ts (Join-Path $bin 'fenir.exe')
+  if ($LASTEXITCODE) { throw 'The command fenir does something else.' }
   node scripts/stage4/try-update.ts go release\fenir-0.0.1-windows-x64 $env:TEMP
   if ($LASTEXITCODE) { throw 'Updating by itself failed.' }
   for ($i = 0; "$(powercfg /requests)" -notmatch 'SYSTEM:\s*\[PROCESS\][^\[]*powershell\.exe'; $i++) {
@@ -124,7 +129,9 @@ if ($Part -eq 'release') {
     Start-Sleep 1
   }
   'While Fenir runs, the computer stays awake.'
+  if ("$(& (Join-Path $bin 'fenir.exe') status)" -notmatch 'Fenir 0\.0\.7 runs at') { throw 'The command fenir is still the one of the version before.' }
   Remove-It -Data
+  if ([Environment]::GetEnvironmentVariable('Path', 'Machine').Split(';') -contains $bin) { throw 'The PATH still has the command fenir.' }
   if (Get-ScheduledTask -TaskPath '\Fenir\' -ErrorAction SilentlyContinue) { throw 'A task is still there.' }
   foreach ($left in "$env:ProgramFiles\Fenir", "$env:ProgramData\Fenir", "$env:ProgramData\fenir-runner.json", $local) { if (Test-Path $left) { throw "$left is still there." } }
   'Removed, installed again with what people had, and removed for good.'

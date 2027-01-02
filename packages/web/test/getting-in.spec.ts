@@ -79,6 +79,36 @@ test("a page that is loaded anew goes on with the set-up, and the used code is g
   await expect.poll(() => new URL(page.url()).pathname + new URL(page.url()).hash).toBe("/")
 })
 
+test("a page that is loaded anew once the first model is there goes on to the first chat", { tag: "@account.first-chat" }, async ({ page, open }) => {
+  await open("set-up", { path: "/start#code-1" })
+  await page.getByLabel("Name").fill("Ana")
+  await secret(page, "Choose a password").fill(password)
+  await button(page, "Continue").click()
+  await page.route("**/v1/accounts", async (r) => { if (r.request().method() === "POST") await r.fulfill({ json: { account: { id: "a", kind: "key", provider: "openrouter", name: "OpenRouter", address: null, key: "...1234", models: null, pending: null, share: null } } }); else await r.fallback() })
+  let answers = false
+  const asked: string[] = []
+  await page.route("**/v1/welcome", async (r) => { asked.push(r.request().url()); if (answers) await r.fulfill({ json: { chat: "chat-1", left: ["web"] } }) })
+  await page.getByRole("button", { name: /^An API key, or a model/ }).click()
+  await page.getByRole("button", { name: /^OpenRouter/ }).click()
+  await secret(page, "Key").fill("sk-or-1234")
+  await button(page, "Try this key").click()
+  await expect.poll(() => asked.length).toBe(1)
+  answers = true
+  await page.reload()
+  await expect(page).toHaveURL(/\/chat\/chat-1$/)
+})
+
+test("who doesn't want to wait for a slow first chat goes on without it", { tag: "@account.first-chat" }, async ({ page, open }) => {
+  await open("set-up", { path: "/start#code-1" })
+  await page.getByLabel("Name").fill("Ana")
+  await secret(page, "Choose a password").fill(password)
+  await button(page, "Continue").click()
+  await page.route("**/v1/welcome", () => {})
+  await button(page, "Later").click()
+  await button(page, "Go to all chats").click()
+  await expect(page.getByRole("heading", { name: "What’s on your mind, Ana?" })).toBeVisible()
+})
+
 test("the installer's link works where someone was signed in to the Fenir before", { tag: "@account.start-link" }, async ({ page, open }) => {
   await page.addInitScript(() => { localStorage.setItem("fenir.names", '["Ana"]'); localStorage.setItem("fenir.me", '{"person":"p","name":"Ana","role":"owner","session":"s"}') })
   await open("set-up", { path: `/start#code-1.${"ab".repeat(32)}.8420` }) // the one to scan, with what Fenir's app needs
