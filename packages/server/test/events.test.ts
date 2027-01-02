@@ -455,6 +455,9 @@ test("what GitHub sends is read as it documents it, and its example of a signatu
   assert.equal(readGitHub("workflow_run", { ...r, action: "completed", workflow_run: { head_sha: sha } })?.about, `kai/shop@${sha}`)
   assert.equal(readGitHub("pull_request", { ...r, action: "closed", pull_request: { number: 3, merged: true } })?.text, "mia merged it.")
   assert.equal(readGitHub("issue_comment", { ...r, action: "created", issue: { number: 3 }, comment: { body: "x" } }), undefined)
+  const line = { ...r, action: "created", sender: { login: "mia" }, pull_request: { number: 3 }, comment: { path: "shop.ts", line: 7, body: "Why?" } }
+  const { kind, about, text } = readGitHub("pull_request_review_comment", line)!
+  assert.deepEqual([kind, about.endsWith("#3"), text], ["comment", true, "mia wrote about shop.ts, line 7:\n\nWhy?"])
   for (const no of [null, 3, "x", [], {}, { repository: 3 }]) assert.equal(readGitHub("check_run", no), undefined)
   assert.equal(aboutOf("review", "https://github.com/Kai/Shop/pull/12/files"), "kai/shop#12")
   assert.equal(aboutOf("checks", `Kai/Shop@${sha.slice(0, 7)}`), undefined)

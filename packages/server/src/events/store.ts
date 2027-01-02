@@ -105,12 +105,14 @@ export function openEvents(server: Server, chats: Chats, tasks: Pick<Tasks, "nex
     clearTimeout(timers.get(a.space))
     timers.delete(a.space)
     if (stop.signal.aborted) return
-    const db = chats.open(a), due = openWaits(db).filter((w) => !looking.has(w.id)).map((w) => ({ w, at: Math.min(w.until, looksAt(w) ? w.again ?? Infinity : Infinity) })), past = due.filter((d) => d.at <= now())
+    const db = chats.open(a), t = now() // one time for all of it, or what ends in between is in neither list
+    db.prepare("DELETE FROM events WHERE at < ?").run(t - keptFor)
+    const due = openWaits(db).filter((w) => !looking.has(w.id)).map((w) => ({ w, at: Math.min(w.until, looksAt(w) ? w.again ?? Infinity : Infinity) })), past = due.filter((d) => d.at <= t)
     const late = past.filter((d) => !looksAt(d.w))
-    if (late.length) { transaction(db, () => { for (const { w } of late) endWait(db, w.id, "late", { now: now() }) }); tell(a) }
+    if (late.length) { transaction(db, () => { for (const { w } of late) endWait(db, w.id, "late", { now: t }) }); tell(a) }
     for (const { w } of past) if (looksAt(w)) void lookAt(a, w.id)
-    const at = Math.min(dropTexts(db) ? now() + 60 * minute : Infinity, ...due.filter((d) => d.at > now()).map((d) => d.at))
-    if (at < Infinity) later(a, at - now())
+    const at = Math.min(dropTexts(db) ? t + 60 * minute : Infinity, ...due.filter((d) => d.at > t).map((d) => d.at))
+    if (at < Infinity) later(a, at - t)
   }
   function later(a: Access, ms: number): void {
     clearTimeout(timers.get(a.space))
@@ -244,7 +246,7 @@ export function openEvents(server: Server, chats: Chats, tasks: Pick<Tasks, "nex
     /** What is waited for, and what came lately, without what was in it. */
     list(a: Access): { waits: { id: string; chat: string; what: string; since: number; until: number }[]; events: { source: string; kind: string | null; about: string | null; at: number; woke: number }[] } {
       const db = chats.open(a)
-      return { waits: openWaits(db).map(({ id, chat, what, since, until }) => ({ id, chat, what, since, until })), events: db.prepare("SELECT source, kind, about, at, woke FROM events ORDER BY at DESC, rowid DESC LIMIT 100").all().map((e) => ({ ...e })) as never }
+      return { waits: openWaits(db).map(({ id, chat, what, since, until }) => ({ id, chat, what, since, until })), events: db.prepare("SELECT source, kind, about, at, woke FROM events WHERE at >= ? ORDER BY nr DESC LIMIT 100").all(now() - keptFor).map((e) => ({ ...e })) as never }
     },
     /** The person doesn't want it to wait any more. It goes on without that. */
     without(a: Access, id: string): void {

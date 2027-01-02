@@ -25,6 +25,8 @@ export function readGitHub(event: string, x: unknown): Happened | undefined {
   const by = str(in_(x, "sender", "login"))
   if (event === "pull_request_review" && action === "submitted") return pull("review", in_(x, "pull_request", "number"), `${by} reviewed it: ${str(in_(x, "review", "state"))}\n\n${str(in_(x, "review", "body"))}`.trim())
   if (event === "issue_comment" && action === "created" && in_(x, "issue", "pull_request")) return pull("comment", in_(x, "issue", "number"), `${by} wrote:\n\n${str(in_(x, "comment", "body"))}`)
+  // One on a changed line, which GitHub sends as another event.
+  if (event === "pull_request_review_comment" && action === "created") return pull("comment", in_(x, "pull_request", "number"), `${by} wrote about ${[str(in_(x, "comment", "path")), ...[in_(x, "comment", "line")].filter((n) => typeof n === "number").map((n) => `line ${n}`)].join(", ")}:\n\n${str(in_(x, "comment", "body"))}`)
   if (event === "pull_request" && action === "closed") return pull("closed", in_(x, "pull_request", "number"), in_(x, "pull_request", "merged") === true ? `${by} merged it.` : `${by} closed it without merging.`)
   return undefined
 }
