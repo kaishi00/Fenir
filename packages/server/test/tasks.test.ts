@@ -14,6 +14,7 @@ import type { Tool } from "../src/answers.ts"
 import { openChats } from "../src/chats.ts"
 import { openServer } from "../src/storage.ts"
 import { spaceSteps } from "../src/tables.ts"
+import { openTasks } from "../src/tasks.ts"
 import { app, crash, model, type App, type Device } from "./app.ts"
 import { signedIn } from "./session.ts"
 import { summary } from "./standin.ts"
@@ -1092,6 +1093,18 @@ describe("a stop of the server", { tags: ["task.recover"] }, () => {
     assert.equal((await is(await start("say New"), "done")).task.state, "done", "new work begins at once")
     await is(other, "done")
     assert.equal((await get(breaks)).task.why, "stopped-twice")
+  })
+
+  test("no two of them go on at the same moment, also if one broke down more often, and none waits longer than an hour for that", (t) => {
+    const server = openServer(folder(t))
+    t.after(() => server.close())
+    const { waitAfter } = openTasks(server, openChats(server), () => 0), apart = (all: number[]) => all.toSorted((x, y) => x - y).every((x, i, a) => !i || x - a[i - 1]! >= 8000)
+    assert.equal(waitAfter(1), 0)
+    const few = [3, 2, 2, 2, 2, 2].map(waitAfter)
+    assert.deepEqual(few.slice(0, 2), [32_000, 8000])
+    assert.ok(apart(few), String(few))
+    const many = Array.from({ length: 25 }, () => waitAfter(9))
+    assert.ok(apart([...few, ...many]) && many.every((x) => x > 0 && x <= 3600_000), String(many))
   })
 
   test("restarts on purpose never hold up a task", async (t) => {

@@ -259,12 +259,21 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     else put(db, t.chat, "queued")
   }
 
-  let apart = 0
+  /** When those go on that wait after the breakdown before this start. */
+  const apart: number[] = []
   /**
    * How long it waits after so many breakdowns. Only what was under way counts, and nobody knows which of several it was. So they go on one after another:
-   * the one that breaks the server then does it alone and waits ever longer, and the others get further meanwhile.
+   * the one that breaks the server then does it alone and waits ever longer, and the others get further meanwhile. None waits more than an hour for that.
    */
-  function waitAfter(broke: number): number { const wait = afterBreaks(broke); return wait && wait + apart++ * Math.min(wait, 2 * minute) }
+  function waitAfter(broke: number): number {
+    const wait = afterBreaks(broke), gap = Math.min(wait, 2 * minute), from = now(), free = (at: number) => apart.every((x) => Math.abs(x - at) >= gap)
+    if (!wait) return 0
+    let at = from + wait
+    while (!free(at) && at + gap <= from + longestWait) at += gap
+    while (!free(at) && at - gap > from) at -= gap // none is left after it
+    apart.push(at)
+    return at - from
+  }
 
   // What ran when the server stopped goes on, and the request that was cut off is asked once more. Where the server broke down in the same request again, or in the same call of a tool,
   // perhaps that is what breaks it. So then it waits first. `broke`: the server wasn't stopped on purpose, and those in which that happened have `starts`.
