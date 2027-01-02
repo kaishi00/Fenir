@@ -6,19 +6,16 @@ import { spawn } from "node:child_process"
 import { once } from "node:events"
 import fs from "node:fs"
 import net from "node:net"
-import os from "node:os"
-import path from "node:path"
 import { Duplex } from "node:stream"
-import { startSsh } from "./ssh.ts"
 
-type Said = { host: string; port: string; user: string; jump?: string; command?: string; /** Its `command` gives SSH a connected socket, and ends. */ handsOver?: true; keep: string[] }
+type Said = { host: string; port: string; user: string; jump?: string; command?: string; keep: string[] }
 /** What the owner's settings say about a name, as `ssh -G` prints it. SSH is told another address here, so it also gets what was set for the real one. */
 export function settingsOf(said: string): Said {
   const all = said.split("\n").map((l) => /^(\S+) (.*?)\r?$/.exec(l)).filter((l) => l !== null), one = (name: string) => all.find((l) => l[1] === name)?.[2]
   const host = one("hostname") ?? "", port = one("port") ?? "22", user = one("user") ?? "", real = (s: string) => s.replace(/%[hp]/g, (x) => (x === "%h" ? host : port))
   const jump = one("proxyjump"), command = one("proxycommand"), paths = /^(identityfile|certificatefile|identityagent|pkcs11provider)$/
   return {
-    host, port, user, ...(jump && jump !== "none" ? { jump } : {}), ...(command && command !== "none" ? { command, ...(one("proxyusefdpass") === "yes" ? { handsOver: true as const } : {}) } : {}),
+    host, port, user, ...(jump && jump !== "none" ? { jump } : {}), ...(command && command !== "none" ? { command } : {}),
     keep: all.flatMap(([, name, v]) => (paths.test(name!) ? [`${name}=${v === "none" ? v : `"${real(v!)}"`}`]
       : /^(user|identitiesonly|ciphers|macs|kexalgorithms|hostkeyalgorithms|pubkeyaccepted(algorithms|keytypes)|requiredrsasize|compression)$/.test(name!) ? [`${name}=${v}`] : [])),
   }
@@ -35,38 +32,8 @@ function reach({ host, port, user, jump, command }: Said, name: string): Duplex 
   return way
 }
 
-type Line = {
-  /** For `sshTo`, once `open` gave true. Another identity than the machine's own counts here too. */
-  set: string[]
-  /** Whether SSH can be started with the command now. */
-  open(over: () => boolean): Promise<boolean>
-  /** Whether something went to the machine that can have been the command. */
-  past(): boolean
-  close(): void
-}
-/** Only SSH itself can take a socket that is handed over. So one connects without a command, and the one with the command goes through that,
-    after the answer. If that connection is gone by then, it has no other way. Windows knows neither. */
-function through(log: string, may: () => Promise<void>, to: (set: string[]) => string[]): Line {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fenir-")), at = path.join(dir, "s"), first = startSsh(["-N", "-E", log, ...to(["LogLevel=DEBUG1", "ControlMaster=yes", `ControlPath="${at}"`])]) // a short path, since a longer one can't be a socket
-  let past = false, ended = false
-  for (const e of ["error", "exit"]) first.on(e, () => { ended = true })
-  first.stdout!.resume()
-  first.stderr!.resume()
-  return {
-    set: ["LogLevel=DEBUG1", `ControlPath="${at}"`, "ProxyCommand=false", "ProxyUseFdpass=no"],
-    async open(over) {
-      while (!ended && !over() && !fs.existsSync(at)) await new Promise((r) => setTimeout(r, 50)) // it is there once the machine let it in
-      if (!ended && !over()) await may().then(() => { past = !ended }, () => {})
-      return past
-    },
-    past: () => past,
-    close(): void { first.kill(); fs.rmSync(dir, { recursive: true, force: true }) },
-  }
-}
-
-/** `may`: asks whether the command may begin, and fails if it may not. `log`: where SSH writes at LogLevel=DEBUG3. `to`: the arguments for SSH with what is set. */
-export async function between(said: Said, name: string, log: string, may: () => Promise<void>, to: (set: string[]) => string[]): Promise<Line> {
-  if (said.handsOver) return through(log, may, to)
+/** `may`: asks whether the command may begin, and fails if it may not. `log`: where SSH writes at LogLevel=DEBUG3. */
+export async function between(said: Said, name: string, log: string, may: () => Promise<void>) {
   const server = net.createServer({ noDelay: true })
   let past = false, closed = false, ends = () => {}
   server.once("connection", (from) => {
@@ -107,8 +74,9 @@ export async function between(said: Said, name: string, log: string, may: () => 
   server.listen(0, "127.0.0.1")
   await once(server, "listening")
   return {
+    /** For `sshTo`. Another identity than the machine's own counts here too. */
     set: ["LogLevel=DEBUG3", "HostName=127.0.0.1", `Port=${(server.address() as net.AddressInfo).port}`, "ProxyCommand=none", "ProxyJump=none", "NoHostAuthenticationForLocalhost=no", "CanonicalizeHostname=no", ...said.keep],
-    open: async () => true,
+    /** Whether something went to the machine that can have been the command. */
     past: () => past,
     close(): void { closed = true; server.close(); ends() },
   }
