@@ -105,6 +105,6 @@ export function changed(before: string[], now: string[]): string | undefined {
   for (const l of gone) left.set(l, (left.get(l) ?? 0) + 1)
   const were = before.filter((l) => { const n = left.get(l) ?? 0; left.set(l, n - 1); return n <= 0 })
   if (were.some((l, i) => l !== stayed[i])) return
-  if (!fresh.length && !gone.length) return "(Nothing on the page looks different.)"
+  if (!fresh.length && !gone.length) return "(Nothing looks different since you read it last.)"
   return [...(fresh.length ? ["New or different:", ...fresh] : []), ...(gone.length ? ["Gone:", ...gone] : []), "(The rest is as you read it.)"].join("\n")
 }
