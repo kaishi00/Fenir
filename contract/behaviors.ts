@@ -514,8 +514,11 @@ export const behaviors: Record<string, Behavior> = {
   "code.after": {
     promise: "A task that waits for others in its repository begins with what they changed, and a helper with what its task has by then. What doesn't go together is left out, and the task hears whose changes those are and in which files before it does anything else.",
   },
+  "code.given": {
+    promise: "A bot can give a new task the changes of earlier ones of its own in the same repository, also if nobody planned that. It gets what they had at that moment, without a push, and hears of each one that isn't in its copy. No other task gets them.",
+  },
   "code.beside": {
-    promise: "Tasks in one repository hear once when they work on the same file, and when one ends, whether its changes still go together with the others'. Changes come into a repository one after the other, each looked at again on top of the one before.",
+    promise: "Tasks in one repository hear once when they work on the same file, and when one ends, whether its changes still go together with the others'. Once a later task has all of both, their bot hears that instead, and whether it is in the repository's branch. Changes come into a repository one after the other, each looked at again on top of the one before.",
   },
   "code.newest": {
     promise: "A task begins from the newest code there is, in the repository's folder and where that is from. If the newest can't be had, it is tried again, and then the task waits and its person hears why. It begins from an older state only if they say so.",

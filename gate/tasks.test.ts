@@ -111,3 +111,22 @@ test("what a task did, and the files it made, reach only the tasks of its own pe
   }
   for (const r of a.ai.asked) assert.ok(all.filter((x) => JSON.stringify(r).includes(x.mark)).length < 2, "no model is sent both")
 })
+
+test("another person's task can't be named for its changes, nor to begin after it, and looks like none", { tags: ["household.isolation", "code.given"] }, async (t) => {
+  const look: Tool = { name: "look", description: "Looks.", work: true, input: { type: "object" }, run: async () => ({ text: "seen" }) }
+  const a = await app(t, { tasks: true, tools: [look] }), [ana, ben] = [a.person("Ana", "owner"), a.person("Ben", "member")], chats = [await a.chat(ana), await a.chat(ben)] as const
+  const id = randomUUID(), title = `secret-${randomUUID()}`
+  await a.ok(ana, "POST", "/v1/tasks", { id, from: chats[0], goal: "say Done", title })
+  await until("her task's end", () => a.db(ana).prepare("SELECT state FROM tasks WHERE chat = ?").get(id)?.state === "done")
+  const gave = async (input: object) => {
+    a.ai.next.push({ name: "start_task", input: { title: "Mine", goal: "say Done", ...input } })
+    await a.send(ben, chats[1], "Go on")
+    await a.answered(ben, chats[1])
+    return String(a.db(ben).prepare("SELECT result FROM parts WHERE name = 'start_task' ORDER BY rowid DESC LIMIT 1").get()!.result)
+  }
+  for (const field of ["changes", "after"]) for (const name of [`t-${id.slice(0, 8)}`, title]) {
+    assert.equal(await gave({ [field]: [name] }), `You have no task "${name}". Use tasks without a code to see them.`)
+    assert.equal(await gave({ [field]: ["t-00000000"] }), 'You have no task "t-00000000". Use tasks without a code to see them.')
+  }
+  assert.equal(a.db(ben).prepare("SELECT count(*) AS n FROM tasks").get()!.n, 0)
+})

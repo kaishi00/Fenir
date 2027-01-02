@@ -186,8 +186,9 @@ export function toldNow(db: Db, g: { id: string; chat: string }, all: Came[], ap
   const tasks = all.map((t): Came => {
     const had = was.tasks.find((x) => x.task === t.task)
     return had ? { ...t, known: had.state === t.state && had.why === t.why && had.can === t.can && !said.get(g.chat, last.row, t.task) ? "same" : "again" } : t
-  }), same = new Set(tasks.flatMap((t) => (t.known === "same" ? [t.task] : []))), pair = (x: Apart) => [...x.tasks].sort().join()
-  return { tasks, apart: apart.filter((x) => !(x.tasks.every((t) => same.has(t)) && was.apart?.some((y) => pair(x) === pair(y)))) }
+  }), anew = new Set(tasks.flatMap((t) => (t.known === "same" ? [] : [t.task]))), pair = (x: Apart) => JSON.stringify([[...x.tasks].sort(), x.by?.task, x.by?.at, x.by?.came])
+  // That somebody brought them together since is news, also if nothing else of the two is.
+  return { tasks, apart: apart.filter((x) => x.tasks.some((t) => anew.has(t)) || !was.apart?.some((y) => pair(x) === pair(y))) }
 }
 
 /** All that a task was, and what it waited for, for the person. */
