@@ -6,6 +6,7 @@ import path from "node:path"
 import { describe, test, type TestContext } from "node:test"
 import { parseSchedules, type Schedule } from "@fenir/protocol"
 import { until } from "../../runner/test/helpers.ts"
+import { readOutside } from "../src/outside.ts"
 import { model } from "./app.ts"
 import { g, home, type Step } from "./coding.ts"
 
@@ -87,12 +88,61 @@ describe("scheduled tasks that change code", { tags: ["schedule.code"] }, () => 
     assert.deepEqual((await h.all()).map((x) => x.job!.repository).sort(), [h.repository, added.id].sort())
   })
 
+  test("once a bot read something from outside, the person sees where else what follows may work before it counts, and what they didn't name is refused", async (t) => {
+    const h = await setup(t), { a, ana, chat } = h, garden = path.join(path.dirname(h.dir), "garden"), other = randomUUID(), db = a.db(ana)
+    fs.mkdirSync(garden)
+    g(garden, "init", "-q", "-b", "main"); g(garden, "commit", "-q", "--allow-empty", "-m", "Begin")
+    await a.ok(ana, "POST", "/v1/repositories", { id: other, folder: garden, setup: "", files: [] })
+    const { ask } = a.ai, quote = "each week update what the kitchen needs"
+    let next: object | undefined
+    a.ai.ask = async (r) => {
+      if (!next || !r.tools.some((x) => x.name === "reminder")) return ask(r)
+      const input = next as Record<string, unknown>
+      next = undefined
+      readOutside(db, db.prepare("SELECT id FROM messages WHERE chat = ? AND state = 'writing'").get(chat)!.id as string)
+      return { text: "", calls: [{ id: randomUUID(), name: "reminder", input }], tokens: { input: 20, output: 5, cached: 0 }, cut: false, kept: "{}" }
+    }
+    const say = async (words: string, input: object) => { next = input; await a.send(ana, chat, words); await a.answered(ana, chat) }
+    const set = (also?: string[]) => ({ do: "set", at: "2030-01-05T07:00", repeat: { unit: "week" }, text: "Update what the kitchen needs", quote, task: { title: "Kitchen updates", repository: "kitchen", act: "Update what the kitchen needs again", ...(also ? { also } : {}) } })
+    await say(`Please ${quote}`, set(["garden"]))
+    assert.deepEqual(await h.all(), [])
+    await say(`Please ${quote}, and leave garden alone`, set(["garden"]))
+    const [asked] = await h.all()
+    assert.deepEqual([asked!.state, asked!.job!.also], ["proposed", [other]])
+    await a.ok(ana, "POST", `/v1/schedules/${asked!.id}/answer`, { answer: "declined", version: asked!.version })
+    await say(`Please ${quote}, and leave garden alone`, set())
+    const on = (await h.all()).find((s) => s.state === "on")!
+    await say(`Please ${quote}, and leave garden alone`, { do: "change", code: `r-${on.id.slice(0, 8)}`, quote, task: { also: ["garden"] } })
+    const now = (await h.all()).find((s) => s.id === on.id)!
+    assert.deepEqual([on.job!.also, now.job!.also, now.wants?.set?.job?.also], [undefined, undefined, [other]])
+  })
+
+  test("another person's repository is never one where what follows may work", { tags: ["household.isolation"] }, async (t) => {
+    const h = await setup(t), { a, ana } = h, ben = a.person("Ben"), theirs = randomUUID(), name = "garden"
+    a.db(ben).prepare("INSERT INTO repositories (id, name, address, base, remote, setup, sites, files, created) VALUES (?, ?, 'https://example.org/garden', 'main', 'https://example.org/garden', '', '[]', '[]', 1)").run(theirs, name)
+    await h.set({ act: "Look again later if the list in garden still misses a tea", also: [theirs] })
+    const { ask } = a.ai, before = (await a.messages(ana, h.bot.chat)).length, asks = [name, theirs, "https://example.org/garden"]
+    let did = false
+    a.ai.ask = async (r) => {
+      if (did || r.system.includes("# The task") || !r.tools.some((x) => x.name === "reminder")) return ask(r)
+      did = true
+      return { text: "", calls: asks.map((repository, i) => ({ id: `f${i}`, name: "reminder", input: { do: "set", at: `2030-01-0${i + 7}T09:00`, text: "Say which tea is still missing from the list", task: { title: "Tidy the tea again", repository } } })), tokens: { input: 20, output: 5, cached: 0 }, cut: false, kept: "{}" }
+    }
+    await h.now()
+    await until("the bot's answer", async () => { const all = await a.messages(ana, h.bot.chat), last = all.at(-1); return all.length > before && last?.from === "model" && last.state === "done" })
+    assert.ok(did)
+    assert.deepEqual((await h.all()).map((s) => [s.id, s.job!.repository]), [[h.id, h.repository]])
+    assert.deepEqual((await a.ok(ana, "GET", "/v1/repositories")).repositories.map((r: { id: string }) => r.id), [h.repository])
+    assert.equal(a.db(ben).prepare("SELECT count(*) AS n FROM schedules").get()!.n, 0)
+  })
+
   test("a run that fails at once counts, and the schedule stays paused after the number of failures that was set", async (t) => {
     const h = await setup(t), { a, ana } = h
     await a.ok(ana, "PUT", "/v1/schedules/fails", { fails: 1 })
     await a.ok(ana, "POST", "/v1/schedules", { id: h.id, bot: h.bot.id, chat: h.chat, words: "Say which tea is missing", at: new Date(Date.now() + 60_000).toISOString().slice(0, 16), repeat: { unit: "minute", every: 1 }, job: { title: "Tidy the tea", repository: h.repository } })
     await a.ok(ana, "DELETE", `/v1/repositories/${h.repository}`)
     h.clock.ahead = 120_000
+    await a.ok(ana, "PUT", "/v1/zone", { zone: "Europe/Lisbon" }) // it looks at the clock again
     await until("the pause", async () => (await h.all())[0]!.state === "paused", 90_000)
     assert.deepEqual([(await h.all())[0]!.next, (await h.runs()).map((r) => r.how)], [null, ["failed"]])
   })
