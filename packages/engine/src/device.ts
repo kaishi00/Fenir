@@ -58,11 +58,11 @@ export async function signInWithCode(d: Device, signal: AbortSignal, open: (url:
       return { access, refresh, expires: Date.now() + (over(r.body.expires_in) ?? 3600) * 1000 - 5 * 60_000 } // it is renewed a little before its end, as the library does
     }
     const no = r.body.error
-    if (no === "slow_down") every = Math.max(every + 5000, (over(r.body.interval) ?? 0) * 1000)
-    else if (no === "expired_token") throw late()
+    if (no === "authorization_pending") lost = false
+    else if (no === "slow_down") { lost = false; every = Math.max(every + 5000, (over(r.body.interval) ?? 0) * 1000) }
     else if (no === "access_denied" || no === "authorization_denied") throw ended(`it was refused on ${d.name}'s page`)
-    else if (no === "invalid_grant" && lost) throw unknown()
-    else if (no === "authorization_pending") lost = false
+    // Nothing else says what became of an answer that got lost.
+    else if (lost || no === "expired_token") throw late()
     else throw ended(`${d.name} answered with an error (${r.status})`)
   }
 }
