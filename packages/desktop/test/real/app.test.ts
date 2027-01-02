@@ -385,6 +385,27 @@ test("the person goes on in the page while Fenir is gone, and if the browser wen
   assert.equal(row()!.epoch, 5)
 })
 
+test("a browser that can't come yet comes by itself once it can, however long that takes", { tags: ["browser.moves"] }, async (t) => {
+  const f = await fenir(t), { page } = await start(t, folder(t)), person = (f.server.db.prepare("SELECT id FROM people").get() as { id: string }).id, a = f.server.access(person, f.server.personalSpace(person)), chats = openChats(f.server)
+  const bot = chats.makeBot(a, randomUUID(), { name: "Nova" }).id, chat = chats.make(a, randomUUID(), bot).id, web = f.web!, answers = web.listeners("request") as ((q: http.IncomingMessage, r: http.ServerResponse) => void)[]
+  let refuses = true, asked = 0
+  web.removeAllListeners("request")
+  web.on("request", (q: http.IncomingMessage, r: http.ServerResponse) => {
+    if (refuses && q.url!.endsWith("/browser/here")) { asked++; r.writeHead(409, { "content-type": "application/json" }).end(JSON.stringify({ error: "It is still where it was." })); return }
+    for (const answer of answers) answer(q, r)
+  })
+  await connect(page, f.at)
+  await signIn(page)
+  await page.goto(`http://${f.at}/chat/${chat}`)
+  await page.getByRole("button", { name: "Nova’s browser" }).click()
+  const panel = page.getByRole("complementary", { name: "Nova’s browser" })
+  await expect(panel.getByText("It is still where it was.")).toBeVisible({ timeout: 30_000 })
+  const then = asked
+  await until("more tries", () => asked > then + 1, 15_000)
+  refuses = false
+  await expect(panel.getByLabel("Address")).toBeVisible({ timeout: 30_000 })
+})
+
 test("a browser that was given back while Fenir couldn't be reached is given back also after the app was closed", { tags: ["browser.app"] }, async (t) => {
   const f = await fenir(t), kept = folder(t), first = await start(t, kept), person = (f.server.db.prepare("SELECT id FROM people").get() as { id: string }).id, a = f.server.access(person, f.server.personalSpace(person)), chats = openChats(f.server), db = chats.open(a)
   const bot = chats.makeBot(a, randomUUID(), { name: "Nova" }).id, chat = chats.make(a, randomUUID(), bot).id

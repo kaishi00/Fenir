@@ -166,7 +166,9 @@ export function openBotBrowser(o: { folder: string; own: Session; fenir: () => s
         if (r.ok && said.here) break
         // The connection takes a moment, and the bot may be busy for a while.
         if (r.ok) { tell({ chat, away: true }); void spaces.get(space)?.then((x) => x.pages.browsers.rest(bot)).catch(() => {}) } // what was here is old
-        else if (r.status !== 409 || tries > 20) throw new Error(said.error ?? "Fenir didn’t answer.")
+        else if (r.status !== 409) throw new Error(said.error ?? "Fenir didn’t answer.")
+        // What is in the way can take long. They hear of it, and it goes on trying, later each time, for as long as they have it open.
+        else if (tries > 20) { if (said.error) tell({ chat, problem: said.error }); await pause(Math.min(500 * 2 ** (tries - 20), 30_000)); continue }
         // Whoever just signed in doesn't wait for its next try.
         else if (tries === 1) connect(true)
         await pause(r.ok ? 3000 : 300)

@@ -72,6 +72,7 @@ it or after it: a browser's push doesn't reach an Electron app.
 - **If the app is gone for three seconds,** the browser goes on on Fenir's computer when the bot next needs it, from the last copy.
   The app then stops its own, except the page that the person looks at. If that went on elsewhere meanwhile, they get the newest once Fenir is back.
 - **Before a browser moves, its pages close,** so nothing that a site writes at the last moment is left behind.
+  Where one doesn't close, the whole browser ends, and is read once it runs again without any page.
 - **If a browser can't be taken out,** it stays where it is and is used there, with its pages opened again. An older copy never goes on elsewhere while
   the app can be reached.
 - **What a site kept and couldn't be put back** stays beside the browser and in every copy, and is tried again while it

@@ -412,7 +412,7 @@ describe("a bot's browser moves", { skip: !linux && !inApp, timeout: 240_000, co
   test("a page that hangs doesn't keep its browser from moving", async (t) => {
     const { here, there, web } = await two(t)
     await go(here, "nova", "c1", `${at}in`)
-    others.set("/hangs", (q, r) => r.end("<script>onload = () => setTimeout(() => { const x = new XMLHttpRequest(); x.open('GET', '/hung', false); x.send(); for (;;); }, 300)</script>"))
+    others.set("/hangs", (q, r) => r.end("<script>onload = () => setTimeout(() => { const x = new XMLHttpRequest(); x.open('GET', '/hung', false); x.send(); for (;;); }, 3000)</script>"))
     await go(here, "nova", "c1", `${at}hangs`)
     await until("it to hang", () => web.seen.includes("/hung"))
     const parcel = await leave(here, "nova")
@@ -424,13 +424,15 @@ describe("a bot's browser moves", { skip: !linux && !inApp, timeout: 240_000, co
 
   test("a page that another opens while they are closed is closed too before the last copy", { skip: inApp && "Only here a page can be made to open at that moment" }, async (t) => {
     const p = await person(t, shop), dir = folder(t), f = await filter(t, dir, { "site.test": p.web.port }), { openBrowsers } = await import("../src/index.ts")
+    let stays = false, opens = false
     const here = openBrowsers({ folder: dir, wayOut: f.at, check: async () => undefined }, { start: async (_bot, own, anew) => {
       const c = await startChromium({ folder: dir, wayOut: f.at, check: async () => undefined }, own, { anew })
       c.on("page", (x) => {
         const close = x.close.bind(x)
         x.close = async () => {
-          if (x.url().includes("/long")) return // the one it opened: it stays for a while
-          if (x.url().endsWith("/opens")) { const late = c.waitForEvent("page"); await x.evaluate("void open('/long#fill')"); const l = await late, end = l.close.bind(l); await until("the first", () => p.web.seen.includes("/wrote1")); setTimeout(() => void end().catch(() => {}), 1000) }
+          // The one it opened stays for a while.
+          if (x.url().includes("/long")) { stays = true; await pause(1000) }
+          if (x.url().endsWith("/opens")) { if (opens) return; opens = true; const late = c.waitForEvent("page"); await x.evaluate("void open('/long#fill')"); await late; await until("the first", () => p.web.seen.includes("/wrote1")) }
           return close()
         }
       })
@@ -440,31 +442,32 @@ describe("a bot's browser moves", { skip: !linux && !inApp, timeout: 240_000, co
     others.set("/long", writing)
     await go(here, "nova", "c1", "http://site.test/opens")
     whole(await leave(here, "nova"), p.web.seen)
+    assert.ok(stays) // on a slow computer its whole browser can end for that, which misses nothing either
   })
 
-  test("a page that can't be closed is ended before the last copy, and where that fails too, the browser stays", { skip: inApp && "Only here a page can be made to stay open" }, async (t) => {
-    const p = await person(t, shop), dir = folder(t), f = await filter(t, dir, { "site.test": p.web.port }), { openBrowsers } = await import("../src/index.ts")
-    let ends = false
+  test("where a page can't be closed, its whole browser ends before the last copy, and nothing is missing", { skip: inApp && "Only here a page can be made to stay open" }, async (t) => {
+    const p = await two(t), { there } = p, dir = folder(t), f = await filter(t, dir, { "site.test": p.web.port }), { openBrowsers } = await import("../src/index.ts")
+    let starts = 0
     const here = openBrowsers({ folder: dir, wayOut: f.at, check: async () => undefined }, { start: async (_bot, own, anew) => {
-      const c = await startChromium({ folder: dir, wayOut: f.at, check: async () => undefined }, own, { anew }), cdp = c.newCDPSession.bind(c)
+      const c = await startChromium({ folder: dir, wayOut: f.at, check: async () => undefined }, own, { anew })
+      starts++
       c.on("page", (x) => x.on("framenavigated", () => { if (x.url().includes("/long")) x.close = () => new Promise(() => {}) }))
-      c.newCDPSession = async (x) => {
-        const s = await cdp(x), send = s.send.bind(s) as (...a: unknown[]) => Promise<never>
-        s.send = ((...a: unknown[]) => (a[0] === "Page.crash" && !ends ? new Promise(() => {}) : send(...a))) as never
-        return s
-      }
       return c
     } })
     t.after(() => here.close())
     others.set("/long", writing)
-    await go(here, "nova", "c1", "http://site.test/long#fill")
+    await go(here, "nova", "c1", `${at}in`)
+    await go(here, "nova", "c1", at, true)
+    await go(here, "nova", "c1", "http://site.test/long#fill", true)
     await until("the first", () => p.web.seen.includes("/wrote1"))
-    await assert.rejects(leave(here, "nova"), /couldn't be closed/)
-    assert.deepEqual(here.running(), ["nova"])
-    ends = true
-    whole(await leave(here, "nova"), p.web.seen)
+    const parcel = await leave(here, "nova")
+    assert.equal(starts, 2)
+    whole(parcel, p.web.seen)
+    assert.deepEqual(here.running(), [])
+    await arrive(there, "nova", parcel, 1)
+    await go(there, "nova", "c1", at)
+    assert.match((await there.act("nova", "c1", { do: "read" })).page!.text, /Hello Ana/)
   })
-
   test("small things and then large ones are read a part at a time", async (t) => {
     const { here } = await two(t)
     others.set("/mixed", (q, r) => r.end(`<p id=is></p><script>
