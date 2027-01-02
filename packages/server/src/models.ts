@@ -136,7 +136,7 @@ export function openModels(server: Server, accounts: Accounts, shares: Shares, c
   /** The words for it differ from server to server, and some say it with an error of their own. The model's name says nothing, even if it is "large". */
   const refusesPictures = (e: EngineError, model: string): boolean => [400, 404, 415, 422, 500, 501].includes(e.status ?? 0)
     && e.message.split("answered with an error (").at(-1)!.replace(new RegExp(`(?<![\\w-])${RegExp.escape(model)}(?![\\w-])`, "g"), "this model").split(/\.(?!\d)|\n/).some((x) => /at most 0 image|unknown variant `image/i.test(x) || /\b(images?|image_url|image input|pictures?|vision|multi-?modal)\b/i.test(x) && /support|accept|only text|text.only|not a /i.test(x) && /\bno\b|\bnot\b|n't|cannot|unsupported|only/i.test(x) && !/format|type|size|large|dimension|corrupt|decod/i.test(x))
-  /** Models that refused sound, and when. Plans get it little by little, so after a day one is tried again. */
+  /** Models that refused sound, and when. A provider can learn it later, so after a day one is tried again. */
   const deaf = new Map<string, number>(), deafMs = 24 * 3600_000
   const hears = (at: Access | undefined, account: string, m: Model | undefined): boolean => !!m?.hears && !(at && Date.now() - (deaf.get(toollessKey(at, account, m.id)) ?? -Infinity) < deafMs)
   /** A refused request never reached the model, so it goes again without the sound, and the person gets their answer. */
@@ -213,7 +213,7 @@ export function openModels(server: Server, accounts: Accounts, shares: Shares, c
       const request: AskRequest = { ...r, model: ref.model, session: fingerprint(`${a.space}/${about}`).slice(0, 32), // it says nothing of the person or the chat
         ...(effort ? { effort } : {}), ...(m?.effort ? { usual: m.effort } : {}), ...(fast ? { fast } : {}) }
       try {
-        if (ref.account === "chatgpt") return await withSound(a, "chatgpt", request, (r) => chatgpt.ask(a, r))
+        if (ref.account === "chatgpt") return await chatgpt.ask(a, silent(request))
         if (ref.account === "claude") return await claude.ask(a, silent(request))
         if (ref.account === "stand-in" && o.standin) return await withSound(a, "stand-in", request, (r) => o.standin!.ask(r))
         const s = sharedWith(a, ref.account)

@@ -116,7 +116,7 @@ export function openChatGPTEngine(signIns: SignIns): Engine {
   }
 
   return {
-    // Pi lists every model OpenAI sells. A plan offers only some of them, and OpenAI says which.
+    // Pi lists every model OpenAI sells. A plan offers only some of them, and OpenAI says which. None hears there: https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations, as read on 2027-01-02
     async models(signal) {
       const secret = await token(signal)
       const failed = (why: string) => new EngineError("failed", `ChatGPT didn't say which models the plan offers${why}. Try again later.`)
@@ -125,13 +125,13 @@ export function openChatGPTEngine(signIns: SignIns): Engine {
           headers: { authorization: `Bearer ${secret}`, "user-agent": "fenir" }, redirect: "error", signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
         })
         if (!r.ok) throw failed(` (${r.status})`)
-        type Offered = { slug: string; display_name?: string; visibility: string; supported_reasoning_levels?: { effort: string }[]; default_reasoning_level?: string; additional_speed_tiers?: string[]; service_tiers?: { id: string }[]; input_modalities?: string[] }
+        type Offered = { slug: string; display_name?: string; visibility: string; supported_reasoning_levels?: { effort: string }[]; default_reasoning_level?: string; additional_speed_tiers?: string[]; service_tiers?: { id: string }[] }
         return (await r.json() as { models: Offered[] }).models.flatMap((m) => {
           const fastTier = [...(m.additional_speed_tiers ?? []), ...(m.service_tiers ?? []).map((s) => s.id)].some((s) => s === "fast" || s === faster)
           const known = m.visibility === "list" ? models.getModel(provider, m.slug) : undefined, levels = m.supported_reasoning_levels, effort = effortOf(m.default_reasoning_level)
           if (!known) return []
           const { fast, ...choice } = choices(known, { ...(levels ? { efforts: effortsOf(levels.map((l) => l.effort)) } : {}), ...(effort ? { effort } : {}), ...(fastTier ? { fast: { costs: "plan" } } : {}) })
-          return [{ id: m.slug, name: m.display_name ?? m.slug, context: known.contextWindow, ...seesOf(known), ...hearsOf(known, m.input_modalities?.includes("audio") ? { hears: true } : {}), ...cacheOf(known), ...choice, ...(fast?.costs === "plan" ? { fast } : {}) }]
+          return [{ id: m.slug, name: m.display_name ?? m.slug, context: known.contextWindow, ...seesOf(known), ...cacheOf(known), ...choice, ...(fast?.costs === "plan" ? { fast } : {}) }]
         })
       } catch (e) {
         signal.throwIfAborted()
