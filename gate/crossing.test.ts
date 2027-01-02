@@ -110,7 +110,7 @@ const checks = {
   "who may go without containment": ["limits.ts", "command-queue", 'if (c.level !== "contained" && !owner) return', "if (false) return"],
   "whose commands may reach into the home": ["limits.ts", "command-queue", "!hasPublicName(h)", "false"],
   "who is in a space": ["storage.ts", "command-queue", "() => isMember.get(person, space) !== undefined", "() => true"],
-  "whether others may use a ChatGPT plan": ["chatgpt.ts", "chatgpt-check", "ownSpace(a) || others()", "true"],
+  "whether others may use a ChatGPT plan": ["plans.ts", "chatgpt-check", "ownSpace(a) || others()", "true"],
   "whose Claude sign-in it is": ["claude.ts", "claude", 'path.join(root, "claude", a.space)', 'path.join(root, "claude", "everyone")'],
   "whose Claude sign-in is typed into": ["claude.ts", "claude-type", "=> signIns.get(a.space)", "=> [...signIns.values()][0]"],
   "who may turn on Claude plans": ["claude.ts", "claude-plans", '?.role !== "owner") throw', '?.role === "nobody") throw'],
@@ -118,7 +118,7 @@ const checks = {
   "whose device it is": ["people.ts", "device-end", "id = ? AND person = ?", "id = ? AND ? <> ''"],
   "who may invite": ["people.ts", "invites", "if (db.prepare(\"SELECT role", "if (false && db.prepare(\"SELECT role"],
   "who may add an address": ["accounts.ts", "account-add", "if (roleAtHome(server, a) !== \"owner\") throw", "if (false) throw"],
-  "who may turn that on": ["chatgpt.ts", "chatgpt-others", "if (!ownSpace(a)) throw", "if (false) throw"],
+  "who may turn that on": ["plans.ts", "chatgpt-others", "if (!ownSpace(a)) throw", "if (false) throw"],
 } as const
 if (!process.env.FENIR_GATE_COPY)
   for (const [name, [where, crossing, check, off]] of Object.entries(checks))

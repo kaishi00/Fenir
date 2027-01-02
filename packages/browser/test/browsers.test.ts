@@ -220,18 +220,22 @@ describe("a person takes over", { ...real, tags: ["browser.takeover"] }, () => {
   })
 
   test("a page that hangs keeps nothing for after the hand back", async (t) => {
-    const p = await person(t, { "/": `<h1>Form</h1><input id=x autofocus onkeydown="for (const end = Date.now() + 25000; Date.now() < end;);" oninput="fetch('/late')">` }), b = p.browsers
+    // It hangs until this test lets it go, so that a slow computer has all the time that it needs.
+    const go = Promise.withResolvers<void>()
+    const p = await person(t, async (q, r) => { if (q.url === "/held") await go.promise; r.end(`<h1>Form</h1><input id=x autofocus onkeydown="const x = new XMLHttpRequest(); x.open('GET', '/held', false); x.send()" oninput="fetch('/late')">`) }), b = p.browsers
+    t.after(() => go.resolve())
     const d = await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
     await b.takeOver("nova", "c1")
-    const begun = Date.now()
-    assert.equal(await b.input("nova", "c1", { do: "text", text: "walnut" }), true, "it goes on")
-    await b.handBack("nova", "c1")
-    const took = Date.now() - begun, after = await b.act("nova", "c1", { do: "read" })
-    assert.ok(Date.now() - begun < 24_000, `the page was still hanging, ${Date.now() - begun} ms after that. Until the person had it or gave it back: ${took} ms`)
+    const begun = Date.now(), within = async <T>(what: string, x: Promise<T>) => { const r = await Promise.race([x.then((done) => ({ done })), pause(60_000, undefined, { ref: false })]); assert.ok(r, `${what} waited for the page that hangs, ${Date.now() - begun} ms after the key`); return r.done }
+    assert.equal(await within("the key", b.input("nova", "c1", { do: "text", text: "walnut" })), true, "it goes on")
+    assert.ok(p.web.seen.includes("/held"))
+    await within("the hand back", b.handBack("nova", "c1"))
+    const after = await within("the bot", b.act("nova", "c1", { do: "read" }))
     assert.ok(after.page!.number > d.page!.number)
     assert.match(after.page!.text, /didn't answer anymore and was opened again/)
     assert.match(after.page!.text, /Form/)
-    await pause(begun + 27_000 - Date.now())
+    go.resolve()
+    await pause(2000)
     assert.ok(!p.web.seen.includes("/late"))
   })
 

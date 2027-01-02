@@ -3,7 +3,7 @@
 import { randomBytes, randomUUID } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
-import { parseAccount, parseAccounts, parseAsked, parseBots, parseChat, parseMessages, parseModels, type Account, type Asked, type Message, type ModelRef, type Offered } from "@fenir/protocol"
+import { planAccounts, parseAccount, parseAccounts, parseAsked, parseBots, parseChat, parseMessages, parseModels, type Account, type Asked, type Message, type ModelRef, type Offered } from "@fenir/protocol"
 import { look, type Db } from "../../packages/server/src/storage.ts"
 import { Answered, must, needs, pause, until, type Api } from "../checks.ts"
 
@@ -57,9 +57,9 @@ const wanted = (l: Live, m: { name: string; ref: ModelRef }): boolean => !l.mode
 const refusal = (e: Error): string => { if (e instanceof Answered && e.status < 500) return e.message; throw e }
 /** Waits for all of them, also when one failed, because each has a chat to delete. */
 async function every<T>(all: Promise<T>[]): Promise<T[]> { await Promise.allSettled(all); return Promise.all(all) }
-/** Someone's own ChatGPT plan, which isn't among their accounts. It has no key or address to try a wrong one of. */
-export const chatgpt = { kind: "plan", id: "chatgpt", name: "ChatGPT" } as const
-async function modelOf(l: Live, a: Account | typeof chatgpt): Promise<Offered> {
+/** Someone's own plans, which aren't among their accounts. They have no key or address to try a wrong one of. */
+export const plans = [{ kind: "plan", id: "chatgpt", name: "ChatGPT" }, { kind: "plan", id: planAccounts.grok, name: "Grok" }] as const
+async function modelOf(l: Live, a: Account | (typeof plans)[number]): Promise<Offered> {
   const { models } = parseModels(await l.owner.api("GET", "/v1/models")), all = models.filter((m) => m.ref.account === a.id)
   const model = all.find((m) => wanted(l, m))
   needs(model, `${a.name} has no model${l.model ? ` called ${l.model}` : ""}. It has: ${all.map((m) => m.name).join(", ") || "none"}`)
@@ -67,10 +67,29 @@ async function modelOf(l: Live, a: Account | typeof chatgpt): Promise<Offered> {
   return model
 }
 
+/** Signs in, asks, signs out, and does it again from a phone. */
+export async function grok(l: Live): Promise<string> {
+  const api = l.owner.api, plan = plans.find((p) => p.id === planAccounts.grok)!
+  let revoked = true, said = ""
+  for (const device of ["this computer", "your phone"]) {
+    if ((await api("GET", "/v1/grok")).signedIn) revoked = (await api("DELETE", "/v1/grok")).revoked && revoked
+    const { id, url, code, later } = await api("POST", "/v1/grok/sign-in")
+    needs(url, later)
+    l.tell(`Open this on ${device}, look whether it shows ${code}, and agree:\n\n${url}`)
+    const now = await until(l, 30, "the sign-in", async () => { const { now } = await api("GET", "/v1/grok/sign-in"); return now?.id !== id ? { worked: false, problem: "Another sign-in took its place." } : (now.worked || now.problem) && now })
+    needs(now.worked, `The sign-in ended: ${now.problem}`)
+    must((await api("GET", "/v1/grok")).signedIn, "The sign-in wasn't saved")
+    // The first look at the list only starts to fetch it.
+    await until(l, 1, "the plan's models", async () => parseModels(await api("GET", "/v1/models")).models.some((m) => m.ref.account === plan.id))
+    said = await account(l, plan)
+  }
+  return `signed in from a computer and from a phone, ${said}, ${revoked ? "and signing out ended it at xAI too" : "but xAI couldn't be told about the sign-out"}`
+}
+
 /** The least share of what a chat goes on with that a provider should have read before. It is nearly all of it when each request finds the one before, and at most two thirds when one of three doesn't, which can happen at the best of them. Before Fenir said which chat a request is of, ChatGPT gave a third. */
 export const leastReused = 0.6
 /** How much of a chat an account's provider reads again at its lower price, over three more messages. It takes about 27,000 tokens. */
-export async function reuse(l: Live, a: Account | typeof chatgpt): Promise<string> {
+export async function reuse(l: Live, a: Account | (typeof plans)[number]): Promise<string> {
   const s = l.owner, model = await modelOf(l, a), things = "river stone lamp garden window bread paper wheel cloud table spoon ladder pencil basket candle bridge harbor meadow button kettle".split(" ")
   return session(s, model.ref, async (chat) => {
     // Long enough for every provider to keep it, and new each time, so that nothing is left of it from the last check.
@@ -94,7 +113,7 @@ export async function reuse(l: Live, a: Account | typeof chatgpt): Promise<strin
 }
 
 /** One account's model answers, is counted, is counted as an estimate when it is cut off, and a key or address that doesn't work changes nothing. */
-export async function account(l: Live, a: Account | typeof chatgpt): Promise<string> {
+export async function account(l: Live, a: Account | (typeof plans)[number]): Promise<string> {
   const s = l.owner, model = await modelOf(l, a)
   return session(s, model.ref, async (chat) => {
     const requests = async () => parseAsked(await s.api("GET", `/v1/chats/${chat}/requests`))

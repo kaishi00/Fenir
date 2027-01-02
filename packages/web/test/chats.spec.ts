@@ -44,7 +44,7 @@ test("an answer is there as it is written, with what Fenir is doing beside it an
   await says(server)
   await expect(button(page, "Stop")).toBeVisible()
   await expect(answers(page)).toContainText("Once")
-  await expect(answers(page)).toContainText("Stand-in is writing")
+  await expect(answers(page)).toContainText("Fenir is writing")
   const said = page.locator("[data-finished]")
   await expect(said).toHaveText("")
   if (project.name === "computer") await expect((await lists(page)).getByRole("link", { name: /Writing$/ })).toBeVisible()

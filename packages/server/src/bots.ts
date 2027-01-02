@@ -21,21 +21,28 @@ const saved = (c: Choice | null | undefined) => (c ? JSON.stringify(c) : null)
 export type About = { name?: string; personality?: string; instructions?: string; face?: Look | null; notices?: boolean; web?: boolean; browser?: boolean; commands?: Bot["commands"]; administers?: boolean; model?: Choice; taskModel?: Choice | null }
 /** What the texts were when the person began to change them. */
 export type Was = { personality?: string; instructions?: string }
-export type BotRow = Chosen & { id: string; n: number; name: string; chat: string; created: number; personality: string; instructions: string; shape: string | null; color: string | null; notices: number; web: number; browser: number | null; browsed: number; commands: Bot["commands"] | null; administers: number; task_model: string | null; picture: string | null; moves: number; picture_color: string | null }
+export type BotRow = Chosen & { id: string; n: number; name: string; chat: string; created: number; personality: string; instructions: string; shape: string | null; color: string | null; notices: number; web: number; browser: number | null; browsed: number; commands: Bot["commands"] | null; administers: number; task_model: string | null; place: number | null; picture: string | null; moves: number; picture_color: string | null }
 
 const rows = "SELECT b.*, c.id AS chat, p.id AS picture, p.moving IS NOT NULL AS moves, p.color AS picture_color FROM bots b JOIN chats c ON c.bot = b.id AND c.kind = 'bot-chat' LEFT JOIN bot_pictures p ON p.bot = b.id"
 export const botOf = (r: BotRow): Bot => ({
   id: r.id, n: r.n, name: r.name, model: choiceOf(r), chat: r.chat, created: r.created, personality: r.personality, instructions: r.instructions,
   face: r.shape === null ? null : { shape: r.shape, color: r.color } as Look, ...(r.picture === null ? {} : { picture: { id: r.picture, moves: r.moves === 1, ...(r.picture_color === null ? {} : { color: r.picture_color }) } }), notices: r.notices === 1, web: r.web === 1, browser: r.browser !== 0, commands: r.commands ?? "contained", administers: r.administers === 1,
-  ...(r.task_model === null ? {} : { taskModel: JSON.parse(r.task_model) as Choice }),
+  ...(r.task_model === null ? {} : { taskModel: JSON.parse(r.task_model) as Choice }), ...(r.place === null ? {} : { place: r.place }),
 })
 export function findBot(db: Db, bot: string): BotRow {
   const row = db.prepare(`${rows} WHERE b.id = ?`).get(bot) as BotRow | undefined
   if (!row) throw new NotFound()
   return row
 }
-/** The oldest first. */
-export const allBots = (db: Db): BotRow[] => db.prepare(`${rows} ORDER BY b.created, b.rowid`).all() as BotRow[]
+/** In the person's own order, and then the oldest first. */
+export const allBots = (db: Db): BotRow[] => db.prepare(`${rows} ORDER BY b.place IS NULL, b.place, b.created, b.rowid`).all() as BotRow[]
+/** Those that `order` doesn't name, such as one that another device just made, come after it as they stood. One that is gone is passed over. False if it changed nothing. */
+export function orderBots(db: Db, order: string[]): boolean {
+  const all = allBots(db), has = new Map(all.map((b) => [b.id, b])), put = db.prepare("UPDATE bots SET place = ?, n = ? WHERE id = ?")
+  const moved = [...new Set([...order.filter((id) => has.has(id)), ...has.keys()])].map((id, place) => ({ id, place })).filter(({ id, place }) => has.get(id)!.place !== place)
+  for (const { id, place } of moved) put.run(place, nextN(db), id)
+  return moved.length > 0
+}
 
 function nameOf(x: string): string {
   const name = x.normalize("NFC").trim()

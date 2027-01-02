@@ -193,7 +193,7 @@ test("what a bot asks first waits for a press, and says afterwards what was answ
   s.asks()
   const card = page.getByRole("group", { name: "Kiki asks first" })
   await expect(card.getByRole("button", { name: /^(For|Always|Don)/ })).toHaveText(["For this chat", "Always run exactly this", "Don’t run"])
-  await expect(answers(page).last()).toContainText("is waiting for your answer")
+  await expect(answers(page).last()).toContainText("Kiki is waiting for your answer")
   // Without an answer from Fenir, nothing is said to be allowed.
   await button(page, "For this chat").click()
   await expect(card.getByRole("alert").filter({ hasText: "Try again" })).toBeVisible()
