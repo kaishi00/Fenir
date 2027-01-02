@@ -185,3 +185,6 @@
 .ways li > :not(.pick) { margin: 0 10px 8px; }
 @media (forced-colors: active) { .ways [data-chosen] { outline: 2px solid Highlight; outline-offset: -2px; } }
 .scan { width: min(260px, 100%); border-radius: calc(8px * var(--k)); forced-color-adjust: none; }
+.at-home { display: grid; gap: 6px; }
+.at-home bdi { font-weight: 600; overflow-wrap: anywhere; user-select: all; }
+.part .switch[aria-disabled="true"] { opacity: 0.5; cursor: default; }

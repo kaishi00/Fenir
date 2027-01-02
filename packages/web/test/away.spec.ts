@@ -67,6 +67,28 @@ test("someone who isn't the owner reads how it is, and changes nothing", async (
   await expect(page.getByRole("radio")).toHaveCount(0)
 })
 
+test("the owner sees where a browser at home opens Fenir, and can let in only HTTPS from a page that has it", { tag: "@home.https" }, async ({ page, open }) => {
+  const away = { way: "home", key: "5e".repeat(32), relay: null, address: null, at: [], up: false, trouble: null, ready: false, home: ["http://192.168.1.20:8420"], onlyHttps: false }, sent: unknown[] = []
+  await page.route("**/v1/away", (r) => r.fulfill({ json: away }))
+  await page.route("**/v1/away/https", (r) => { sent.push(r.request().postDataJSON()); away.onlyHttps = r.request().postDataJSON().only; return r.fulfill({ json: away }) })
+  await open("away", page0)
+  const only = page.getByRole("switch", { name: "Only over HTTPS" })
+  await expect(page.getByText("http://192.168.1.20:8420", { exact: true })).toBeVisible()
+  await expect(only).toHaveAttribute("aria-disabled", "true") // this page has none
+  await only.click({ force: true })
+  expect(sent).toEqual([])
+
+  // It was turned on elsewhere, and can be taken back from wherever one still gets in.
+  away.onlyHttps = true
+  await page.reload()
+  await expect(only).toBeChecked()
+  await expect(page.getByText("http://192.168.1.20:8420", { exact: true })).toHaveCount(0)
+  await only.click()
+  await expect(only).not.toBeChecked()
+  await expect(page.getByText("Fenir opens without HTTPS in your home again.")).toBeVisible()
+  expect(sent).toEqual([{ only: false }])
+})
+
 /** What a camera reads from the page. */
 async function read(page: Page, code: Locator): Promise<string | undefined> {
   const png = `data:image/png;base64,${(await code.screenshot({ scale: "css" })).toString("base64")}`

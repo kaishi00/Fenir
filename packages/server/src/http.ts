@@ -8,6 +8,7 @@ import { openAccounts, type Accounts } from "./accounts.ts"
 import { asksOf, openAnswers, type Answers, type Tool } from "./answers.ts"
 import { openAdmin, type Admin } from "./admin.ts"
 import { openAway, type AwayOpen, type Options as AwayOptions } from "./away/open.ts"
+import { isLoopback } from "./at-home.ts"
 import { Wire } from "./away/wire.ts"
 import { askPerson, openApprovals, type Approvals } from "./approvals.ts"
 import { mayHand, openHanding, type HandingOf } from "./handing.ts"
@@ -111,6 +112,8 @@ export type Context = {
   phone: string | undefined
   /** `f` is called once the answer is with whoever asked. */
   arrived(f: () => void): void
+  /** It came over HTTPS, as what adds that says. */
+  https: boolean
   /** The secret, if a cookie brought it. */
   cookie: string | undefined
   /** Throws unless the browser says that one of Fenir's own pages sent this. */
@@ -165,7 +168,7 @@ async function read(req: http.IncomingMessage, { largest, as, arrives }: Route, 
 }
 
 /** `words`: a folder with a file for each language, if not the server's own. `web`: a folder of built files, the web app. `standin`: a model with canned answers. `providers`: where one is reached, if not at its own address. `claude`: how to start Claude Code, if not by its name. `transports`: more ways to tell a device something. `pushAt`: where else than at the browsers' services a push may go. `relayAt`: relays for iPhones that may be used although they have no HTTPS. `tools`: what a bot can do in a chat, made of what comes with the server, and of the long texts there. `otherMemory`: what a person's bots remember with in place of Fenir's own memory. `skills`: how a bot finds its skills, for a test of that. `own`: the home's own public addresses, as networks. `openAt`: an address and port that a bot may open although it is at home, which only a test's code gives. `newer`: what looks after updates, if this Fenir is a release. `away`: how it is reached from outside. `parallelAt`: where Parallel is, if not at its own address. `log`: what the server said, for a bot that may administer Fenir. */
-export function serve(server: Server, o: { words?: string; goneAfterMs?: number; newestAgainMs?: number; web?: string; people?: People; vm?: Pick<Vm, "onSay">; runnerAsks?: RunnerAsks; appAsks?: RunnerAsks; standin?: Asker; lookAgainMs?: number; providers?: Partial<Record<Provider, string>>; tryAgainMs?: number[]; claude?: string[]; lookEveryMs?: number; mostMissed?: number; lookUpEveryMs?: number; transports?: Transport[]; pushAt?: string[]; relayAt?: string[]; settleMs?: number; sendsMs?: number; againMs?: number; jobsAgainMs?: number; clockEveryMs?: number; readEveryMs?: number; sweepEveryMs?: number; now?: () => number; tools?: (own: Tool[], long: Long, approvals: Approvals, tasks: Tasks) => Tool[]; meaning?: MeaningOptions; hearing?: HearingOptions; otherMemory?: (a: Access) => OtherMemory | undefined; skills?: Tried; own?: () => string[]; openAt?: { address: string; port: number }; parallelAt?: string; searchMs?: number; atFirstMs?: number; newer?: Keeper; away?: AwayOptions; log?: Pick<Log, "read" | "gone"> } = {}): http.Server {
+export function serve(server: Server, o: { words?: string; goneAfterMs?: number; newestAgainMs?: number; web?: string; people?: People; vm?: Pick<Vm, "onSay">; runnerAsks?: RunnerAsks; appAsks?: RunnerAsks; standin?: Asker; lookAgainMs?: number; providers?: Partial<Record<Provider, string>>; tryAgainMs?: number[]; claude?: string[]; lookEveryMs?: number; mostMissed?: number; lookUpEveryMs?: number; transports?: Transport[]; pushAt?: string[]; relayAt?: string[]; settleMs?: number; sendsMs?: number; againMs?: number; jobsAgainMs?: number; clockEveryMs?: number; readEveryMs?: number; sweepEveryMs?: number; now?: () => number; tools?: (own: Tool[], long: Long, approvals: Approvals, tasks: Tasks) => Tool[]; meaning?: MeaningOptions; hearing?: HearingOptions; otherMemory?: (a: Access) => OtherMemory | undefined; skills?: Tried; own?: () => string[]; openAt?: { address: string; port: number }; parallelAt?: string; searchMs?: number; atFirstMs?: number; newer?: Keeper; away?: AwayOptions; itself?: (req: http.IncomingMessage) => boolean; log?: Pick<Log, "read" | "gone"> } = {}): http.Server {
   const words = openWords(o.words)
   const people = o.people ?? openPeople(server, o.now)
   const pairing = openPairing(server), commands = openCommands(server, { ...o, save: (a, x) => long.save(a, x), home: () => home(), key: (a, c, chat) => admin.keyFor(a, c, chat), far: (a, c, chat) => machines.refuses(a, c.machine!, levelOf(a, chat), () => approvals.allowed(a, chat, "machine", c.machine!.name) !== undefined || approvals.saidYesTo(a, c.id)), changed: (space) => chats.saved(space) }), runnerAsks = o.runnerAsks ?? openRunnerAsks(server), chatgpt = openChatGPT(server), claude = openClaude(server, o.claude)
@@ -226,7 +229,9 @@ export function serve(server: Server, o: { words?: string; goneAfterMs?: number;
     }, 100).unref()
   })
   const app = o.web === undefined ? undefined : files(o.web)
-  const away = openAway(server, people, (w) => { far.emit("connection", w) }, () => updates.tell("away"), o.away)
+  const away = openAway(server, people, (w) => { far.emit("connection", w) }, () => updates.tell("away"), { port: () => (web.address() as AddressInfo | null)?.port, ...o.away })
+  const overHttps = (req: http.IncomingMessage) => req.headers["x-forwarded-proto"] === "https"
+  const itself = o.itself ?? ((req: http.IncomingMessage) => isLoopback(req.socket.remoteAddress ?? ""))
 
   /** By what a request gives up on: the session it came from. */
   const working = new Map<AbortSignal, { session: string; end: () => void }>()
@@ -259,11 +264,10 @@ export function serve(server: Server, o: { words?: string; goneAfterMs?: number;
         const c: Omit<Context, "body"> = {
           server, people, commands, runnerAsks, appAsks, jobs, browser, work, machines, views, pairing, chatgpt, claude, chats, accounts, shares, models, pins, profile, updates, answers, tasks, handing, schedules, follows, wakes: { choose: wakes.choose, changed: (a) => changedFor(() => a) }, reader, memory, asks, approvals, kept, hearing, long, skills, saves, meaning, notices, push, phones, web: onWeb, pages, newer: o.newer, admin, bearer, away, phone, params, query, gone, now: o.now ?? Date.now, arrived, cookie, ownSite, session,
           lastEventId: req.headers["last-event-id"] as string | undefined, range: req.headers.range,
-          person: () => session().person,
+          person: () => session().person, https: overHttps(req),
           runner: () => pairing.checkSecret(bearer ?? "") ?? none(),
           setCookie(secret) {
-            const https = req.headers["x-forwarded-proto"] === "https"
-            headers["set-cookie"] = `fenir=${secret ?? ""}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${secret ? sessionSeconds : 0}${https ? "; Secure" : ""}`
+            headers["set-cookie"] = `fenir=${secret ?? ""}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${secret ? sessionSeconds : 0}${overHttps(req) ? "; Secure" : ""}`
           },
         }
         const said = await r.handler({ ...c, body: await read(req, r, c) })
@@ -282,7 +286,18 @@ export function serve(server: Server, o: { words?: string; goneAfterMs?: number;
   }
 
   const headersMs = o.away?.headersMs ?? 60_000
+  /** Says no to a browser without HTTPS, if the owner wants that. This computer itself always gets in, and so does an app, whose way is encrypted. */
+  function without(req: http.IncomingMessage, res: http.ServerResponse): boolean {
+    if (req.socket instanceof Wire || overHttps(req) || (itself(req) && req.headers["x-forwarded-proto"] === undefined)) return false
+    const { only, at } = away.https()
+    if (!only) return false
+    const to = req.url?.startsWith("/") ? req.url : "/", page = !/^\/v1(\/|$)/.test(to), why = words.inTheirs(req.headers["accept-language"], "This Fenir opens only over HTTPS. Use its address that starts with https://, or Fenir's app.")
+    if (page && at) res.writeHead(307, { location: at + to, "cache-control": "no-store" }).end()
+    else res.writeHead(403, { "content-type": page ? "text/plain; charset=utf-8" : "application/json", "cache-control": "no-store" }).end(page ? why : JSON.stringify({ error: why }))
+    return true
+  }
   const heard: http.RequestListener = async (req, res) => {
+    if (without(req, res)) return
     if (app && !(req.socket instanceof Wire) && await app(req, res)) return
     const gone = new AbortController()
     res.on("close", () => { gone.abort(); working.delete(gone.signal) }) // updates look at their session again and again, which puts them back

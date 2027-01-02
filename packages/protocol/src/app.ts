@@ -669,11 +669,12 @@ export const awayWays = ["fenir", "relay", "straight", "address", "home"] as con
  * How Fenir is reached from outside the home. `way`: through Fenir's own relay, through one of the owner's, with none, at an address of the
  * owner's own such as Tailscale's, or not at all, and null until the owner chose. `key`: who the server is, for the first three. `at`: where it
  * is reached straight. `up`: whether it can be reached that way now. `ready`: whether Fenir's own relay is there to choose.
+ * `home`: where a browser in the home opens it. `onlyHttps`: a browser gets in only over HTTPS, except on Fenir's own computer.
  */
-export type HowReached = { way: (typeof awayWays)[number] | null; key: string | null; relay: string | null; address: string | null; at: string[]; up: boolean; trouble: string | null; ready: boolean }
+export type HowReached = { way: (typeof awayWays)[number] | null; key: string | null; relay: string | null; address: string | null; at: string[]; up: boolean; trouble: string | null; ready: boolean; home: string[]; onlyHttps: boolean }
 export function parseAway(x: unknown): HowReached {
   const a = object(x, "away"), or = (k: "key" | "relay" | "address" | "trouble") => (a[k] === null ? null : text(a[k], k))
-  return { way: a.way === null ? null : oneOf(a.way, "way", awayWays), key: or("key"), relay: or("relay"), address: or("address"), at: list(a.at, "at", (y) => text(y, "address")), up: a.up === true, trouble: or("trouble"), ready: a.ready === true }
+  return { way: a.way === null ? null : oneOf(a.way, "way", awayWays), key: or("key"), relay: or("relay"), address: or("address"), at: list(a.at, "at", (y) => text(y, "address")), up: a.up === true, trouble: or("trouble"), ready: a.ready === true, home: a.home === undefined ? [] : list(a.home, "home", (y) => text(y, "address")), onlyHttps: a.onlyHttps === true }
 }
 
 /** Search by meaning, which the owner can turn on. `size`, `got`: of its download, in bytes. */

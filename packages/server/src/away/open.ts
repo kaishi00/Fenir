@@ -27,9 +27,13 @@ export type Options = {
   headersMs?: number
   /** When what didn't open is tried again, at first. Each time it waits twice as long, at most five minutes. */
   againMs?: number
+  /** The web's own port, which the encrypted way has too, or one of the next. So a firewall has to let in only those. */
+  port?: () => number | undefined
+  /** Where a browser in the home opens Fenir. */
+  home?: () => Promise<string[]>
 }
 /** As it is saved. `before`: relays that some phones still look for it at. */
-type Settings = { way: Way | null; relay: string | null; address: string | null; before: string[]; port: number | null }
+type Settings = { way: Way | null; relay: string | null; address: string | null; before: string[]; port: number | null; onlyHttps: boolean }
 // Only strangers are held back, whom anyone on the internet can be: what they open costs memory before anyone signed in.
 // QUIC wants a number for everyone. A request over it waits for another to end, and none is refused.
 const about = "away/key", goodbyeMs = 500, streamsOfUnknown = 4, streams = 1000, inside = "home"
@@ -45,7 +49,7 @@ function addressOf(typed: string | null | undefined, refusal: string, schemes: R
 /** `came`: is given each request's stream. `changed`: something here is another now. */
 export function openAway(server: Server, people: People, came: (w: Wire) => void, changed: () => void, o: Options = {}) {
   const { db } = server, bind = o.bind ?? binds
-  const set = (): Settings => ({ way: null, relay: null, address: null, before: [], port: null, ...JSON.parse(server.setting("away", () => "{}")) as Partial<Settings> })
+  const set = (): Settings => ({ way: null, relay: null, address: null, before: [], port: null, onlyHttps: false, ...JSON.parse(server.setting("away", () => "{}")) as Partial<Settings> })
   const save = (s: Partial<Settings>) => server.changeSetting("away", JSON.stringify({ ...set(), ...s }))
   /** By relay, "" without one, and `inside` for the home alone. */
   const ends = new Map<string, End>(), connections = new Set<{ c: Connection; phone: string; known: boolean; room: () => void }>()
@@ -81,6 +85,14 @@ export function openAway(server: Server, people: People, came: (w: Wire) => void
     try { return read(server.setting("away-key", make)) } catch { const next = make(); server.changeSetting("away-key", next); return read(next) }
   }
 
+  /** The one it had comes first, so that a phone without a relay still finds it. */
+  function ports(): number[] {
+    const had = set().port, web = o.port?.()
+    if (web === undefined) return had === null ? [] : [had]
+    const all = Array.from({ length: 10 }, (_, i) => web + i).filter((p) => p < 65536)
+    return had !== null && all.includes(had) ? [had, ...all.filter((p) => p !== had)] : all
+  }
+
   function connected(c: Connection): void {
     const phone = c.remoteId().toString(), one = { c, phone, known: people.knows(phone), room: () => {} }
     connections.add(one)
@@ -111,7 +123,7 @@ export function openAway(server: Server, people: People, came: (w: Wire) => void
       if (!running) return
       if (ends.has(relay)) { if (!i) trouble = null; continue }
       try {
-        const end = await bind({ secret: secret(), relay: relay === inside ? null : relay || null, port: i ? null : set().port, router: relay !== inside, near: relay === inside ? o.near ?? isNear : null, on: connected, changed: moved })
+        const end = await bind({ secret: secret(), relay: relay === inside ? null : relay || null, ports: i ? [] : ports(), router: relay !== inside, near: relay === inside ? o.near ?? isNear : null, on: connected, changed: moved })
         ends.set(relay, end)
         if (!running) return // whoever closed it looks next, and ends this one too
         if (!i) trouble = null
@@ -146,9 +158,10 @@ export function openAway(server: Server, people: People, came: (w: Wire) => void
     setTimeout(() => { if (!people.knows(phone)) for (const x of connections) if (x.phone === phone) x.c.close(1n, Buffer.from("signed out")) }, goodbyeMs).unref()
   })
 
-  function state(): HowReached {
+  async function state(): Promise<HowReached> {
+    const home = await o.home?.() ?? []
     const s = set(), relay = relayOf(s), main = mainOf(s), end = ends.get(main)
-    return { way: s.way, key: end?.key ?? null, relay, address: s.way === "address" ? s.address : null, at: end?.at() ?? [], up: main !== inside && (end?.up() ?? false), trouble, ready: o.relay !== undefined }
+    return { way: s.way, key: end?.key ?? null, relay, address: s.way === "address" ? s.address : null, at: end?.at() ?? [], up: main !== inside && (end?.up() ?? false), trouble, ready: o.relay !== undefined, home, onlyHttps: s.onlyHttps }
   }
 
   return {
@@ -157,6 +170,18 @@ export function openAway(server: Server, people: People, came: (w: Wire) => void
     /** Someone is signed in on this phone now. */
     knows(phone: string): void { for (const x of connections) if (x.phone === phone && !x.known) { x.known = true; x.room(); x.c.setMaxConcurrentBiStreams(BigInt(streams)) } },
     state,
+    /** Who this server is and where its encrypted way is open, for an app that someone typed the home's address in. */
+    here(): { key: string | null; port: number | null } { const end = ends.get(mainOf(set())); return { key: end?.key ?? null, port: end ? portOf(end.at()) : null } },
+    /** Whether a browser gets in only over HTTPS, and the owner's address that has it. */
+    https(): { only: boolean; at: string | null } { const s = set(); return { only: s.onlyHttps, at: s.way === "address" && s.address?.startsWith("https:") ? new URL(s.address).origin : null } },
+    /** `works`: the one who asks is there over HTTPS right now, so they aren't shut out by it. */
+    async changeHttps(person: string, only: boolean, works: boolean): Promise<HowReached> {
+      if (db.prepare("SELECT role FROM people WHERE id = ?").get(person)?.role !== "owner") throw new Refused("Only the owner can change how Fenir is reached.")
+      if (only && !works) throw new Refused("Open Fenir at its HTTPS address and turn this on there. That way you know that it works.")
+      save({ onlyHttps: only })
+      changed()
+      return state()
+    },
     /** An app, which finds Fenir by what `state` says, has that now. */
     told(app: Session, { relay }: HowReached): void {
       if (!running) return
