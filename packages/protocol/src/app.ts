@@ -721,6 +721,15 @@ export function parseTailscale(x: unknown): OverTailscale {
   return { can: t.can === true, on: t.on === true, address: or("address"), step: t.step === null ? null : oneOf(t.step, "step", tailscaleSteps), link, trouble: t.trouble === null ? null : oneOf(t.trouble, "trouble", tailscaleTroubles), problem: or("problem") }
 }
 
+/** What the first chat still offers to whoever set Fenir up. `chat`: that one, and null if there is nothing to offer. `tends`: whether a bot may look after Fenir. */
+export const offered = ["web", "phone", "away", "invite", "tends"] as const
+export type Welcome = { chat: string | null; left: (typeof offered)[number][] }
+export function parseWelcome(x: unknown): Welcome {
+  const w = object(x, "welcome")
+  // One that a newer server offers and this app doesn't know isn't shown.
+  return { chat: w.chat === null ? null : id(w.chat), left: list(w.left, "left", (y) => text(y, "offer")).flatMap((y) => offered.filter((o) => o === y)) }
+}
+
 /** Search by meaning, which the owner can turn on. `size`, `got`: of its download, in bytes. */
 export type MeaningState = { on: boolean; ready: boolean; size: number; got: number; problem?: string }
 export function parseMeaning(x: unknown): MeaningState {

@@ -256,6 +256,7 @@ export function serve(server: Server, o: { /** How many bytes are free on the di
 
   /** By what a request gives up on: the session it came from. */
   const working = new Map<AbortSignal, { session: string; end: () => void }>()
+  people.onSetUp(() => server.changeSetting("welcome", "on")) // routes/welcome.ts
   people.onEnd((s) => { for (const w of working.values()) if (w.session === s.id) w.end() })
 
   async function answer(req: http.IncomingMessage, stop: AbortController, arrived: (f: () => void) => void): Promise<[number, unknown, http.OutgoingHttpHeaders?]> {

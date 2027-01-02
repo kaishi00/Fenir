@@ -17,7 +17,16 @@ if [ -z "$node" ] && [ -f "$from/release.json" ]; then node=$from/node; fi
 [ "$(id -u)" -eq 0 ] || fail "Run this with sudo."
 [ -n "$node" ] || fail 'Usage: sudo sh scripts/setup/server.sh "$(command -v node)"'
 . "$from/scripts/setup/owner.sh"
+if [ -z "$owner" ] && [ "$system" = Linux ] && [ "$(id -u "${SUDO_USER:-root}")" -eq 0 ]; then
+  # There is only root, whose files a bot's commands never get. Nobody can sign in to this one, and it has no rights of its own.
+  owner=fenir-owner
+  ! id -u "$owner" >/dev/null 2>&1 || fail "This computer has an account $owner that isn't Fenir's. Rename or remove it, then run this again."
+  useradd --create-home --home-dir "/home/$owner" --user-group --shell /bin/bash "$owner"
+  which_owner >"$ours"
+  echo "Your bots' commands work here under an account of their own, $owner, and not as root."
+fi
 [ -n "$owner" ] && [ "$(id -u "$owner")" -ne 0 ] || fail "Run this with sudo from the account that Fenir's owner uses here, not from root."
+command -v sudo >/dev/null || fail "This needs sudo. Install it, then run this again."
 home=$(sudo -H -u "$owner" sh -c 'echo "$HOME"')
 case $node in /*) ;; *) node=$PWD/$node ;; esac
 cd / # the other accounts may not open the folder that this was started in
@@ -384,4 +393,7 @@ fi
 # One that the person looks after by another program stays as it is, and a failure here doesn't keep Fenir from running.
 sh "$app/scripts/setup/firewall.sh" open "$app/node" || echo "This computer's firewall couldn't be changed, so other devices may not reach Fenir." >&2
 echo "Fenir runs at $at"
-log | grep -e "Set-up code: " -e "Set it up at " | tail -n 2
+code=$(log | sed -n 's/.*Set-up code: //p' | tail -n 1)
+if [ -n "$code" ]; then
+  if [ -n "$web" ]; then echo; FENIR_CODE=$code "$app/node" "$app/packages/server/src/opens.ts" || echo "Set-up code: $code"; else echo "Set-up code: $code"; fi
+fi
