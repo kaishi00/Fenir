@@ -239,6 +239,30 @@ describe("a bot's browser moves", { skip: !linux && !inApp, timeout: 240_000, co
     assert.match(text, /dark \/\?a 86400000\/2\/3/)
   })
 
+  test("one doesn't close before what it would forget is written down", async (t) => {
+    const { here, dir } = await two(t), d = await filled(here)
+    assert.match(d.page!.text, /Hello Ana/)
+    const real = fs.writeFileSync, full = t.mock.method(fs, "writeFileSync", ((at: string, ...x: [never]) => { if (String(at).startsWith(dir) && /session/.test(String(at))) throw new Error("The disk is full"); return real(at, ...x) }) as never)
+    await assert.rejects(leave(here, "nova"), /disk is full/)
+    full.mock.restore()
+    assert.deepEqual(here.running(), ["nova"])
+    assert.match((await here.act("nova", "c1", { do: "read" })).page!.text, /Hello Ana/)
+    // Nor does its end write over that.
+    let tabs = ""
+    await here.leave("nova", async () => { tabs ||= fs.readFileSync(fs.globSync(path.join(dir, "**/tabs.json"))[0]!, "utf8") })
+    assert.match(tabs, /"step":"\/\?a"/)
+  })
+
+  test("a copy that broke off takes no room from the next", async (t) => {
+    const { there, to } = await two(t), data = pack({ cookies: [], chats: {}, sites: {} }), piece = (from: number, to: number) => there.bring("nova", 1, { size: data.length, from, data: data.subarray(from, to), secrets: [] })
+    await piece(0, 9)
+    const real = fs.statfsSync, half = () => fs.globSync(path.join(to, "**/coming.gz")).length > 0
+    t.mock.method(fs, "statfsSync", ((at: string) => { const s = real(at); return at.startsWith(to) ? { ...s, bsize: 4096, bavail: half() ? 1000 : 1 << 30 } : s }) as never)
+    await assert.rejects(piece(9, data.length), /no room/)
+    await piece(0, data.length)
+    assert.equal(there.epoch("nova"), 1)
+  })
+
   test("a browser that can't be read goes on as it is", { skip: inApp && "The file is only there on the server" }, async (t) => {
     const { here, dir } = await two(t)
     await go(here, "nova", "c1", at)

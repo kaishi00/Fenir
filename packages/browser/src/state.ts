@@ -291,6 +291,7 @@ export function openLedger(own: string) {
       else if (fs.statSync(coming, { throwIfNoEntry: false })?.size !== from) throw new Error("A piece is missing")
       fs.appendFileSync(coming, data)
     },
+    drops(): void { fs.rmSync(coming, { force: true }) },
     coming,
     /** What came takes the place of all that was here. It counts from `begins` on, also if this process ends before it is put in. */
     arrive({ like }: Rest, origins: string[]): void {

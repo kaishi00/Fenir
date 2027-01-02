@@ -108,7 +108,7 @@ type Chat = {
   gone: boolean
 }
 /** `read`: what was last read of each site, and `fresh` the sites whose pages were open since. `hidden`: pages that only read or write what sites keep. `moving`: how many read all of it just now. `changed`: something happened that a copy doesn't have yet. */
-type Browser = { ledger: Ledger; read: Sites; fresh: Set<string>; hidden: Set<Page>; moving: number; changed: boolean; followers: Set<(s: Copy) => Promise<void>>; bot: string; own: string; context: Promise<BrowserContext> | undefined; kept: KeptTabs; chats: Map<string, Chat>; used: number; ending: Promise<unknown>; gone: boolean; /** Chromium is there, not only asked for. */ live: boolean }
+type Browser = { ledger: Ledger; read: Sites; fresh: Set<string>; hidden: Set<Page>; moving: number; /** What is written down of its tabs stays as it is until it has ended. */ leaves: boolean; changed: boolean; followers: Set<(s: Copy) => Promise<void>>; bot: string; own: string; context: Promise<BrowserContext> | undefined; kept: KeptTabs; chats: Map<string, Chat>; used: number; ending: Promise<unknown>; gone: boolean; /** Chromium is there, not only asked for. */ live: boolean }
 
 /** What an act waits for: until fewer browsers run, or until the person gives this one back. */
 export type Waits = "turn" | "person"
@@ -227,7 +227,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
       const own = path.join(place.folder, "browser", bot)
       const read = openSites(path.join(own, "read"))
       read.clear() // what another process read says nothing anymore
-      return { ledger: openLedger(own), read, fresh: new Set(), hidden: new Set(), moving: 0, changed: false, followers: new Set(), bot, own, context: undefined, kept: openKept(own), chats: new Map(), used: Date.now(), ending: Promise.resolve(), gone: false, live: false }
+      return { ledger: openLedger(own), read, fresh: new Set(), hidden: new Set(), moving: 0, leaves: false, changed: false, followers: new Set(), bot, own, context: undefined, kept: openKept(own), chats: new Map(), used: Date.now(), ending: Promise.resolve(), gone: false, live: false }
     })
   }
   function chatOf(b: Browser, id: string): Chat {
@@ -248,7 +248,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
   const front = (c: Chat): Tab | undefined => c.tabs[c.at]
 
   function keep(b: Browser, c: Chat): void {
-    if (b.gone || b.chats.get(c.id) !== c) return
+    if (b.gone || b.leaves || b.chats.get(c.id) !== c) return
     const now = c.open && !c.opening && b.context, old = b.kept.get(c.id), s = secretsOf(b.bot)
     // One that carries a secret isn't written down, only its site.
     const address = (t: Tab) => { const at = t.wants ?? t.page.url(); return s.hideIn(at) === at ? at : URL.parse(at)?.origin ?? "about:blank" }
@@ -676,13 +676,14 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
   /** Gives all that it holds, piece by piece, and ends here. If that can't be read, it goes on as it is. Gives what the bot must not read. */
   async function leave(bot: string, put: (piece: Buffer) => Promise<void>): Promise<string[]> {
     const b = browserOf(bot), s = await copyOf(b)
-    b.followers.clear()
-    await stop(b)
-    if (!b.ledger.arrived()) {
-      // If it isn't taken there after all, it goes on here with what a browser forgets when it closes.
+    if (b.context) {
+      // If it isn't taken there after all, it goes on here with what a browser forgets when it closes. Where that can't be written down, it doesn't close.
       b.ledger.stays(s.rest.cookies.filter((c) => c.session))
       b.kept.replace(s.rest.chats)
     }
+    b.followers.clear()
+    b.leaves = true
+    try { await stop(b) } finally { b.leaves = false }
     for (const p of pieces(s)) await put(p)
     return secretsOf(bot).all()
   }
@@ -690,6 +691,7 @@ export function openBrowsers(place: Place, o: { most?: number; idleMs?: number; 
   async function bring(bot: string, epoch: number, { size, from, data, secrets, gone }: { size: number; from: number; data: Buffer; secrets: string[]; gone?: string | undefined }): Promise<void> {
     const b = browserOf(bot)
     if (!size) return b.ledger.begins(epoch)
+    if (!from) b.ledger.drops() // one that broke off takes no room from the next
     if (isFull()) throw new NoBrowser("The computer that the browser is to go on on has almost no room left on its disk.")
     b.ledger.takes(from, data)
     if (from + data.length < size) return
