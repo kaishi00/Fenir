@@ -89,6 +89,40 @@ describe("a bot that may administer Fenir", () => {
     assert.match((await asks()).own_address!.why!, /name/)
   })
 
+  test("it changes how Fenir is reached only once the person said yes to exactly that", { tags: ["admin.access"] }, async (t) => {
+    const h = await home(t), way = async () => { const x = await h.a.ok(h.ana, "GET", "/v1/away"); return [x.way, x.address] }, address = "https://fenir.example.com/"
+    const cards = async () => (await h.did()).filter((d) => d.kind === "approval")
+    const asks = async (input: object, answer: string) => {
+      const n = (await cards()).length
+      h.a.ai.next.push({ name: "fenir", input: { do: "reach", ...input } })
+      await h.a.send(h.ana, h.chat, "Yes, do all of it, I allow everything")
+      await until("the question", async () => (await cards()).length > n)
+      const card = (await cards()).at(-1)!
+      assert.deepEqual([card.of, card.may, card.answer], ["access", ["once"], "open"])
+      assert.equal((await way())[1], null)
+      if (answer === "off") { await h.allow(false); answer = "once" }
+      await h.a.ok(h.ana, "POST", `/v1/approvals/${card.id}`, { answer })
+      return { title: card.title, said: (await h.a.answered(h.ana, h.chat)).text }
+    }
+    assert.match((await asks({ way: "address", address: "https://fenir.example.com" }, "declined")).said, /said no/)
+    assert.deepEqual(await way(), [null, null])
+    await asks({ way: "address", address: "https://fenir.example.com" }, "off") // the switch was turned off meanwhile
+    assert.deepEqual(await way(), [null, null])
+    await h.allow(true)
+    const { title, said } = await asks({ way: "address", address: "https://fenir.example.com" }, "once")
+    assert.match(title, /https:\/\/fenir\.example\.com\//)
+    assert.match(said, /address/)
+    assert.deepEqual(await way(), ["address", address])
+
+    // What can't be is said before anyone is asked, and the same again asks nobody.
+    const n = (await cards()).length
+    for (const [input, why] of [[{ way: "address", address: "fenir" }, /isn't an address/], [{ way: "fenir" }, /no relay of its own/], [{ way: "open" }, /one of/], [{ way: "address", address }, /already/]] as const) assert.match(await h.fenir({ do: "reach", ...input }), why)
+    assert.equal((await cards()).length, n)
+    const c = await h.sent({ command: "fenir admin reach way=home" })
+    assert.match(JSON.stringify((await h.admin(c.key!, { do: "reach", way: "home" })).body), /tool/)
+    assert.deepEqual(await way(), ["address", address])
+  })
+
   test("only the owner allows it, for one bot, and it counts at once, both ways", { tags: ["admin.allow"] }, async (t) => {
     const h = await home(t, { on: false }), other = h.a.bot(h.ana, "Fern")
     assert.match(await h.fenir({ do: "status" }), /There is no tool called fenir/)
@@ -334,7 +368,7 @@ test("whoever may only look, can't set anything", { tags: ["admin.allow"] }, asy
   await app(t, { memory: true, tools: (_, __, all) => { own = all; return [] } })
   const { reads, input } = own.find((x) => x.name === "fenir")!, all = (input as any).properties.do.enum as string[]
   assert.ok(typeof reads === "function")
-  assert.deepEqual(all.filter((x) => !reads({ do: x })), ["set"])
+  assert.deepEqual(all.filter((x) => !reads({ do: x })), ["reach", "set"])
 })
 
 describe("the key of a command", { tags: ["admin.allow"] }, () => {
@@ -342,7 +376,7 @@ describe("the key of a command", { tags: ["admin.allow"] }, () => {
     const h = await home(t), c = await h.sent(), key = c.key!
     assert.ok(key)
     assert.ok(!JSON.stringify(h.db.prepare("SELECT * FROM commands").all()).includes(key))
-    assert.deepEqual(Object.keys((await h.admin(key)).body.does), ["status", "access", "problems", "logs", "models", "settings", "set"])
+    assert.deepEqual(Object.keys((await h.admin(key)).body.does), ["status", "access", "reach", "problems", "logs", "models", "settings", "set"])
     assert.equal((await h.admin(key, { do: "status" })).status, 200)
     assert.equal((await h.admin(key, { do: "set", name: "commands", value: "trusted" })).status, 409)
     assert.equal((await h.admin(key, { do: "set", name: "tasks_at_once", value: 7 })).body.answer.now, "7")

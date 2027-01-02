@@ -9,11 +9,12 @@
 import { randomUUID } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
-import { adminSettings, efforts, webServices, type Choice, type Command, type Did, type HowReached } from "@fenir/protocol"
+import { adminSettings, awayWays, efforts, webServices, type Choice, type Command, type Did, type HowReached } from "@fenir/protocol"
 import type { Accounts } from "./accounts.ts"
 import type { Tool } from "./answers.ts"
 import type { AwayOpen } from "./away/open.ts"
 import { tries } from "./away/tries.ts"
+import type { AskPerson, Said } from "./approvals.ts"
 import { addDid, type Chats } from "./chats.ts"
 import { Refused, type Commands } from "./commands.ts"
 import { worksFor } from "./handing.ts"
@@ -34,7 +35,7 @@ type Input = Record<string, unknown>
 /** Who asks: a bot, in an answer that is being written or through a command. `message`: that answer. The command of a scheduled check has none. */
 type Who = { a: Access; chat: string; bot: string; message: string | undefined }
 /** `room`: how many bytes whoever asks can take in. `check` throws once whoever asked is gone or may not administer Fenir any more, for just before something is saved that took a while. */
-type Until = { signal: AbortSignal; check: () => void; room: number }
+type Until = { signal: AbortSignal; check: () => void; room: number; ask?: (title: string, value: string) => Promise<Said> }
 type Setting = (typeof adminSettings)[number]
 
 const isOwner = (server: Server, a: Access) => server.db.prepare("SELECT role FROM people WHERE id = ?").get(a.person)?.role === "owner"
@@ -59,6 +60,14 @@ const reached: Record<NonNullable<HowReached["way"]>, string> = {
   straight: "Fenir's app reaches it with nothing in between, if the router lets it. Browsers reach it only at home.",
   address: "Browsers and the app reach it at an address that the owner takes care of, such as Tailscale's or a domain of their own.",
 }
+/** What the person reads before they say yes, after the bot's name. */
+const wishes = (way: NonNullable<HowReached["way"]>, at: string): string => ({
+  home: "wants Fenir to be reached only at home.",
+  fenir: "wants Fenir’s app to reach it from anywhere, through Fenir’s own relay.",
+  relay: `wants Fenir’s app to reach it from anywhere, through the relay at ${at}`,
+  straight: "wants Fenir’s app to reach it from anywhere, without a relay.",
+  address: `wants Fenir to be reached at ${at}`,
+})[way]
 const onlyBots = '"bot" is only for model, task_model and what begins with bot_.'
 /** For the shell that runs a bot's commands, which then reads nothing in it: PowerShell on Windows, Bash elsewhere. */
 export const quoted = (x: string, windows = process.platform === "win32") => `'${x.replaceAll("'", windows ? "''" : "'\\''")}'`
@@ -85,7 +94,7 @@ const yes = (x: unknown, what: string): boolean => (x === true || x === "true" ?
 /** That of a release. One that runs from its source has none. */
 const version = (): string => { try { return String(JSON.parse(fs.readFileSync(path.join(import.meta.dirname, "..", "..", "..", "release.json"), "utf8")).version) } catch { return "from its source" } }
 
-export function openAdmin(server: Server, chats: Chats, has: { commands: Pick<Commands, "connection" | "preparing">; accounts: Pick<Accounts, "list">; models: Models; reader: () => Pick<Reader, "model" | "choose">; pins: () => Pick<Pins, "used">; web: () => WebSettings; meaning: Meaning; updates: Updates; away: () => Pick<AwayOpen, "state" | "here">; tasks: Pick<Tasks, "list" | "allow" | "budget">; shares: Pick<Shares, "of" | "set">; left: (a: Access, chat: string) => number }, o: { log?: Pick<Log, "read" | "gone"> | undefined; now?: (() => number) | undefined } = {}) {
+export function openAdmin(server: Server, chats: Chats, has: { commands: Pick<Commands, "connection" | "preparing">; accounts: Pick<Accounts, "list">; models: Models; reader: () => Pick<Reader, "model" | "choose">; pins: () => Pick<Pins, "used">; web: () => WebSettings; meaning: Meaning; updates: Updates; away: () => Pick<AwayOpen, "state" | "checked" | "change">; tasks: Pick<Tasks, "list" | "allow" | "budget">; shares: Pick<Shares, "of" | "set">; left: (a: Access, chat: string) => number; asks: AskPerson }, o: { log?: Pick<Log, "read" | "gone"> | undefined; now?: (() => number) | undefined } = {}) {
   const now = o.now ?? Date.now, began = now(), iso = (at: unknown) => new Date(Number(at)).toISOString()
   const nameOf = (a: Access, c: Choice | { account: string; model: string } | null) => c === null ? "none" : `${c.account}/${c.model}${"effort" in c && c.effort ? `, effort ${c.effort}` : ""}${"fast" in c && c.fast ? ", fast" : ""}`
 
@@ -203,8 +212,25 @@ export function openAdmin(server: Server, chats: Chats, has: { commands: Pick<Co
           ...(s.address === null ? {} : { own_address: { address: s.address, ...await tries(s.address, s.key, signal) } }),
           ...(s.trouble === null ? {} : { trouble: s.trouble }),
           fenirs_relay: s.ready ? "It can be chosen." : "It isn't there yet.",
-          only_the_person: "The person chooses the way, in Settings, Remote access. Guide them there. Home alone is fine, too.",
+          next: "`reach` changes the way, and asks the person on a card. Home alone is fine, too. Whether browsers may come without HTTPS is theirs to change, in Settings, Remote access.",
         }
+      },
+    },
+    reach: {
+      says: "Changes how Fenir is reached from outside. The person is asked on a card first, and sees exactly what. It counts for everyone here",
+      takes: { way: `One of ${awayWays.join(", ")}. \`access\` says which one counts`, address: "For way address: Fenir's own, such as https://fenir.example.com. Something there has to pass requests on to it", relay: "For way relay: the address of the owner's relay" },
+      async run({ a }, input, { check, ask }) {
+        if (!ask) throw new Refused("The person is asked about this in the chat, so use the tool `fenir` for it, not a command.")
+        const way = awayWays.find((w) => w === input.way), address = maybe(input.address, "address"), relay = maybe(input.relay, "relay")
+        if (!way) throw new Refused(`"way" is one of ${awayWays.join(", ")}.`)
+        if ((address !== undefined && way !== "address") || (relay !== undefined && way !== "relay")) throw new Refused('"address" goes only with way address, and "relay" only with way relay.')
+        const to = has.away().checked(a.person, way, { ...(address === undefined ? {} : { address }), ...(relay === undefined ? {} : { relay }) }), is = await has.away().state(), at = (way === "address" ? to.address : way === "relay" ? to.relay : null) ?? null
+        if ((is.way ?? "home") === way && (way !== "address" || is.address === at) && (way !== "relay" || is.relay === at)) return { way, now: "It is reached that way already. `access` says whether it works." }
+        const said = await ask(wishes(way, at ?? ""), [way, ...(at === null ? [] : [at])].join(" "))
+        if (said !== "once") return { way: is.way ?? "home", now: said === "declined" ? "Nothing was changed: the person said no." : "Nothing was changed: nobody said yes." }
+        check() // the switch can have been turned off meanwhile
+        await has.away().change(a.person, way, { ...(way === "address" && at ? { address: at } : {}), ...(way === "relay" && at ? { relay: at } : {}) })
+        return { way, now: "The person said yes, and it is changed. `access` says whether it works." }
       },
     },
     problems: {
@@ -292,21 +318,22 @@ export function openAdmin(server: Server, chats: Chats, has: { commands: Pick<Co
   })
 
   /** `signal`: nobody waits for it any more. `still`: whether whoever asks may go on, beside the bot's switch. */
-  async function run(w: Who, input: Input, signal: AbortSignal, { still = () => true, room = Infinity }: { still?: () => boolean; room?: number } = {}): Promise<unknown> {
+  async function run(w: Who, input: Input, signal: AbortSignal, { still = () => true, room = Infinity, ask }: { still?: () => boolean; room?: number; ask?: NonNullable<Until["ask"]> } = {}): Promise<unknown> {
     const check = () => { signal.throwIfAborted(); if (!still() || !mayIn(server, w.a, w.chat)) throw new Refused(off) }
     check()
     const what = typeof input.do === "string" && Object.hasOwn(does, input.do) ? does[input.do]! : undefined
     if (!what) throw new Refused(`"do" is one of ${Object.keys(does).join(", ")}.`)
     const unknown = Object.keys(input).filter((k) => k !== "do" && !Object.hasOwn(what.takes, k) && input[k] !== null && input[k] !== "")
     if (unknown.length) throw new Refused(`\`${input.do as string}\` doesn't take ${unknown.map((k) => `"${k}"`).join(", ")}.`)
-    const said = await what.run(w, input, { signal, check, room })
-    if (input.do !== "set" && Buffer.byteLength(JSON.stringify(said)) > room + 300) throw new Refused(`That is more than there is room for in this answer. Ask ${input.do === "problems" ? "for less, with days or most" : input.do === "models" ? "for less, with words" : "again in the next answer"}, or run this, if you can run commands outside a box on Fenir's own computer: ${asCommand(input)}${input.do === "settings" ? "\nThe person can read it in the bot's profile, too." : ""}`)
+    const said = await what.run(w, input, { signal, check, room, ...(ask ? { ask } : {}) })
+    if (input.do !== "set" && input.do !== "reach" && Buffer.byteLength(JSON.stringify(said)) > room + 300) throw new Refused(`That is more than there is room for in this answer. Ask ${input.do === "problems" ? "for less, with days or most" : input.do === "models" ? "for less, with words" : "again in the next answer"}, or run this, if you can run commands outside a box on Fenir's own computer: ${asCommand(input)}${input.do === "settings" ? "\nThe person can read it in the bot's profile, too." : ""}`)
     return said
   }
   const botOf = (a: Access, chat: string) => chats.get(a, chat).bot
 
+  const changes = (what: unknown) => what === "set" || what === "reach"
   const tool: Tool = {
-    name: "fenir", outside: true, work: "too", acts: ({ do: what }) => (what === "set" ? "again" : false), watches: ({ do: what }) => what !== "set", reads: ({ do: what }) => what !== "set",
+    name: "fenir", outside: true, work: "too", acts: ({ do: what }) => (changes(what) ? "again" : false), watches: ({ do: what }) => !changes(what), reads: ({ do: what }) => !changes(what),
     description: "Looks after Fenir, the program you run in: how it is, what went wrong, its log and settings. Use it to find out why something in Fenir doesn't work, or when the person asks for a change to it. It can't change what you or others may do.",
     input: {
       type: "object", required: ["do"],
@@ -315,12 +342,15 @@ export function openAdmin(server: Server, chats: Chats, has: { commands: Pick<Co
         name: { type: "string", enum: [...adminSettings], description: "For set, and for settings to read one whole" }, value: { type: "string", description: "For set" }, bot: { type: "string", description: "For set and settings: another bot's name" },
         effort: { type: "string", description: "For set model" }, fast: { type: "boolean", description: "For set model" },
         lines: { type: "integer", description: "For logs" }, words: { type: "string", description: "For logs and models: only those with this" }, skip: { type: "integer", description: "For logs: how many of the last to leave out" }, days: { type: "integer", description: "For problems and shared_limit" }, most: { type: "integer", description: "For problems" },
+        way: { type: "string", enum: [...awayWays], description: "For reach" }, address: { type: "string", description: "For reach" }, relay: { type: "string", description: "For reach" },
         account: { type: "string", description: "For shared_limit" }, person: { type: "string", description: "For shared_limit" },
       },
     },
     there: (a, chat) => mayIn(server, a, chat),
     async run(a, chat, input, signal) {
-      const text = JSON.stringify(await run({ a, chat, bot: botOf(a, chat), message: writingIn(chats.open(a), chat) }, input, signal, { room: Math.max(0, has.left(a, chat)) * 3 }))
+      const bot = botOf(a, chat), message = writingIn(chats.open(a), chat)
+      const ask = message === undefined ? undefined : (title: string, value: string) => has.asks(a, chat, message, { of: "access", value, title: `${chats.bot(a, bot).name} ${title}`, may: ["once"] }, signal)
+      const text = JSON.stringify(await run({ a, chat, bot, message }, input, signal, { room: Math.max(0, has.left(a, chat)) * 3, ...(ask ? { ask } : {}) }))
       return { text: `<outside>\n${plain(text)}\n</outside>` } // a provider's words can be in it
     },
   }

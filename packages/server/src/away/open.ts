@@ -164,7 +164,22 @@ export function openAway(server: Server, people: People, came: (w: Wire) => void
     return { way: s.way, key: end?.key ?? null, relay, address: s.way === "address" ? s.address : null, at: end?.at() ?? [], up: main !== inside && (end?.up() ?? false), trouble, ready: o.relay !== undefined, home, onlyHttps: s.onlyHttps }
   }
 
+  /** What a change would save, or why it can't be. Nothing is changed. */
+  function checked(person: string, way: Way, given: { relay?: string; address?: string }): Partial<Settings> & { way: Way } {
+    if (db.prepare("SELECT role FROM people WHERE id = ?").get(person)?.role !== "owner") throw new Refused("Only the owner can change how Fenir is reached.")
+    if (way === "fenir" && !o.relay) throw new Refused("Fenir has no relay of its own yet.")
+    const typed: Partial<Settings> & { way: Way } = { way }
+    if (way === "relay") typed.relay = addressOf(given.relay, "That isn't an address for a relay. It looks like https://relay.example.com.", /^https?:$/)
+    if (way === "address") {
+      const refusal = "That isn't an address for Fenir. It looks like https://fenir.example.com, with nothing after the name."
+      typed.address = addressOf(given.address, refusal, /^https?:$/)
+      if (new URL(typed.address).pathname !== "/") throw new Refused(refusal) // the web app is only ever at the top of an address
+    }
+    return typed
+  }
+
   return {
+    checked,
     start(): Promise<void> { running = true; return again() },
     close(): Promise<void> { running = false; clearTimeout(soon); changed = () => {}; return again() },
     /** Someone is signed in on this phone now. */
@@ -190,15 +205,7 @@ export function openAway(server: Server, people: People, came: (w: Wire) => void
     },
     /** Says how it is then. */
     change(person: string, way: Way, given: { relay?: string; address?: string }): Promise<HowReached> {
-      if (db.prepare("SELECT role FROM people WHERE id = ?").get(person)?.role !== "owner") throw new Refused("Only the owner can change how Fenir is reached.")
-      if (way === "fenir" && !o.relay) throw new Refused("Fenir has no relay of its own yet.")
-      const typed: Partial<Settings> = { way }
-      if (way === "relay") typed.relay = addressOf(given.relay, "That isn't an address for a relay. It looks like https://relay.example.com.", /^https?:$/)
-      if (way === "address") {
-        const refusal = "That isn't an address for Fenir. It looks like https://fenir.example.com, with nothing after the name."
-        typed.address = addressOf(given.address, refusal, /^https?:$/)
-        if (new URL(typed.address).pathname !== "/") throw new Refused(refusal) // the web app is only ever at the top of an address
-      }
+      const typed = checked(person, way, given)
       const made = last.then(async () => {
         const was = set(), next: Settings = { ...was, ...typed }, [old, now] = [relayOf(was), relayOf(next)]
         next.before = now === null ? [] : [...new Set([...was.before, ...(old === null ? [] : [old])])].filter((r) => r !== now)

@@ -2,7 +2,7 @@
 
 Fenir's owner can let a bot of theirs look after Fenir itself: find out what is wrong, read the log and change settings. It is off for every bot until the owner turns on **Allow this bot to administer Fenir** in the bot's profile. The server checks that each time, along with the owner's role, so it counts at once in both directions. Nobody else in the house can turn it on for theirs, and a bot can't turn it on for itself or another. In work that one bot hands to another, both need it.
 
-It never asks for a yes each time. What a bot changed stands under its answer.
+It never asks for a yes each time, except before it changes how Fenir is reached from outside (`reach`): that can open Fenir to others or shut someone out, so the person sees exactly what would change. What a bot changed stands under its answer.
 
 ## What it can do
 
@@ -10,6 +10,7 @@ It never asks for a yes each time. What a bot changed stands under its answer.
 | --- | --- | --- |
 | `status` | Version, computers, model accounts, web search, disk, memory and work that is going on | |
 | `access` | How Fenir is reached at home and from outside, and whether the owner's own address leads to it. If not, what is in the way | |
+| `reach` | Changes how Fenir is reached from outside, once the person said yes on a card. Only with the tool, in a chat or task | `way` (`home`, `fenir`, `relay`, `straight` or `address`), `address`, `relay` |
 | `problems` | Answers and commands of the owner's bots that went wrong, and schedules whose runs failed, without the chats themselves. A provider's own words about an error can quote a little of one. A command that ended with an exit code other than 0 is one | `days`, `most` |
 | `logs` | The last lines of Fenir's own log | `lines`, `words`, `skip` (how many of the last ones to leave out) |
 | `models` | The models there are, and accounts whose list couldn't be read | `words` |
