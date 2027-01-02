@@ -165,8 +165,26 @@ test("the owner changes what is kept of each limit, down to nothing", { tag: "@m
   const kept = page.getByRole("radiogroup", { name: "Kept of each limit" })
   await expect(kept.getByRole("radio", { name: "20%" })).toBeChecked()
   await kept.getByRole("radio", { name: "Nothing" }).click()
+  await expect.poll(() => asked).toEqual([{ kept: 0 }])
   await expect(kept.getByRole("radio", { name: "Nothing" })).toBeChecked()
-  expect(asked).toEqual([{ kept: 0 }])
+  // Two arrows in a row, before the first is saved: the last one counts, and the focus is on it.
+  const go = Promise.withResolvers<void>()
+  await page.route("**/share", async (r) => { await go.promise; return r.fallback() })
+  await kept.getByRole("radio", { name: "Nothing" }).focus()
+  await page.keyboard.press("ArrowRight")
+  await page.keyboard.press("ArrowRight")
+  await expect(kept.getByRole("radio", { name: "20%" })).toBeFocused()
+  await expect(kept.getByRole("radio", { name: "20%" })).toBeChecked()
+  go.resolve()
+  await expect.poll(() => asked).toEqual([{ kept: 0 }, { kept: 10 }, { kept: 20 }])
+  await expect(kept.getByRole("radio", { name: "20%" })).toBeChecked()
+  // One whose answer never came may be saved or not, so what is shown can be chosen again.
+  await page.route("**/share", (r) => r.abort(), { times: 1 })
+  await kept.getByRole("radio", { name: "Nothing" }).click()
+  await expect(page.getByText("Whether it changed isn’t known yet.")).toBeVisible()
+  await kept.getByRole("radio", { name: "20%" }).click()
+  await expect.poll(() => asked.length).toBe(4)
+  expect(asked.at(-1)).toEqual({ kept: 20 })
 })
 
 test("someone else sees whose model it is, and when their limit opens again", { tag: "@models.shared" }, async ({ page, open }) => {

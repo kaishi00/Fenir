@@ -51,7 +51,8 @@ export function openShares(server: Server, now: () => number = Date.now): Shares
       if (on === false && (limits || fast !== undefined || kept !== undefined)) throw new Refused("How others use it can only be set while it is shared.")
       if (db.prepare("SELECT role FROM people WHERE id = ?").get(a.person)?.role !== "owner") throw new Refused("Only the owner can share a model.")
       if (on === undefined && !this.of(a, account)) throw new Refused("It isn't shared any more.")
-      if (kept !== undefined && (!Number.isInteger(kept) || kept < 0 || kept > 100)) throw new Refused("What is kept of a limit is 0 to 100 percent.")
+      // Never all of it: then no long chat could be shortened any more, however long it waits.
+      if (kept !== undefined && (!Number.isInteger(kept) || kept < 0 || kept > 90)) throw new Refused("What is kept of a limit is 0 to 90 percent.")
       if (limits) {
         const known = db.prepare("SELECT 1 FROM people WHERE id = ? AND id <> ?")
         if (new Set(limits.map((l) => l.person)).size !== limits.length || limits.some((l) => !known.get(l.person, a.person))) throw new Refused("A limit is for one other person in the house.")
@@ -84,7 +85,7 @@ export function openShares(server: Server, now: () => number = Date.now): Shares
           const uses = db.prepare(`SELECT started, ${spent} AS tokens FROM uses WHERE space = ? AND account = ? AND person = ? AND started > ? ORDER BY started`).all(owner.space, account, person, at - window) as { started: number; tokens: number }[]
           let left = uses.reduce((n, u) => n + u.tokens, 0)
           const kept = beside ? db.prepare("SELECT kept FROM shares WHERE space = ? AND account = ?").get(owner.space, account)!.kept as number : 0
-          if (kept && left + estimate > (1 - kept / 100) * limit.tokens) throw new Refused("Part of the limit on this model is kept for chats and tasks, and this would have used some of it.")
+          if (kept && (left + estimate) * 100 > (100 - kept) * limit.tokens) throw new Refused("Part of the limit on this model is kept for chats and tasks, and this would have used some of it.")
           if (left >= limit.tokens) {
             // It opens once enough of them are too long ago to count.
             const last = uses.find((u) => (left -= u.tokens) < limit.tokens)!

@@ -89,13 +89,14 @@ function Turn({ name, on: is, onAsk, onTurn, children }: { name: string; on: boo
 }
 /** How much of a limit Fenir leaves alone when nobody asked it for something. */
 function Kept({ percent, onSet }: { percent: number; onSet: (kept: number) => Promise<void> }) {
-  const [asked, setAsked] = useState<number>(), [problem, setProblem] = useState(""), now = asked ?? percent
+  const [asked, setAsked] = useState<number>(), [problem, setProblem] = useState(""), now = asked ?? percent, last = useRef(0)
   const all = [...new Set([0, 10, 20, 30, 50, percent])].sort((x, y) => x - y).map((n) => [String(n), n ? `${n}%` : "Nothing"] as const)
   async function set(kept: number) {
-    if (asked !== undefined || kept === percent) return
+    if (kept === now && !problem) return // after one whose answer never came, what is shown may not be what is saved
+    const n = ++last.current // each waits for the one before, and the last one counts
     setAsked(kept)
     setProblem("")
-    try { await onSet(kept) } catch (e) { setProblem(`${(e as Error).message} ${e instanceof NoAnswer ? "Whether it changed isn’t known yet." : "It stays as it was."}`) } finally { setAsked(undefined) }
+    try { await onSet(kept) } catch (e) { if (n === last.current) setProblem(`${(e as Error).message} ${e instanceof NoAnswer ? "Whether it changed isn’t known yet." : "It stays as it was."}`) } finally { if (n === last.current) setAsked(undefined) }
   }
   return <div><b>Kept for chats and tasks</b><p className="small muted">Fenir also uses this model by itself, to shorten long chats and remember what was said. It leaves this much of everyone’s limit alone then.</p>
     <Choice label="Kept of each limit" all={all} chosen={String(now)} onChoose={(n) => void set(Number(n))} /><p className="problem" role="alert">{problem}</p></div>

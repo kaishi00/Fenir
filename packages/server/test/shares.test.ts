@@ -84,7 +84,7 @@ describe("a shared model", { tags: ["models.shared"] }, () => {
     for (const [body, status] of [
       [{}, 400], [{ on: "yes" }, 400], [{ on: true, limits: [{ person: ben.person, tokens: 1.5, days: 1 }] }, 400], [{ on: true, limits: [{ person: ben.person, tokens: 0, days: 1 }] }, 409],
       [{ on: true, limits: [{ person: ben.person, tokens: 5, days: 0 }] }, 409], [{ on: true, limits: [{ person: ana.person, tokens: 5, days: 1 }] }, 409], [{ on: true, limits: [{ person: randomUUID(), tokens: 5, days: 1 }] }, 409],
-      [{ on: false, limits: [] }, 409], [{ on: false, fast: true }, 409], [{ on: true, fast: "yes" }, 400], [{ on: false, kept: 0 }, 409], [{ kept: 101 }, 409], [{ kept: "none" }, 400], [{ on: true, limits: [1, 2].map((days) => ({ person: ben.person, tokens: 5, days })) }, 409],
+      [{ on: false, limits: [] }, 409], [{ on: false, fast: true }, 409], [{ on: true, fast: "yes" }, 400], [{ on: false, kept: 0 }, 409], [{ kept: 91 }, 409], [{ kept: 100 }, 409], [{ kept: "none" }, 400], [{ on: true, limits: [1, 2].map((days) => ({ person: ben.person, tokens: 5, days })) }, 409],
     ] as const) assert.equal((await a.call(ana, "PUT", `${at}/share`, body)).status, status, JSON.stringify(body))
   })
 
@@ -130,7 +130,11 @@ describe("a shared model", { tags: ["models.shared"] }, () => {
     assert.deepEqual([goes(80, true), goes(81, true), goes(81, false)], [true, false, true])
     await a.ok(ana, "PUT", `${at}/share`, { kept: 50 })
     assert.deepEqual([goes(50, true), goes(51, true)], [true, false])
-    await a.ok(ana, "PUT", `${at}/share`, { kept: 0 })
+    await a.ok(ana, "PUT", `${at}/share`, { kept: 30, limits: [{ person: ben.person, tokens: 5130, days: 1 }] })
+    a.server.db.prepare("DELETE FROM uses").run()
+    assert.ok(!goes(3592, true) && goes(3591, true), "what fits exactly goes")
+    a.server.db.prepare("DELETE FROM uses").run()
+    await a.ok(ana, "PUT", `${at}/share`, { kept: 0, limits: [{ person: ben.person, tokens: 100, days: 1 }] })
     assert.deepEqual([goes(100, true), goes(101, true)], [true, true])
     assert.deepEqual(parseAccounts(await a.ok(ana, "GET", "/v1/accounts"))[0]!.share, { limits: [{ person: ben.person, tokens: 100, days: 1 }], fast: false, kept: 0 })
   })
