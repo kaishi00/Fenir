@@ -3,7 +3,7 @@
 import fs from "node:fs"
 import path from "node:path"
 import { setTimeout as pause } from "node:timers/promises"
-import { app, BrowserWindow, ipcMain, dialog, Menu, nativeImage, net, Notification, screen, session, shell, Tray, webContents, type MenuItemConstructorOptions, type WebContents } from "electron"
+import { app, BrowserWindow, ipcMain, dialog, Menu, nativeImage, nativeTheme, net, Notification, screen, session, shell, Tray, webContents, type MenuItemConstructorOptions, type WebContents } from "electron"
 import { find, leads, startOf, Untrusted } from "./address.ts"
 import { openBotBrowser, type BotBrowser } from "./browser.ts"
 import { openKept } from "./kept.ts"
@@ -75,26 +75,52 @@ function enter(to = kept.get().at): void {
   void window?.loadURL(to).catch(() => {}) // did-fail-load tells of it
 }
 
-function open(): void {
+/** The window's own buttons, over whatever the page has there. A Mac draws its own. */
+const buttons = (dark: boolean) => (mac ? true : { color: "#00000000", symbolColor: dark ? "#080b14" : "#eef2ff" })
+/** Whether they lie over the page in this window. */
+let over = true
+function mark(dark: boolean): void { const how = buttons(dark); if (over && typeof how === "object") window?.setTitleBarOverlay(how) }
+/** A Fenir from before its pages knew of these buttons has its own up there. It gets a window with a title bar of its own, now and from the next start on. */
+async function fits(w: BrowserWindow): Promise<void> {
+  const c = w.webContents
+  if (isFirst(c)) return
+  const plain = !await c.executeJavaScript('!!document.querySelector("meta[name=fenir-top]")')
+  if (w !== window || isFirst(c)) return // it shows something else by now
+  if (plain !== !!kept.get().plain) try { kept.set({ plain }) } catch { /* then it is found out again the next time */ }
+  if (!plain || !over) return // one with a title bar stays as it is until the next start, since a new one would lose what is open in it
+  const at = c.getURL(), shown = w.isVisible()
+  remember(w)
+  window = undefined
+  open(at, true, shown)
+  w.destroy()
+}
+function remember(w: BrowserWindow): void { try { kept.set({ window: { ...w.getNormalBounds(), large: w.isMaximized() } }) } catch { /* then it opens as it did before */ } }
+nativeTheme.on("updated", () => { if (isFirst(window?.webContents)) mark(!nativeTheme.shouldUseDarkColors) })
+
+function open(to?: string, plain = kept.get().plain === true, seen = true): void {
+  over = !plain
   const { window: was } = kept.get(), on = was?.x !== undefined && was.y !== undefined && screen.getAllDisplays().some(({ workArea: a }) => was.x! < a.x + a.width - 80 && was.x! + was.width > a.x + 80 && was.y! >= a.y - 20 && was.y! < a.y + a.height - 80)
   const w = window = new BrowserWindow({
     width: was?.width ?? 1280, height: was?.height ?? 820, ...(on ? { x: was!.x!, y: was!.y! } : {}), minWidth: 360, minHeight: 480, show: false, backgroundColor: "#080b14", title: "Fenir", icon, autoHideMenuBar: true,
+    // The page goes up to the top edge, and the system's buttons lie over it (title-bar.css in packages/web).
+    ...(over ? { titleBarStyle: "hidden", titleBarOverlay: buttons(!nativeTheme.shouldUseDarkColors) } : {}),
     webPreferences: { partition: "persist:fenir", preload: path.join(here, "preload.cjs"), sandbox: true, contextIsolation: true },
   })
   let own = false
   if (was?.large) w.maximize()
-  w.once("ready-to-show", () => w.show())
+  if (seen) w.once("ready-to-show", () => w.show())
   w.on("close", (e) => {
-    try { kept.set({ window: { ...w.getNormalBounds(), large: w.isMaximized() } }) } catch { /* then it opens as it did before */ }
+    remember(w)
     if (ending) return
     // Its page stays as it is, so it is there at once the next time.
     e.preventDefault()
     void rest(w)
     if (!kept.get().told && Notification.isSupported()) { try { kept.set({ told: true }) } catch { /* then it is said again */ } new Notification({ title: "Fenir is still running", body: mac ? "You find it in the menu bar, and quit it there." : "You find it beside the clock, and quit it there." }).show() }
   })
-  w.on("closed", () => { window = undefined })
+  w.on("closed", () => { if (w === window) window = undefined })
   for (const e of ["show", "hide", "minimize", "restore"] as const) w.on(e as "show", () => browser?.lay())
   w.webContents.on("did-start-navigation", (e) => { if (e.isMainFrame && !e.isSameDocument) browser?.hide() })
+  w.webContents.on("dom-ready", () => void fits(w).catch(() => {})) // it can be gone by then
   w.webContents.on("did-finish-load", () => { if (!isFirst(w.webContents)) browser?.connect() })
   // A server that is starting or a proxy in front of it can answer with a page of an error.
   w.webContents.on("did-navigate", (_, to, code) => {
@@ -102,10 +128,11 @@ function open(): void {
     // Back never leads to the app's own page, or to a Fenir from before.
     const leaves = own
     own = to.startsWith("file:")
+    if (own) mark(!nativeTheme.shouldUseDarkColors) // Fenir's page says it itself
     if (leaves && !own) w.webContents.navigationHistory.clear()
   })
   w.webContents.on("did-fail-load", (_, code, _why, _url, isMain) => { if (isMain && code !== -3) ask(true) }) // -3: another page came instead
-  enter()
+  enter(to)
 }
 
 /** Only Fenir's pages are shown here. Everything else is for the computer's own browser. The bots' pages go by rules of their own, in pages.ts. */
@@ -140,6 +167,9 @@ ipcMain.handle("connect", async (e, typed: unknown): Promise<boolean | "untruste
   } finally { if (mine === turn && waits) wait() } // it came to nothing, and the page still says that it opens by itself
 })
 
+ipcMain.on("marks", (e, dark: unknown) => {
+  if (window && e.sender === window.webContents && e.senderFrame === e.sender.mainFrame && !isFirst(e.sender)) mark(dark === true)
+})
 /** What Fenir's page says about a bot's browser. */
 ipcMain.handle("browser", (e, x: unknown) => {
   if (!window || e.sender !== window.webContents || e.senderFrame !== e.sender.mainFrame || leads(e.senderFrame?.url ?? "", kept.get().at) !== "fenir") return

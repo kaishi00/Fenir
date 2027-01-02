@@ -96,6 +96,8 @@ export type Bot = {
   administers: boolean
   /** What its tasks use. Left out: the model of the chat that each belongs to. */
   taskModel?: Choice
+  /** Where it stands among the person's own, if they ever moved one. Those without come after, the oldest first. */
+  place?: number
 }
 export const commandLevels = ["off", "contained", "ask", "trusted"] as const
 /** `color`: the one a person picked. Null: what its picture, its drawing or its letter brings. */
@@ -373,7 +375,7 @@ export function parseBot(x: unknown): Bot {
   return {
     id: id(b.id), n: integer(b.n, "n"), name: text(b.name, "name"), model: b.model === null ? null : parseChosen(b.model), chat: id(b.chat, "chat"), created: b.created === undefined ? 0 : integer(b.created, "created"),
     personality: like(b.personality), instructions: like(b.instructions), face: parseFace(b.face), ...pictureIn(b.picture), notices: b.notices !== false, web: b.web !== false, browser: b.browser === true, commands: commandLevels.find((l) => l === b.commands) ?? "off", administers: b.administers === true,
-    ...(b.taskModel ? { taskModel: parseChosen(b.taskModel) } : {}),
+    ...(b.taskModel ? { taskModel: parseChosen(b.taskModel) } : {}), ...(b.place === undefined ? {} : { place: integer(b.place, "place") }),
   }
 }
 /** Nothing if there is none, or it says something that only a newer app knows. */
