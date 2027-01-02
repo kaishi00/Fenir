@@ -119,12 +119,13 @@ test("a request is saved before it is sent, and what came is there after a resta
   assert.deepEqual(requests(a, ana).map((r) => [r.state, r.counted, r.input]), [["sent", "unknown", null], ["sent", "unknown", null]])
   await until("it to be saved along the way", () => a.server.space(a.server.access(ana.person, ana.space)).prepare("SELECT 1 FROM messages WHERE chat = ? AND state = 'writing' AND length(text) > 20").get(half))
   await a.stop()
+  a.ai.means["hang"] = "say Here"
   await a.start()
   const [q, h] = [await a.answered(ana, quiet), await a.answered(ana, half)]
-  assert.deepEqual([q.state, q.count!.kind, h.state, h.count!.kind], ["interrupted", "unknown", "interrupted", "estimated"])
-  assert.match(h.text, /^word word word /)
-  assert.deepEqual(requests(a, ana).map((r) => r.state), ["lost", "lost"])
-  assert.equal(a.ai.asked.length, 2)
+  assert.deepEqual([q.state, q.text, h.state, h.text], ["done", "Here", "done", "word ".repeat(200)])
+  // What the lost ones cost stays, as far as anybody knows it.
+  assert.deepEqual(requests(a, ana).map((r) => [r.state, r.counted]).sort(), [["done", "final"], ["done", "final"], ["lost", "estimated"], ["lost", "unknown"]])
+  assert.equal(a.ai.asked.length, 4)
 })
 
 test("a chat's messages come 50 at a time", async (t) => {

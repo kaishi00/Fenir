@@ -78,8 +78,10 @@ export const answers = (page: Page) => chat(page).getByRole("article")
 export async function lists(page: Page) {
   if (page.viewportSize()!.width > 760) return page.getByRole("navigation", { name: "Main" })
   const back = page.getByRole("link", { name: "Back to the chats" })
+  const chats = page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Chats" })
+  await back.or(chats).first().waitFor() // a page that only just opened has neither yet
   if (await back.isVisible()) await back.click()
-  else if (new URL(page.url()).pathname !== "/chats") await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Chats" }).click()
+  else if (new URL(page.url()).pathname !== "/chats") await chats.click()
   return page.getByRole("main")
 }
 /** Picks from a menu, such as the one for the bot. */

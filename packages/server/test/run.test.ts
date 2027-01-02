@@ -183,8 +183,8 @@ describe("a bot that runs commands", () => {
       await until("it to be sent", async () => (id = (await h.sync([])).run[0]?.id ?? "") !== "")
       await runs()
       const code = `f-${id.slice(0, 8)}`
-      await h.a.answered(h.ana, h.chat)
       for (let n = 0; n < times; n++) {
+        await h.a.answered(h.ana, h.chat) // the one before goes on by itself after the restart
         await h.use({ code, minutes: 30 })
         await until("it to wait", async () => (await h.a.messages(h.ana, h.chat)).at(-1)!.from === "model" && h.a.db(h.ana).prepare("SELECT 1 FROM parts WHERE result IS NULL AND started IS NOT NULL").get() !== undefined)
         await h.restart()
@@ -268,7 +268,7 @@ describe("a bot that runs commands", () => {
     })
 
     test("one whose end nobody knows, and one that is over, are said to be that", async (t) => {
-      const h = await waits(t), again = async () => { await h.use({ code: h.code, minutes: 30 }); await until("it to wait", () => h.a.db(h.ana).prepare("SELECT 1 FROM parts WHERE result IS NULL AND started IS NOT NULL").get() !== undefined) }
+      const h = await waits(t), again = async () => { await h.a.answered(h.ana, h.chat); await h.use({ code: h.code, minutes: 30 }); await until("it to wait", () => h.a.db(h.ana).prepare("SELECT 1 FROM parts WHERE result IS NULL AND started IS NOT NULL").get() !== undefined) }
       for (const [outcome, says, cut] of [[{ kind: "ended", exitCode: 3 }, /^Fenir was restarted\. That ended only this wait, and not the command, which has ended by now/, "over"], [{ kind: "unknown", why: "holder-lost" }, /^Fenir was restarted, and nobody knows how the command ended\. Don't run it again before you found out/, "unknown"]] as const) {
         await again()
         await h.a.stop()
@@ -411,10 +411,13 @@ describe("a bot that asks before each command", () => {
     const q = await h.open()
     await h.restart()
     assert.equal((await h.open()).id, q.id)
-    assert.equal(h.count(), 0)
+    h.a.db(h.ana).prepare("UPDATE messages SET starts = 2 WHERE state = 'writing'").run()
+    const asked = (await h.a.messages(h.ana, h.chat)).at(-1)!
+    assert.deepEqual([asked.from === "model" && asked.state, asked.from === "model" && asked.problem, h.count()], ["writing", undefined, 0])
     assert.deepEqual(await Promise.all([h.say(q, "once"), h.say(q, "always")]), ["once", "once"])
-    await until("the bot to go on", async () => (await h.a.messages(h.ana, h.chat)).filter((m) => m.from === "model").length === 2)
-    await h.a.answered(h.ana, h.chat)
+    const went = await h.a.answered(h.ana, h.chat)
+    assert.deepEqual([went.id, went.state, (await h.a.messages(h.ana, h.chat)).length], [asked.id, "done", 2], "the same answer goes on")
+    assert.equal(h.a.db(h.ana).prepare("SELECT starts FROM messages WHERE id = ?").get(asked.id)!.starts, 0, "what ran got it further")
     const code = /The person allowed it, and it runs now\. To see how it went, call this with the code (f-[0-9a-f]{8})/.exec(JSON.stringify(h.a.ai.asked.at(-1)!.messages))![1]
     assert.match(await h.run({ code }), /^exit 0\n<outside>\nover/)
     assert.equal(h.count(), 1)
@@ -428,6 +431,13 @@ describe("a bot that asks before each command", () => {
     await h.a.answered(h.ana, h.chat)
     assert.equal(await h.say(second, "once"), "withdrawn")
     assert.match(JSON.stringify(h.a.ai.asked.at(-1)!.messages), /wrote something instead of a yes/)
+    // And so does a stop.
+    await h.use({ command: tally(h.tally) })
+    const third = await h.open()
+    await h.restart()
+    await h.a.ok(h.ana, "POST", `/v1/chats/${h.chat}/stop`, { message: (await h.a.messages(h.ana, h.chat)).at(-1)!.id })
+    assert.equal(await h.say(third, "once"), "withdrawn")
+    assert.equal((await h.a.answered(h.ana, h.chat)).state, "stopped")
     assert.equal(h.count(), 1)
   })
 })
