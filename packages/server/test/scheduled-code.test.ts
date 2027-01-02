@@ -132,6 +132,41 @@ describe("scheduled tasks that change code", { tags: ["schedule.code"] }, () => 
     assert.deepEqual([on.job!.also, now.job!.also, now.wants?.set?.job?.also], [undefined, undefined, [other]])
   })
 
+  test("what the person allows for a follow-up counts for what comes of that one, and what they take away there doesn't any more", async (t) => {
+    const h = await setup(t), { a, ana, chat } = h, garden = path.join(path.dirname(h.dir), "garden"), other = randomUUID(), follow = randomUUID()
+    fs.mkdirSync(garden)
+    g(garden, "init", "-q", "-b", "main"); g(garden, "commit", "-q", "--allow-empty", "-m", "Begin")
+    await a.ok(ana, "POST", "/v1/repositories", { id: other, folder: garden, setup: "", files: [] })
+    const act = "Look again later if the list still misses a tea", words = "Say which tea is missing from the list"
+    await h.set({ act })
+    await a.ok(ana, "POST", "/v1/schedules", { id: follow, bot: h.bot.id, chat, words, at: "2030-01-06T07:00", repeat: { unit: "day", every: 1 }, job: { title: "Tidy the tea again", repository: h.repository, act } })
+    a.db(ana).prepare("UPDATE schedules SET parent = ? WHERE id = ?").run(h.id, follow)
+    const quote = "what follows from Tidy the tea again may work in garden too"
+    a.ai.next.push([{ name: "reminder", input: { do: "change", code: `r-${follow.slice(0, 8)}`, quote, task: { also: ["garden"] } } }] as never)
+    await a.send(ana, chat, `Please change it, ${quote}`)
+    await a.answered(ana, chat)
+    const one = async (id: string) => (await h.all()).find((s) => s.id === id)!
+    assert.deepEqual([(await one(follow)).job!.also, (await one(h.id)).job!.also, a.db(ana).prepare("SELECT parent FROM schedules WHERE id = ?").get(follow)!.parent], [[other], undefined, h.id])
+    const { ask } = a.ai
+    let at: string | undefined
+    a.ai.ask = async (r) => {
+      if (!at || r.system.includes("# The task") || !r.tools.some((x) => x.name === "reminder")) return ask(r)
+      const input = { do: "set", at, text: "Say which tea is still missing from the list", task: { title: "Tidy the tea once more", repository: "garden" } }
+      at = undefined
+      return { text: "", calls: [{ id: randomUUID(), name: "reminder", input }], tokens: { input: 20, output: 5, cached: 0 }, cut: false, kept: "{}" }
+    }
+    const acts = async (when: string) => {
+      const before = (await a.messages(ana, h.bot.chat)).length
+      at = when
+      await a.ok(ana, "POST", `/v1/schedules/${follow}/turn`, { what: "try" })
+      await until("the bot's answer", async () => { const all = await a.messages(ana, h.bot.chat), last = all.at(-1); return at === undefined && all.length > before && last?.from === "model" && last.state === "done" })
+      return (await h.all()).filter((s) => s.id !== h.id && s.id !== follow).map((s) => [s.job!.repository, s.state])
+    }
+    assert.deepEqual(await acts("2030-01-08T09:00"), [[other, "on"]])
+    a.db(ana).prepare("UPDATE schedules SET job = json_remove(job, '$.also') WHERE id = ?").run(follow)
+    assert.deepEqual(await acts("2030-01-09T09:00"), [[other, "on"]], "no other one")
+  })
+
   test("another person's repository is never one where what follows may work", { tags: ["household.isolation"] }, async (t) => {
     const h = await setup(t), { a, ana } = h, ben = a.person("Ben"), theirs = randomUUID(), name = "garden"
     a.db(ben).prepare("INSERT INTO repositories (id, name, address, base, remote, setup, sites, files, created) VALUES (?, ?, 'https://example.org/garden', 'main', 'https://example.org/garden', '', '[]', '[]', 1)").run(theirs, name)

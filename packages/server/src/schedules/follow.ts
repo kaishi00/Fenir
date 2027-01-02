@@ -77,11 +77,11 @@ export function covers(db: Db, aim: Aim, about: string[], least: string[] = [], 
   const all = wanted(db, aim)
   return vouches(all, about, much) && (!least.length || vouches(all, least, 0))
 }
-/** The repositories that what follows may work in: those that it and what it came from work in, and those that the person allowed besides. */
+/** The repositories that what follows may work in: those that it and what it came from work in, and those that it says besides, which is what its page shows. Only the person adds to these, and a follow-up begins with them. */
 export function worksIn(db: Db, { schedule }: Aim): string[] {
   if (schedule === undefined) return []
   const up = upFrom(db, schedule), jobOf = (id: string) => JSON.parse(db.prepare("SELECT coalesce(agreed -> 'job', job) AS job FROM schedules WHERE id = ?").get(id)!.job as string ?? "null") as Planned["job"]
-  return [...up.map((r) => jobOf(r.id)?.repository), ...(up.length ? jobOf(up.at(-1)!.id)?.also ?? [] : [])].filter((r) => r !== undefined)
+  return [...up.map((r) => jobOf(r.id)?.repository), ...(jobOf(schedule)?.also ?? [])].filter((r) => r !== undefined)
 }
 /** Which of several this is for: the one that says the most of it. */
 export const closest = (db: Db, aims: Aim[], about: string): Aim | undefined => [1, 2 / 3, part].flatMap((much) => aims.filter((x) => covers(db, x, [about], [], much)))[0]
