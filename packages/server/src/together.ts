@@ -1,7 +1,7 @@
 // Which task waits for which, and what holds for all that a bot started for one thing. Only this
 // file writes who waits, so every wait goes through the same look for a circle, whatever it is for.
 // Nothing here answers or lets anything run: that is in tasks.ts. All of it is in the caller's transaction.
-import type { Between, Group, Step, Task } from "@fenir/protocol"
+import type { Between, Came, Card, Group, Step, Task } from "@fenir/protocol"
 import { titleFor } from "./chats.ts"
 import { Refused } from "./commands.ts"
 import { idleMost } from "./loops.ts"
@@ -155,7 +155,9 @@ export const isSingle = "(g.next = '' AND (SELECT count(*) FROM tasks t JOIN cha
 /** Whether the bot has read what came of all of them in the answer that started them, and had nothing else to do with it. Then it has said so there. Whoever stopped one knows that. */
 const hasRead = `(next = '' AND EXISTS (SELECT 1 FROM messages WHERE id = g.id AND state = 'done') AND NOT EXISTS (SELECT 1 FROM tasks t JOIN chats c ON c.id = t.chat WHERE t.together = g.id AND c.parent = g.chat AND t.state <> 'stopped'
   AND NOT EXISTS (SELECT 1 FROM parts WHERE message = g.id AND name = 'tasks' AND result LIKE '%t-' || substr(t.chat, 1, 8) || ' ' || t.state || ':%It said last, %')))`
-type Tell = { id: string; chat: string; next: string; early: number; idle: number }
+type Apart = NonNullable<Extract<Card, { kind: "then" }>["apart"]>[number]
+/** `wants`: what the bot wanted to do once all have ended, as far as it wasn't asked to do that yet. */
+type Tell = { id: string; chat: string; wants: string; early: number; idle: number }
 /**
  * The next group whose bot hears of it, once: nothing in it is open any more. Or something failed that the bot wanted to hear of at once while others go on.
  * Undefined if there is none. What the bot is told has to be saved before the next one is asked for.
@@ -163,12 +165,27 @@ type Tell = { id: string; chat: string; next: string; early: number; idle: numbe
 export function toTell(db: Db, now: number): Tell | undefined {
   const failed = "together = g.id AND hurry = 1 AND state IN ('failed', 'partly')"
   db.prepare(`UPDATE together AS g SET told = ? WHERE ${canTell} AND NOT EXISTS (${open}) AND ${hasRead}`).run(now)
-  const g = db.prepare(`SELECT id, chat, next, EXISTS (${open}) AS early FROM together g WHERE ${canTell} AND (NOT EXISTS (${open}) OR EXISTS (SELECT 1 FROM tasks WHERE ${failed})) ORDER BY early, rowid LIMIT 1`).get() as Omit<Tell, "idle"> | undefined
+  const g = db.prepare(`SELECT id, chat, wants, EXISTS (${open}) AS early FROM together g WHERE ${canTell} AND (NOT EXISTS (${open}) OR EXISTS (SELECT 1 FROM tasks WHERE ${failed})) ORDER BY early, rowid LIMIT 1`).get() as Omit<Tell, "idle"> | undefined
   if (!g) return undefined
-  if (!g.early) db.prepare("UPDATE together SET told = ? WHERE id = ?").run(now, g.id)
+  if (!g.early) db.prepare("UPDATE together SET told = ?, wants = '' WHERE id = ?").run(now, g.id)
   const idle = idleOf(db, g)
   db.prepare("UPDATE tasks SET hurry = 0 WHERE together = ? AND state IN ('failed', 'partly')").run(g.id) // it hears of those now
   return { ...g, idle }
+}
+
+/**
+ * Those of a group as its bot is told of them now. They stay one group as long as the bot goes on by itself, since what they may use and the rounds that bring nothing
+ * count together. So it says which of them the bot knows from the time before.
+ */
+export function toldNow(db: Db, g: { id: string; chat: string }, all: Came[], apart: Apart[]): { tasks: Came[]; apart: Apart[] } {
+  const last = db.prepare("SELECT rowid AS row, card FROM messages WHERE chat = ? AND sender = 'fenir' AND card ->> 'kind' = 'then' AND card ->> 'group' = ? AND card ->> 'early' IS NULL ORDER BY rowid DESC LIMIT 1").get(g.chat, g.id) as { row: number; card: string } | undefined
+  if (!last) return { tasks: all, apart }
+  const was = JSON.parse(last.card) as { tasks: Came[]; apart?: Apart[] }, said = db.prepare("SELECT 1 FROM messages WHERE chat = ? AND rowid > ? AND sender = 'fenir' AND card ->> 'kind' = 'task' AND card ->> 'task' = ? LIMIT 1")
+  const tasks = all.map((t): Came => {
+    const had = was.tasks.find((x) => x.task === t.task)
+    return had ? { ...t, known: had.state === t.state && had.why === t.why && had.can === t.can && !said.get(g.chat, last.row, t.task) ? "same" : "again" } : t
+  }), same = new Set(tasks.flatMap((t) => (t.known === "same" ? [t.task] : []))), pair = (x: Apart) => [...x.tasks].sort().join()
+  return { tasks, apart: apart.filter((x) => !(x.tasks.every((t) => same.has(t)) && was.apart?.some((y) => pair(x) === pair(y)))) }
 }
 
 /** All that a task was, and what it waited for, for the person. */

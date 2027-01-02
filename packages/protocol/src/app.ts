@@ -182,7 +182,7 @@ export type Resulted = { kind: "result"; schedule: string | null; for: string; a
 /** A reminder came. `schedule`: null once that is gone. `due`: when it was meant for, on a clock in `zone`. `more` and `done`: see Coming. `again`: it had been put off. */
 export type Reminded = { kind: "reminder"; schedule: string | null; due: number; zone: string; more: number; done: number | null; again: boolean }
 /** How a task came out, or what it waits for, when that was said. `task`: null once it is deleted. `files`: what it made, only in the chat that it belongs to. */
-export type Came = { task: string | null; title: string; state: Task["state"]; why: Task["why"]; /** See Task. Only for a bot that goes on. */ can?: true; files?: Extract<Did, { kind: "made" }>[] }
+export type Came = { task: string | null; title: string; state: Task["state"]; why: Task["why"]; /** See Task. Only for a bot that goes on. */ can?: true; /** In "then": the bot was told of it before, and since then it is the "same", or it went on "again". */ known?: "same" | "again"; files?: Extract<Did, { kind: "made" }>[] }
 /** No two in a chat have the same `created`, so it orders them. */
 export type Message = { id: string; chat: string; n: number; created: number; text: string } & (
   /** `files`: what they added to it. `skills`: those that the person picked for it. `name`: null once one isn't available any more. */
@@ -471,7 +471,7 @@ export function parseDid(x: unknown): Did | undefined {
 
 function parseCame(x: unknown): Came {
   const c = object(x, "task")
-  return { task: c.task === null ? null : id(c.task, "task"), title: text(c.title, "title"), state: oneOf(c.state, "state", taskStates), why: reasons.find((r) => r === c.why) ?? null, ...(c.can === true ? { can: true as const } : {}), ...(c.files === undefined ? {} : { files: list(c.files, "files", parseDid).filter((d) => d?.kind === "made") }) }
+  return { task: c.task === null ? null : id(c.task, "task"), title: text(c.title, "title"), state: oneOf(c.state, "state", taskStates), why: reasons.find((r) => r === c.why) ?? null, ...(c.can === true ? { can: true as const } : {}), ...(c.known === "same" || c.known === "again" ? { known: c.known } : {}), ...(c.files === undefined ? {} : { files: list(c.files, "files", parseDid).filter((d) => d?.kind === "made") }) }
 }
 function parseApart(x: unknown): { tasks: [string, string]; files: string[] } {
   const c = object(x, "apart"), [one, other] = list(c.tasks, "tasks", (x) => id(x, "task"))

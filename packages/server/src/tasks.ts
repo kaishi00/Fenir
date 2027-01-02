@@ -22,7 +22,7 @@ import { handOn } from "./kept/told.ts"
 import { handFiles, handText, worksFor } from "./handing.ts"
 import { nameTo, unreadable } from "./long/store.ts"
 import { came, stuck } from "./loops.ts"
-import { anew, askedAtRest, atLimit, beforeIt, begun, blocks, canBegin, circle, goOnNow, groupOf, groupRow, hasAsked, historyOf, isSingle, isUsedUp, leftOpen, questionsTo, readBy, ready, repair, settle, tellAgain, toldIn, toTell, usedInGroup, waitAgain, waitFor, waitNoMore } from "./together.ts"
+import { anew, askedAtRest, atLimit, beforeIt, begun, blocks, canBegin, circle, goOnNow, groupOf, groupRow, hasAsked, historyOf, isSingle, isUsedUp, leftOpen, questionsTo, readBy, ready, repair, settle, tellAgain, toldIn, toldNow, toTell, usedInGroup, waitAgain, waitFor, waitNoMore } from "./together.ts"
 import { takenIn, usedByTask } from "./tokens.ts"
 import { lastWords, turnsOf } from "./turns.ts"
 import { hold as holdWaiting } from "./waiting.ts"
@@ -321,11 +321,11 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
   /** Tells the bot once when all that it started together have ended, however they did, and before that if something failed that it can't wait with. While it answers it can still start more. */
   function tellBots(db: Db): void {
     for (let g = toTell(db, now()); g; g = toTell(db, now())) {
-      const { id, chat, next, early, idle } = g
+      const { id, chat, wants, early, idle } = g
       const all = db.prepare("SELECT t.chat AS task, c.title, t.state, t.why FROM tasks t JOIN chats c ON c.id = t.chat WHERE t.together = ? AND c.parent = ? ORDER BY t.nr").all(id, chat).map((t) => ({ ...t, ...(t.why === "before" && canBegin(db, t.task as string) ? { can: true } : {}) })) as unknown as Came[]
-      const said = early ? [] : aboutFinished(db, id), apart = early ? [] : apartIn(db, id)
+      const said = early ? [] : aboutFinished(db, id), { tasks, apart } = toldNow(db, g, all, early ? [] : apartIn(db, id))
       for (const m of db.prepare("SELECT card ->> 'task' AS task, text FROM messages WHERE id IN (SELECT value FROM json_each(?))").all(JSON.stringify(said))) nameTo(db, m.task as string, chat, m.text as string)
-      if (all.length) fenirSays(db, chat, { kind: "then", group: id, tasks: all, ...(early ? { early: true } : {}), ...(idle ? { idle } : {}), ...(said.length ? { said } : {}), ...(apart.length ? { apart } : {}) } satisfies Card, { now: now(), wakes: true, text: next, outside: db.prepare("SELECT 1 FROM messages WHERE outside > 0 AND id IN (SELECT value FROM json_each(?)) LIMIT 1").get(JSON.stringify([id, ...said])) !== undefined })
+      if (all.length) fenirSays(db, chat, { kind: "then", group: id, tasks, ...(early ? { early: true } : {}), ...(idle ? { idle } : {}), ...(said.length ? { said } : {}), ...(apart.length ? { apart } : {}) } satisfies Card, { now: now(), wakes: true, text: wants, outside: db.prepare("SELECT 1 FROM messages WHERE outside > 0 AND id IN (SELECT value FROM json_each(?)) LIMIT 1").get(JSON.stringify([id, ...said])) !== undefined })
     }
   }
   /** Wakes those that were asked something while their work doesn't go on, as far as there is a place, or says that they don't answer. */
@@ -472,7 +472,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     if (o.skills?.length) answers?.pick(db, o.id, said, o.skills)
     if (o.asked) handOn(db, o.from, o.asked, said)
     // A single one that its bot only says something about is one on its own. With a second one the limit for all of them counts.
-    if (o.next && db.prepare("INSERT INTO together (id, chat, next, most) VALUES (?1, ?2, ?3, ?4) ON CONFLICT DO UPDATE SET told = NULL, next = CASE WHEN instr(next, ?3) THEN next WHEN next = '' THEN ?3 ELSE next || char(10) || ?3 END RETURNING own, most").get({ 1: o.next.together, 2: o.from, 3: o.next.what, 4: o.next.what ? limits.together : limits.one })!.own === 0
+    if (o.next && db.prepare("INSERT INTO together (id, chat, next, wants, most) VALUES (?1, ?2, ?3, ?3, ?4) ON CONFLICT DO UPDATE SET told = NULL, wants = CASE WHEN instr(wants, ?3) THEN wants WHEN wants = '' THEN ?3 ELSE wants || char(10) || ?3 END, next = CASE WHEN instr(next, ?3) THEN next WHEN next = '' THEN ?3 ELSE next || char(10) || ?3 END RETURNING own, most").get({ 1: o.next.together, 2: o.from, 3: o.next.what, 4: o.next.what ? limits.together : limits.one })!.own === 0
       && db.prepare("SELECT 1 FROM tasks WHERE together = ? LIMIT 1").get(o.next.together)) limitAll(db, o.next.together, limits.together, false)
     const after = [...new Set(o.next?.after ?? [])]
     db.prepare("INSERT INTO tasks (chat, asked, state, why, most, own, began, together, hurry, giver) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(o.id, JSON.stringify(o.asked ?? [said]), after.length ? "waiting" : "queued", after.length ? "others" : null, most, Number(o.most !== undefined), created, o.next?.together ?? (lead ? db.prepare("SELECT together FROM tasks WHERE chat = ?").get(o.from)!.together! : null), Number(o.next?.hurry ?? false), giver)
