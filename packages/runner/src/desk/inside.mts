@@ -79,8 +79,6 @@ function save(at: string, text: string): void {
 type Asked = Record<string, unknown>
 /** Files that are being handed over, by the number they were opened with. */
 const handing = new Map<number, { fd: number; size: number }>()
-/** What a file is called in the folder until it is whole. One of that name among the temporary files says that it was put there by this, so nothing else is ever taken for it. */
-const coming = ".fenir-coming-"
 /** Whether two files of the same size hold the same. */
 function sameIn(one: string, other: string): boolean {
   const open: number[] = []
@@ -153,9 +151,9 @@ const does: Record<string, (x: Asked) => unknown> = {
     return { bytes: part.toString("base64", 0, fs.readSync(f.fd, part, 0, part.length, Number(x.from))) }
   },
   handed(x) { const f = handing.get(Number(x.id)); handing.delete(Number(x.id)); if (f) fs.closeSync(f.fd); return {} },
-  /** One part of a file that its person gave the bot. With the last one it gets its place, never that of another file. Gives how it is called here, and whether it was here already. */
+  /** One part of a file that its person gave the bot. With the last one it gets its place, never that of another file. Gives how it is called here, and whether it was here already. `half`: what it is called until it is whole. `left`: those of earlier ones that ended in between. */
   bring(x) {
-    const from = path.join(temporary, String(x.file)), half = `${coming}${randomUUID()}`, aside = path.join(work, half), name = String(x.name)
+    const from = path.join(temporary, String(x.file)), aside = path.join(work, String(x.half)), name = String(x.name)
     if (x.end === true) { fs.rmSync(from, { force: true }); return {} }
     fs.writeFileSync(from, Buffer.from(String(x.bytes), "base64"), { flag: x.from === 0 ? "wx" : "a" })
     const size = fs.statSync(from).size
@@ -173,11 +171,10 @@ const does: Record<string, (x: Asked) => unknown> = {
           try { fs.writeSync(list, `\n/${as.replace(/[\\*?[\] ]/g, "\\$&")}\n`) } finally { fs.closeSync(list) }
         }
         // All of it or nothing has that name, also if this ends in between.
-        for (const left of fs.readdirSync(temporary)) if (left.startsWith(coming)) { fs.rmSync(path.join(work, left), { force: true }); fs.rmSync(path.join(temporary, left), { force: true }) }
-        if (fs.lstatSync(aside, { throwIfNoEntry: false })) throw new No("This couldn't be put there. Ask again")
-        fs.writeFileSync(path.join(temporary, half), "")
+        for (const left of x.left as string[]) fs.rmSync(path.join(work, left), { force: true })
+        fs.closeSync(fs.openSync(aside, "wx"))
         made = true
-        fs.copyFileSync(from, aside, fs.constants.COPYFILE_EXCL)
+        fs.copyFileSync(from, aside)
         try { fs.linkSync(aside, at) } catch (e) {
           if ((e as NodeJS.ErrnoException).code === "EEXIST") throw e
           if (fs.lstatSync(at, { throwIfNoEntry: false })) throw e
@@ -185,7 +182,7 @@ const does: Record<string, (x: Asked) => unknown> = {
         }
         return { name: as, had: false }
       }
-    } finally { for (const f of made ? [from, aside, path.join(temporary, half)] : [from]) fs.rmSync(f, { force: true }) }
+    } finally { for (const f of made ? [from, aside] : [from]) fs.rmSync(f, { force: true }) }
   },
   async search(x) {
     const files = typeof x.files === "string" && x.files ? [`:(glob)${x.files.includes("/") ? x.files : `**/${x.files}`}`] : []

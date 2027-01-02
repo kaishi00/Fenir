@@ -2,6 +2,7 @@
 // a bot gives its person, puts one there that the person gave the bot, and removes the folder of a deleted chat, with what
 // this computer noted about its commands.
 import { execFile, spawn } from "node:child_process"
+import { randomUUID } from "node:crypto"
 import { once } from "node:events"
 import fs from "node:fs"
 import path from "node:path"
@@ -134,11 +135,19 @@ export function openJobs(o: { dir: string; records: Records; endMs?: number; des
     if (clearing.has(key(space, job))) throw new CantDo("Its folder is being cleared")
     await fs.promises.mkdir(work, { recursive: true, mode: 0o700 })
     if (!o.desks || !(await fs.promises.lstat(work)).isDirectory()) throw new CantDo("This chat has no folder here")
-    const what = { do: "bring", file: w.file, name, from: integer(w.from, "from"), size: integer(w.size, "size"), bytes: typeof w.bytes === "string" ? w.bytes : "", end: w.end === true }
-    try { return await o.desks.ask(space, job, what, signal) } catch (e) {
+    // Written down where no command reaches, so that only what this put into the folder is ever taken out of it again.
+    const note = path.join(folder, "coming.json"), noted = (): string[] => { try { return JSON.parse(fs.readFileSync(note, "utf8")) as string[] } catch { return [] } }
+    const keep = (all: string[]) => { if (all.length) fs.writeFileSync(note, JSON.stringify(all), { mode: 0o600 }); else fs.rmSync(note, { force: true }) }
+    const left = noted(), half = `.fenir-coming-${randomUUID()}`, bytes = typeof w.bytes === "string" ? w.bytes : "", what = { do: "bring", file: w.file, name, from: integer(w.from, "from"), size: integer(w.size, "size"), bytes, end: w.end === true, half, left }
+    const last = !what.end && what.from + Buffer.byteLength(bytes, "base64") === what.size
+    if (last) keep([...left, half])
+    const got = await o.desks.ask(space, job, what, signal).catch(async (e) => {
       if (!(e instanceof NoBox) || onlyInBoxes(o.dir) || records.open().some((id) => records.command(id).level === "contained")) throw e
       return await askHere(folder, what, signal)
-    }
+    })
+    if (last && !(got as { had?: boolean }).had) keep(noted().filter((n) => n !== half && !left.includes(n)))
+    else if (last) keep(noted().filter((n) => n !== half)) // nothing was put there, so what was left still is
+    return got
   }
 
   const doing: Doing = async (space, what, { signal, part }) => {
