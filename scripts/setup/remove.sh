@@ -67,8 +67,8 @@ else
   if dscl . -read /Users/_fenir >/dev/null 2>&1; then dscl . -delete /Users/_fenir; fi
   if dscl . -read /Groups/_fenir >/dev/null 2>&1; then dscl . -delete /Groups/_fenir; fi
 fi
-forget
 # The one that server.sh made where there was only root, also if Fenir worked for another one since. Nobody signs in to it, and all in it came from bots.
 if [ -n "$made" ]; then gone -U fenir-owner; userdel -r fenir-owner 2>/dev/null || ! id -u fenir-owner >/dev/null 2>&1 || fail "The account fenir-owner couldn't be removed. Run this again."; rm -f "$ours"
 elif [ "$owner" = fenir-owner ]; then echo "The account fenir-owner was changed since Fenir made it, so it and its home folder stay."; fi
+forget
 echo "Fenir is removed, with everyone's chats and files."

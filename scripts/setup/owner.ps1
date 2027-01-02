@@ -19,4 +19,9 @@ function Set-InPath($folder, [bool]$in) {
   # Windows tells its programs of a change only this way. There is none of that name.
   [Environment]::SetEnvironmentVariable('FENIR_NONE', $null, 'Machine')
 }
+# The one that runs right now, as in `fenir remove`, can't be deleted, but moved away.
+function Clear-Command($it) {
+  if (-not (Test-Path $it)) { return }
+  try { Remove-Item -Force $it } catch { Move-Item -Force $it (Join-Path $env:SystemRoot "Temp\fenir-$([guid]::NewGuid()).exe") }
+}
 function Get-Home($sid) { (Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$sid" -ErrorAction SilentlyContinue).ProfileImagePath }

@@ -1,4 +1,4 @@
-# The command `fenir` on Windows, which server.ps1 puts in the PATH. All that it says is in $words.
+# The command `fenir` on Windows, which fenir.exe (fenir.cs) starts. All that it says is in $words.
 # What opens everyone's data asks for an administrator's approval, and then goes on in a window of its own.
 $ErrorActionPreference = 'Stop'
 $app = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
@@ -34,12 +34,13 @@ function Stop-With($why) { [Console]::Error.WriteLine($why); exit 1 }
 function Get-Version { $release = Join-Path $app 'release.json'; if (Test-Path $release) { (Get-Content -Raw $release | ConvertFrom-Json).version } else { $words.source } }
 function Get-House { try { Invoke-RestMethod -TimeoutSec 5 "$at/v1/house" } catch { } }
 
-$asked, $rest = $args
+# From fenir.exe, or from here as the part that was approved, which keeps its window until what it says was read. What was typed
+# comes as letters and digits only, one word to a line, so that none of it becomes something else on the way.
+$how, $typed = $args
+if ($how -cnotin 'typed', 'approved' -or @($typed).Count -ne 1) { Stop-With $words.help }
+$approved = $how -ceq 'approved'
+$asked, $rest = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($typed)).Split("`n") | Where-Object { $_ }
 $rest = @($rest | Where-Object { $null -ne $_ })
-# The part that was approved. It keeps its window until what it says was read. What was typed comes along as letters and digits
-# only, so that no name becomes another one on the way.
-$approved = $rest.Count -eq 2 -and $rest[0] -ceq '--approved'
-if ($approved) { $rest = @([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($rest[1])).Split("`n") | Where-Object { $_ }) }
 function Invoke-AsAdministrator([scriptblock]$do) {
   $me = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
   if ($me.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
@@ -49,9 +50,7 @@ function Invoke-AsAdministrator([scriptblock]$do) {
     if ($approved) { Read-Host $words.close | Out-Null }
     exit $code
   }
-  # Never empty, or it wouldn't arrive.
-  $typed = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("$($rest -join "`n")`n"))
-  try { $part = Start-Process powershell.exe -Verb RunAs -Wait -PassThru -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" $asked --approved $typed" } catch { Stop-With $words.asked }
+  try { $part = Start-Process (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') -Verb RunAs -Wait -PassThru -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" approved $typed" } catch { Stop-With $words.asked }
   exit $part.ExitCode
 }
 

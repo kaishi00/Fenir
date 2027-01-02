@@ -120,19 +120,8 @@ if ($Part -eq 'release') {
   # The command `fenir`, as a new window finds it.
   $bin = Join-Path $env:ProgramFiles 'Fenir\bin'
   if ([Environment]::GetEnvironmentVariable('Path', 'Machine').Split(';') -notcontains $bin) { throw "New windows don't find the command fenir." }
-  $env:PATH = "$env:PATH;$bin"
-  function Ask { $ErrorActionPreference = 'Continue'; $said = "$(& cmd.exe /d /c fenir @args 2>&1)"; $script:ended = $LASTEXITCODE; $said }
-  if ((Ask status) -notmatch 'Fenir 0\.0\.1 runs at' -or $ended) { throw 'fenir status says something else.' }
-  if ((Ask code) -notmatch 'set up already' -or $ended) { throw 'fenir code says something else.' }
-  if ((Ask password Nobody Here) -notmatch 'Nobody here is called Nobody Here' -or -not $ended) { throw 'fenir password found someone who is not there.' }
-  $who = @(node -e "const { DatabaseSync } = require('node:sqlite'); console.log(new DatabaseSync(process.argv[1], { readOnly: true }).prepare('SELECT id FROM people LIMIT 1').get().id)" "$env:ProgramData\Fenir\server.db")[-1]
-  $new = Ask password $who
-  if ($new -notmatch 'can choose a new password.*/join#\S+' -or $ended) { throw "fenir password gave no link: $new" }
-  # As the part that a person approves, which waits for Enter at its end.
-  $typed = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("$who`n"))
-  $new = & { $ErrorActionPreference = 'Continue'; "$('' | & cmd.exe /d /c fenir password --approved $typed 2>&1)" }
-  if ($new -notmatch 'can choose a new password.*/join#\S+' -or $LASTEXITCODE) { throw "The approved part of fenir password gave no link: $new" }
-  if (-not (Ask nonsense) -or -not $ended) { throw 'fenir took what it does not know.' }
+  node scripts/stage4/fenir-command.ts (Join-Path $bin 'fenir.exe')
+  if ($LASTEXITCODE) { throw 'The command fenir does something else.' }
   node scripts/stage4/try-update.ts go release\fenir-0.0.1-windows-x64 $env:TEMP
   if ($LASTEXITCODE) { throw 'Updating by itself failed.' }
   for ($i = 0; "$(powercfg /requests)" -notmatch 'SYSTEM:\s*\[PROCESS\][^\[]*powershell\.exe'; $i++) {
@@ -140,7 +129,7 @@ if ($Part -eq 'release') {
     Start-Sleep 1
   }
   'While Fenir runs, the computer stays awake.'
-  if ((Ask status) -notmatch 'Fenir 0\.0\.7 runs at' -or $ended) { throw 'The command fenir is still the one of the version before.' }
+  if ("$(& (Join-Path $bin 'fenir.exe') status)" -notmatch 'Fenir 0\.0\.7 runs at') { throw 'The command fenir is still the one of the version before.' }
   Remove-It -Data
   if ([Environment]::GetEnvironmentVariable('Path', 'Machine').Split(';') -contains $bin) { throw 'The PATH still has the command fenir.' }
   if (Get-ScheduledTask -TaskPath '\Fenir\' -ErrorAction SilentlyContinue) { throw 'A task is still there.' }

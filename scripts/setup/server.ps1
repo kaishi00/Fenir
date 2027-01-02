@@ -204,11 +204,20 @@ function Install-Fenir {
 
   if (-not (Test-Answers)) { throw "Fenir didn't start.`n$((Get-Content $log -Tail 20 -ErrorAction SilentlyContinue) -join "`n")" }
   Remove-Item -Force $trying -ErrorAction SilentlyContinue
-  # Only now, so that it is never one of a version that doesn't run. On one line, since `fenir remove` takes this file away while it is read.
+  # Only now, so that it is never one of a version that doesn't run.
   $bin = Join-Path $programs 'bin'
-  New-Item -ItemType Directory -Force $bin | Out-Null
-  [IO.File]::WriteAllText((Join-Path $bin 'fenir.cmd'), "@powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"%~dp0..\$(Split-Path -Leaf $app)\scripts\setup\fenir.ps1`" %* & exit /b`r`n")
-  try { Set-InPath $bin $true } catch { "The command fenir couldn't be put in the PATH: $($_.Exception.Message)" }
+  try {
+    New-Item -ItemType Directory -Force $bin | Out-Null
+    $compiler = 'Framework64', 'FrameworkArm64', 'Framework' | ForEach-Object { Join-Path $env:SystemRoot "Microsoft.NET\$_\v4.0.30319\csc.exe" } | Where-Object { Test-Path $_ } | Select-Object -First 1
+    if (-not $compiler) { throw "Windows' own compiler isn't there." }
+    $code = Join-Path $bin 'fenir.cs'
+    [IO.File]::WriteAllText($code, [IO.File]::ReadAllText((Join-Path $app 'scripts\setup\fenir.cs')).Replace('@APP@', (Split-Path -Leaf $app)))
+    Clear-Command (Join-Path $bin 'fenir.exe')
+    $wrong = & $compiler /nologo /target:exe "/out:$(Join-Path $bin 'fenir.exe')" $code
+    if ($LASTEXITCODE) { throw "$wrong" }
+    Remove-Item $code
+    Set-InPath $bin $true
+  } catch { "Fenir runs, but the command fenir couldn't be made: $($_.Exception.Message)" }
   $used = Get-Ours | ForEach-Object { Split-Path $_.ExecutablePath }
   Get-ChildItem $programs -Directory | Where-Object { $_.Name -notin 'update', 'bin' -and $_.FullName -ne $app -and $_.FullName -notin $used -and $_.FullName -ne $before.app } | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
   "Fenir runs at $at"
@@ -247,7 +256,7 @@ if ($LASTEXITCODE) { & (Join-Path $PSScriptRoot 'windows.ps1') -Node $Node }
 if (-not $Who) { $Who = $me.User.Value }
 if ($admin) { $lines = Install-OrGoBack } else {
   $Said = [IO.Path]::GetTempFileName()
-  try { $asked = Start-Process powershell.exe -Verb RunAs -Wait -PassThru -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" $(if ($Owner) { "-Owner $Owner" } else { "-Who $Who" }) -Node `"$Node`" -Said `"$Said`""
+  try { $asked = Start-Process (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') -Verb RunAs -Wait -PassThru -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" $(if ($Owner) { "-Owner $Owner" } else { "-Who $Who" }) -Node `"$Node`" -Said `"$Said`""
     $lines = Get-Content $Said } finally { Remove-Item $Said }
   if ($asked.ExitCode) { throw "$lines" }
 }

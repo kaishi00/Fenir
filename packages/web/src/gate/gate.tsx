@@ -57,7 +57,7 @@ const first = (now: Getting): Screen =>
 
 export function Gate({ now }: { now: Getting }) {
   const gate = useRef<HTMLElement>(null), form = useRef<HTMLDivElement>(null), back = useRef(false), start = useRef<string>(null), asking = useRef(false)
-  const [screen, setScreen] = useState(() => first(now)), [busy, setBusy] = useState<string>(), [problem, setProblem] = useState(""), [lost, setLost] = useState(false)
+  const [screen, setScreen] = useState(() => first(now)), [busy, setBusy] = useState<string>(), [problem, setProblem] = useState(""), [lost, setLost] = useState(false), [goOn, setGoOn] = useState<() => void>()
   // What is typed on one step of the set-up is still there on the other.
   const [setUp, setSetUp] = useState(() => ({ ...typed.get(), ...(codeToStart() ? { code: codeToStart() } : {}) }))
   const show = (to: Screen, o: { back?: boolean; problem?: string } = {}) => { back.current = !!o.back; setProblem(o.problem ?? ""); setScreen(to) }
@@ -126,8 +126,11 @@ export function Gate({ now }: { now: Getting }) {
     start.current = null
     // Loading the page again ends the question too, and then this has to be left as it is for the page that comes.
     const tries = look().catch(async () => { await new Promise((go) => setTimeout(go, 1000)); await look().catch(() => {}) })
-    // Nobody waits long for it.
-    await Promise.race([tries, new Promise((go) => setTimeout(go, 8000))])
+    // Who doesn't want to wait for it can go on. It is the first of their chats there.
+    const long = setTimeout(() => setGoOn(() => skip.resolve), 3000), skip = Promise.withResolvers<void>()
+    await Promise.race([tries, skip.promise])
+    clearTimeout(long)
+    setGoOn(undefined)
   }
   const toFirstChat = (m: Me) => void check(say("Opening your first chat"), async () => { await firstChat(); const now = getting.get(); if (now.at !== "out" || !now.ended) return m })
   function goIn(m: Me) {
@@ -161,6 +164,7 @@ export function Gate({ now }: { now: Getting }) {
           : screen.at === "first" ? <First {...shared} onAdded={() => firstStep.set(screen.me, true)} onDone={() => toFirstChat(screen.me)} />
           : <Yourself {...shared} code={setUp.code} onCode={(code) => setSetUp({ ...setUp, code })} name={setUp.name} onName={(name) => setSetUp({ ...setUp, name })} />}
       </div></div>
+      {goOn && <div className="submit"><button type="button" className="text-button" onClick={goOn}>{say("Go to all chats")}</button></div>}
     </div>
     <div className="gate-old"><Old /></div>
     <p className="gate-foot" role="status">{waits || lost ? rich("<b>No connection to Fenir.</b> This goes on when it’s back.", { b: (x: ReactNode) => <b>{x}</b> }) : ""}</p>

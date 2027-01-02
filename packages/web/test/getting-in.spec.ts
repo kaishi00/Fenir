@@ -98,6 +98,17 @@ test("a page that is loaded anew once the first model is there goes on to the fi
   await expect(page).toHaveURL(/\/chat\/chat-1$/)
 })
 
+test("who doesn't want to wait for a slow first chat goes on without it", { tag: "@account.first-chat" }, async ({ page, open }) => {
+  await open("set-up", { path: "/start#code-1" })
+  await page.getByLabel("Name").fill("Ana")
+  await secret(page, "Choose a password").fill(password)
+  await button(page, "Continue").click()
+  await page.route("**/v1/welcome", () => {})
+  await button(page, "Later").click()
+  await button(page, "Go to all chats").click()
+  await expect(page.getByRole("heading", { name: "What’s on your mind, Ana?" })).toBeVisible()
+})
+
 test("the installer's link works where someone was signed in to the Fenir before", { tag: "@account.start-link" }, async ({ page, open }) => {
   await page.addInitScript(() => { localStorage.setItem("fenir.names", '["Ana"]'); localStorage.setItem("fenir.me", '{"person":"p","name":"Ana","role":"owner","session":"s"}') })
   await open("set-up", { path: `/start#code-1.${"ab".repeat(32)}.8420` }) // the one to scan, with what Fenir's app needs
