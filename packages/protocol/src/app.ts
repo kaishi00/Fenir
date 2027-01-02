@@ -1,5 +1,6 @@
 // What an app and the server say to each other about chats, and how every app
 // keeps up. Times are milliseconds since 1970.
+import { parseFollow, type Follow } from "./follows.ts"
 import { isId, bad, id, integer, list, object, oneOf, text } from "./parse.ts"
 import { parseSchedule, type Schedule } from "./schedules.ts"
 
@@ -169,7 +170,7 @@ export type Step = { at: number; state: Task["state"]; why: Task["why"]; by: "pe
 export type Card = { kind: "goal"; with?: string[] } | { kind: "part" | "check" | "how" | "back" | "meanwhile" } | Followed | { kind: "told"; from: string; asked?: string[]; words?: true } | { kind: "then"; tasks: Came[]; group?: string; early?: true; idle?: number; said?: string[]; /** Those whose changes to code don't go together, and in which files. */ apart?: { tasks: [string, string]; files: string[] }[] } | { kind: "limit"; group: string; most?: number; now?: number | null } | ({ kind: "task"; helper?: true } & Came)
   | { kind: "finding"; task: string; title: string } | { kind: "question"; task: string; title: string; reads?: true } | { kind: "answer"; task: string | null; title: string; wrong?: true } | Reminded | Resulted | Found | Long
 /** What a bot found when it came back to something by itself. `wake`: the conversation of its own in which it looked. */
-export type Followed = { kind: "followed"; wake: string }
+export type Followed = { kind: "followed"; wake: string; /** What it was about, with where that is from. Only those that are still there. */ about?: { what: string; chat: string; message: string }[] }
 /** A check takes much longer than it used to, or can't start. Its text says so, and it goes on. */
 export type Long = { kind: "long"; schedule: string }
 /** What the command of a scheduled task found, before a bot was asked. `code`: what it ended with, null if it didn't end by itself. The words are from outside, whoever wrote the command. */
@@ -266,6 +267,8 @@ export type Did =
   | { kind: "suggested"; id: string; to: (typeof suggestedTo)[number]; line: string; replaces: string | null; answer: (typeof suggestionAnswers)[number] }
   /** How many restrictions that could do harm, such as an allergy, had no room beside this message. */
   | { kind: "left-out"; count: number }
+  /** It noted or changed what it means to come back to by itself. As that is now. */
+  | { kind: "follow"; follow: Follow }
   /** It set or changed a reminder, or would like to. As that is now. */
   | { kind: "schedule"; schedule: Schedule }
   /** What a bot may not do by itself, since it read something from outside and the person didn't clearly ask for it. `text`: null if there is none, also once it was a forget that is done. `replaces`: what would go. */
@@ -449,6 +452,7 @@ export function parseDid(x: unknown): Did | undefined {
     }
     case "left-out": return { kind: d.kind, count: integer(d.count, "count") }
     case "schedule": return { kind: d.kind, schedule: parseSchedule(d.schedule) }
+    case "follow": return { kind: d.kind, follow: parseFollow(d.follow) }
     case "web": return {
       kind: d.kind, searches: list(d.searches, "searches", (x) => { const { words } = object(x, "search"); return { words: words === null ? null : text(words, "words") } }),
       pages: list(d.pages, "pages", (x) => { const p = object(x, "page"); return { title: text(p.title, "title"), address: text(p.address, "address") } }),
@@ -476,7 +480,7 @@ function parseCard(x: unknown): Card | null {
   switch (c.kind) {
     case "goal": return { kind: c.kind, ...(c.with === undefined ? {} : { with: list(c.with, "with", (x) => id(x, "with")) }) }
     case "part": case "check": case "how": case "back": case "meanwhile": return { kind: c.kind }
-    case "followed": return { kind: c.kind, wake: id(c.wake, "wake") }
+    case "followed": return { kind: c.kind, wake: id(c.wake, "wake"), ...(c.about === undefined ? {} : { about: list(c.about, "about", (x) => { const o = object(x, "about"); return { what: text(o.what, "what"), chat: id(o.chat, "chat"), message: id(o.message, "message") } }) }) }
     case "told": return { kind: c.kind, from: id(c.from, "from"), ...(c.asked === undefined ? {} : { asked: list(c.asked, "asked", (x) => id(x, "message")) }), ...(c.words === true ? { words: true } : {}) }
     case "then": return { kind: c.kind, tasks: list(c.tasks, "tasks", parseCame), ...(c.group === undefined ? {} : { group: id(c.group, "group") }), ...(c.early === true ? { early: true } : {}), ...(c.idle === undefined ? {} : { idle: integer(c.idle, "idle", 1) }), ...(c.said === undefined ? {} : { said: list(c.said, "said", (x) => id(x, "said")) }), ...(c.apart === undefined ? {} : { apart: list(c.apart, "apart", parseApart) }) }
     case "limit": return { kind: c.kind, group: id(c.group, "group"), ...(c.most === undefined ? {} : { most: integer(c.most, "most") }), ...(c.now === undefined ? {} : { now: c.now === null ? null : integer(c.now, "now") }) }

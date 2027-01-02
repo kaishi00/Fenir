@@ -92,7 +92,7 @@ class OtherSite extends Error {}
 
 export type Context = {
   server: Server; people: People; commands: Commands; runnerAsks: RunnerAsks; appAsks: RunnerAsks; jobs: Jobs; browser: BrowserOf; work: Work; machines: Machines; views: Views; pairing: Pairing; chatgpt: ChatGPT; claude: Claude
-  chats: Chats; accounts: Accounts; shares: Shares; models: Models; pins: Pins; profile: Profile; updates: Updates; answers: Answers; tasks: Tasks; handing: HandingOf; schedules: Schedules; follows: FollowUps; wakes: Pick<OpenWakes, "choose"> & { changed(a: Access): void }; reader: Reader; memory: Boundary; asks: AsksOpen; approvals: Approvals; kept: Kept; hearing: Hearing; long: Long; skills: Skills; saves: SkillSaves; meaning: Meaning; notices: Notices; push: WebPush; phones: Phones; web: WebSettings; pages: Pages; admin: Admin; newer: Keeper | undefined; away: AwayOpen
+  chats: Chats; accounts: Accounts; shares: Shares; models: Models; pins: Pins; profile: Profile; updates: Updates; answers: Answers; tasks: Tasks; handing: HandingOf; schedules: Schedules; follows: FollowUps; wakes: Pick<OpenWakes, "choose" | "of"> & { changed(a: Access): void }; reader: Reader; memory: Boundary; asks: AsksOpen; approvals: Approvals; kept: Kept; hearing: Hearing; long: Long; skills: Skills; saves: SkillSaves; meaning: Meaning; notices: Notices; push: WebPush; phones: Phones; web: WebSettings; pages: Pages; admin: Admin; newer: Keeper | undefined; away: AwayOpen
   params: Record<string, string>; query: URLSearchParams; body: unknown; gone: AbortSignal; now: () => number
   /** Where a browser was in the list of updates when it lost the connection. */
   lastEventId: string | undefined
@@ -257,7 +257,7 @@ export function serve(server: Server, o: { words?: string; goneAfterMs?: number;
         }
         if (phone && !beforeSignIn.has(r.name)) session()
         const c: Omit<Context, "body"> = {
-          server, people, commands, runnerAsks, appAsks, jobs, browser, work, machines, views, pairing, chatgpt, claude, chats, accounts, shares, models, pins, profile, updates, answers, tasks, handing, schedules, follows, wakes: { choose: wakes.choose, changed: (a) => changedFor(() => a) }, reader, memory, asks, approvals, kept, hearing, long, skills, saves, meaning, notices, push, phones, web: onWeb, pages, newer: o.newer, admin, bearer, away, phone, params, query, gone, now: o.now ?? Date.now, arrived, cookie, ownSite, session,
+          server, people, commands, runnerAsks, appAsks, jobs, browser, work, machines, views, pairing, chatgpt, claude, chats, accounts, shares, models, pins, profile, updates, answers, tasks, handing, schedules, follows, wakes: { choose: wakes.choose, of: wakes.of, changed: (a) => changedFor(() => a) }, reader, memory, asks, approvals, kept, hearing, long, skills, saves, meaning, notices, push, phones, web: onWeb, pages, newer: o.newer, admin, bearer, away, phone, params, query, gone, now: o.now ?? Date.now, arrived, cookie, ownSite, session,
           lastEventId: req.headers["last-event-id"] as string | undefined, range: req.headers.range,
           person: () => session().person,
           runner: () => pairing.checkSecret(bearer ?? "") ?? none(),

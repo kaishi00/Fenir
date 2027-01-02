@@ -146,9 +146,14 @@ export function openFollows(chats: Chats, o: { now?: () => number } = {}) {
     const { start, length, made: _, outside: __, looks: ___, told_at: ____, began: _____, ...rest } = f, m = db.prepare("SELECT chat, text FROM messages WHERE id = ?").get(f.message)!
     return { ...rest, next: f.closed === null ? f.next : null, exact: f.exact === 1, chat: m.chat as string, quote: (m.text as string).slice(start, start + length).trim() }
   }
+  chats.showsCard("followed", (a, card) => {
+    const about = chats.open(a).prepare("SELECT f.what, m.chat, f.message FROM wake_items i JOIN follows f ON f.id = i.follow JOIN messages m ON m.id = f.message WHERE i.wake = ? AND f.told_at IS NOT NULL ORDER BY f.created").all(card.wake) as { what: string; chat: string; message: string }[]
+    return { card: { ...card, ...(about.length ? { about: about.map((x) => ({ ...x })) } : {}) } }
+  })
+  chats.showsDid("follow", (a, id) => { const db = chats.open(a), f = db.prepare("SELECT * FROM follows WHERE id = ?").get(id) as FollowRow | undefined; return f && { kind: "follow", follow: shown(db, f) } })
   return {
     /** The next one first. `all`: also those that are closed, the last one first. */
-    list(a: Access, bot: string, all = false): Follows {
+    list(a: Access, bot: string, all = false): Pick<Follows, "on" | "follows"> {
       const db = chats.open(a)
       findBot(db, bot)
       expire(db, now())
@@ -156,7 +161,7 @@ export function openFollows(chats: Chats, o: { now?: () => number } = {}) {
       return { on: followsUp(db, bot), follows: rows.map((f) => shown(db, f)) }
     },
     /** Off, all of it waits as it is. On again, what is too old by then is closed. */
-    turn(a: Access, bot: string, on: boolean): Follows {
+    turn(a: Access, bot: string, on: boolean): Pick<Follows, "on" | "follows"> {
       const db = chats.open(a)
       transaction(db, () => {
         findBot(db, bot)

@@ -1,7 +1,7 @@
 // A bot looks by itself at what is due. The clock of the schedules says when. It is a task of the Bot Chat that no list has, with the bot's own rights and nothing that
 // the person wrote: what is due only has it look. What comes of it is saved in one step, once. What it found while something was forgotten is thrown away, and it begins anew.
 import { createHash, randomUUID } from "node:crypto"
-import type { Choice } from "@fenir/protocol"
+import type { Choice, Follows } from "@fenir/protocol"
 import type { Tool } from "../answers.ts"
 import { allBots, choiceOf, findBot } from "../bots.ts"
 import { fenirSays, type Chats } from "../chats.ts"
@@ -42,6 +42,9 @@ function askedFor(db: Db, f: FollowRow): string[] {
 const opened = "t.state IN ('queued', 'running', 'waiting')"
 
 /** `halt`: ends the answer that is being written in a chat which is gone. */
+/** After so many looks in a row that failed, the bot's page says so. They go on. */
+const failsToSay = 3
+
 export function openWakes(server: Server, chats: Chats, tasks: Tasks, models: Pick<Models, "find">, meaning: Pick<Meaning, "ready" | "of">, o: { now?: () => number; halt?: (a: Access, chat: string) => void } = {}) {
   const { now = Date.now } = o
   /** By space and bot: those for which it is put together now, or that wait after something went wrong. */
@@ -280,10 +283,19 @@ export function openWakes(server: Server, chats: Chats, tasks: Tasks, models: Pi
         if (c.model !== undefined) db.prepare("UPDATE bots SET follow_model = ? WHERE id = ?").run(c.model && JSON.stringify(c.model), bot)
         if (c.plan !== undefined) db.prepare("UPDATE bots SET follow_plan = ? WHERE id = ?").run(Number(c.plan), bot)
         // What waited for that goes on. What waits for a model that is at its limit has a time, and keeps it.
-        if (c.plan) for (const { chat, account } of db.prepare("SELECT t.chat, c.account FROM tasks t JOIN chats c ON c.id = t.chat WHERE c.bot = ? AND t.state = 'waiting' AND t.why = 'model' AND t.until IS NULL AND EXISTS (SELECT 1 FROM helps WHERE task IN (t.chat, c.parent))").all(bot) as { chat: string; account: string | null }[]) if (account !== null && isPlan(account)) tasks.freed(db, chat)
+        if (c.plan) for (const { chat, account } of db.prepare("SELECT t.chat, iif(c.model IS NULL, b.account, c.account) AS account FROM tasks t JOIN chats c ON c.id = t.chat JOIN bots b ON b.id = c.bot WHERE c.bot = ? AND t.state = 'waiting' AND t.why = 'model' AND t.until IS NULL AND EXISTS (SELECT 1 FROM helps WHERE task IN (t.chat, c.parent))").all(bot) as { chat: string; account: string | null }[]) if (account !== null && isPlan(account)) tasks.freed(db, chat)
       })
       chats.saved(a.space)
       if (c.plan) tasks.next(a)
+    },
+    /** How that is set for a bot, and how it goes. */
+    of(a: Access, bot: string): Pick<Follows, "model" | "plan" | "waits" | "failing" | "tokens"> {
+      const db = chats.open(a), its = findBot(db, bot), set = db.prepare("SELECT follow_model AS model, follow_plan AS plan FROM bots WHERE id = ?").get(bot) as { model: string | null; plan: number | null }
+      const model = set.model === null ? null : JSON.parse(set.model) as Choice, uses = model ?? choiceOf(its)
+      const last = db.prepare("SELECT state FROM wakes WHERE bot = ? AND state NOT IN ('open', 'dropped') ORDER BY at DESC, rowid DESC LIMIT ?").all(bot, failsToSay)
+      const { tokens } = db.prepare(`SELECT total(iif(input IS NULL, estimate, input) + coalesce(output, 0)) AS tokens FROM requests WHERE started > ?1 AND counted <> 'none' AND chat IN (
+        SELECT chat FROM wakes WHERE bot = ?2 UNION SELECT task FROM helps WHERE bot = ?2 UNION SELECT c.id FROM chats c JOIN helps h ON h.task = c.parent WHERE h.bot = ?2)`).get({ 1: now() - 30 * dayMs, 2: bot }) as { tokens: number }
+      return { model, plan: set.plan === 1, waits: !uses ? "model" : mayUse(db, bot, uses.account) ? null : "plan", failing: last.length === failsToSay && last.every((w) => w.state === "failed"), tokens }
     },
     close(): void { closed = true },
   }

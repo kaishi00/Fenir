@@ -66,7 +66,7 @@ async function runs(t: TestContext, h: Awaited<ReturnType<typeof setup>>): Promi
   await until("the computer", () => h.a.server.db.prepare("SELECT seen FROM runners").get()?.seen != null)
 }
 
-describe("something that is due", () => {
+describe("something that is due", { tags: ["bot.follow-up"] }, () => {
   test("is looked at when it was announced and told in the Bot Chat, without another word of the person", async (t) => {
     const page: Tool = { name: "read_page", description: "Reads a page.", work: true, outside: true, input: { type: "object", properties: {} }, run: async () => ({ text: "Harbor 4.2 is out." }) }
     const h = await setup(t, { tools: [page], looks: (r, n) => (n === 1 ? { name: "read_page", input: {} } : finish(r, "Harbor 4.2 is out, and your driver still works.", { now: "closed" })) }), chat = await h.open()
@@ -242,7 +242,54 @@ describe("what it is given of what was said since", () => {
   })
 })
 
-describe("off", () => {
+describe("what its page says", { tags: ["bot.follow-up"] }, () => {
+  test("with which model it looks, what it waits for, whether that goes well and what it took", async (t) => {
+    let fails = false
+    const h = await setup(t, { looks: (r) => { if (fails) throw new EngineError("failed", "No."); return finish(r) } }), is = async () => { const { follows: _, ...rest } = parseFollows(await h.a.ok(h.ana, "GET", `/v1/bots/${h.bot}/follows`)); return rest }, db = h.a.db(h.ana)
+    assert.deepEqual(await is(), { on: true, model: null, plan: false, waits: null, failing: false, tokens: 0 })
+    await h.promise(h.home, "say Look at the drivers tomorrow", { what: "The drivers", at: "2027-01-05" })
+    assert.equal((await is()).tokens, 0, "what it says in a chat isn't counted here")
+    h.clock.now = at("2027-01-05T09:00")
+    await h.ended()
+    assert.equal((await is()).tokens, 70)
+    fails = true
+    for (let n = 2; n < 5; n++) {
+      assert.equal((await is()).failing, false)
+      db.prepare("UPDATE follows SET next = ?").run(h.clock.now += 26 * 60 * minute)
+      await h.ended(n)
+    }
+    assert.equal((await is()).failing, true)
+    h.clock.now += 40 * 24 * 60 * minute
+    assert.equal((await is()).tokens, 0, "only the last 30 days")
+    await h.a.ok(h.ana, "PUT", `/v1/bots/${h.bot}/follows`, { model: mid })
+    assert.deepEqual((await is()).model, mid)
+    db.exec("UPDATE bots SET follow_model = NULL, account = 'chatgpt'")
+    assert.equal((await is()).waits, "plan")
+    assert.deepEqual([(await h.a.ok(h.ana, "PUT", `/v1/bots/${h.bot}/follows`, { plan: true })).waits, (await is()).plan], [null, true])
+    db.exec("UPDATE bots SET account = NULL, model = NULL")
+    assert.equal((await is()).waits, "model")
+  })
+  test("under the answer that promised it stands what it noted, as it is now", async (t) => {
+    const h = await setup(t), id = await h.promise(h.home, "say Look at the drivers tomorrow", { what: "The drivers", at: "2027-01-05" })
+    const did = async () => (await h.a.messages(h.ana, h.home)).flatMap((m) => (m.from === "model" ? m.did ?? [] : [])).flatMap((d) => (d.kind === "follow" ? [[d.follow.id, d.follow.what, d.follow.state]] : []))
+    assert.deepEqual(await did(), [[id, "The drivers", "open"]])
+    await h.a.ok(h.ana, "POST", `/v1/follows/${id}/answer`, { what: "dismiss" })
+    assert.deepEqual(await did(), [[id, "The drivers", "dismissed"]])
+    h.a.db(h.ana).prepare("DELETE FROM follows WHERE id = ?").run(id)
+    assert.deepEqual(await did(), [])
+  })
+  test("what it told says what it was about and where that is from, as long as it is there", async (t) => {
+    const h = await setup(t, { looks: (r) => finish(r, "They are out.") }), chat = await h.open(), id = await h.promise(chat, "say Look at the drivers tomorrow", { what: "The drivers", at: "2027-01-05" })
+    h.clock.now = at("2027-01-05T09:00")
+    await h.ended()
+    const about = async () => (await h.a.messages(h.ana, h.home)).flatMap((m) => (m.from === "fenir" && m.card?.kind === "followed" ? [m.card.about] : [])), { message } = (await h.one(id))!
+    assert.deepEqual(await about(), [[{ what: "The drivers", chat, message }]])
+    h.a.db(h.ana).prepare("DELETE FROM follows WHERE id = ?").run(id)
+    assert.deepEqual(await about(), [undefined])
+  })
+})
+
+describe("off", { tags: ["bot.follow-up"] }, () => {
   test("nothing is asked of a model, and what is due waits until it is on again", async (t) => {
     const h = await setup(t), id = await h.promise(h.home, "say Look tomorrow", { what: "The page", at: "2027-01-05" })
     await h.a.ok(h.ana, "PUT", `/v1/bots/${h.bot}/follows`, { on: false })
@@ -543,10 +590,13 @@ describe("while it looks", () => {
     const c = (await card())!.card!
     assert.ok(c.kind === "task" && c.task === h.wakes()[0]!.chat && c.why === "approval")
     assert.deepEqual([await h.told(), says], [[], []], "nothing was done yet")
+    const does = async () => (await h.a.ok(h.ana, "GET", "/v1/chats")).chats.find((x: { id: string }) => x.id === h.home).doing
+    assert.equal(await does(), "asks", "so Home shows it")
     assert.equal((await h.a.ok(h.ana, "POST", `/v1/approvals/${(await asked())!.id}`, { answer })).approval.answer, answer)
     await until("the end", async () => (await h.told()).length === 1)
     assert.match(says[0]!, answer === "once" ? /^exit 0/ : /said no/)
     assert.deepEqual([(await asked())!.answer, h.wakes().map((w) => w.state)], [answer, ["told"]])
+    assert.equal(await does(), "nothing")
   })
 
   test("a question at night is there at once, and the notice of it comes in the morning", async (t) => {

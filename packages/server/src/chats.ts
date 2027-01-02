@@ -134,7 +134,8 @@ export function openChats(server: Server, now: () => number = Date.now) {
   }
   function doing(a: Access, chat: string): Chat["doing"] {
     for (const [id, l] of live) if (l.space === a.space && l.chat === chat) return open(a).prepare("SELECT 1 FROM approvals WHERE message = ? AND answer IS NULL AND of <> 'resume'").get(id) || (shown.get("browsed")?.(a, id, { kind: "browsed", id }) as { yours?: true } | undefined)?.yours ? "asks" : l.text ? "writing" : "thinking"
-    return "nothing"
+    // A bot that looks at something by itself asks in its Bot Chat, and only its look has the question.
+    return open(a).prepare("SELECT 1 FROM wakes w JOIN chats c ON c.id = w.chat JOIN messages m ON m.chat = w.chat JOIN approvals x ON x.message = m.id WHERE c.parent = ? AND w.state = 'open' AND x.answer IS NULL AND x.of <> 'resume'").get(chat) ? "asks" : "nothing"
   }
   /** The last answer in a chat that isn't being written any more, and the last thing that the person can read. Prepared once for all chats of a list. */
   const answers = (db: Db) => {

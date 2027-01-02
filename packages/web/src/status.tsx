@@ -52,6 +52,7 @@ export function stateOf(a: App, chat: string, told: boolean): State {
   if (c.task) { const s = taskSays(c.task); return steady(s.doing === "done" ? { ...s, doing: "unread" } : s) }
   if (c.ended === "failed") return states.noAnswer()
   if (c.ended === "interrupted") return states.cut()
+  if (c.kind === "bot-chat" && c.ended === null) return states.unread() // its bot wrote by itself, and nobody has asked it anything here
   return c.ended === "done" || c.ended === "too-long" ? states.unread() : idle // whoever stopped it knows
 }
 const moves = (d: Doing) => d === "thinking" || d === "writing" || d === "working"

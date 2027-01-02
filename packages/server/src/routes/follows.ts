@@ -6,7 +6,7 @@ import { route, type Context } from "../http.ts"
 const account = (c: Context) => { const person = c.person(); return c.server.access(person, c.server.personalSpace(person)) }
 
 /** `all`: also those that are closed. */
-route("follows", "GET", "/v1/bots/:bot/follows", (c) => c.follows.list(account(c), c.params.bot!, c.query.get("all") === "true"))
+route("follows", "GET", "/v1/bots/:bot/follows", (c) => { const a = account(c), bot = c.params.bot!; return { ...c.follows.list(a, bot, c.query.get("all") === "true"), ...c.wakes.of(a, bot) } })
 /** `model`: with which one it looks, null for its own. `plan`: whether it may use a plan for that. */
 route("follows-turn", "PUT", "/v1/bots/:bot/follows", (c) => {
   const { on, model, plan } = object(c.body, "body"), a = account(c), bot = c.params.bot!, turn = on === undefined || typeof on === "boolean" ? on : bad("on"), choice = model === undefined || model === null ? model : parseChoice(model)
@@ -14,7 +14,7 @@ route("follows-turn", "PUT", "/v1/bots/:bot/follows", (c) => {
   if (choice !== undefined || plan !== undefined) c.wakes.choose(a, bot, { ...(choice === undefined ? {} : { model: choice }), ...(plan === undefined ? {} : { plan: typeof plan === "boolean" ? plan : bad("plan") }) })
   const all = turn === undefined ? c.follows.list(a, bot) : c.follows.turn(a, bot, turn)
   c.wakes.changed(a)
-  return all
+  return { ...all, ...c.wakes.of(a, bot) }
 })
 /** `version`: what it was when the person looked at it. If it is another by now, nothing changes. */
 route("follow-answer", "POST", "/v1/follows/:follow/answer", (c) => {

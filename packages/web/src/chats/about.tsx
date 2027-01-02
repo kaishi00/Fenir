@@ -16,6 +16,7 @@ import { say } from "../words.ts"
 import { Administers } from "./administers.tsx"
 import { Colors, Face, Faces } from "./bot.tsx"
 import { choose, faceAs, faceIn, modelAs, modelIn, save, type, useEdit } from "./edits.ts"
+import { FollowsUp } from "./follows.tsx"
 import { Rows } from "./lists.tsx"
 import { plain } from "./split.ts"
 import { Download } from "./memory.tsx"
@@ -36,6 +37,7 @@ export function About({ chat, bot }: { chat: Chat; bot: Bot | undefined }) {
     <Web key={`web ${bot.id}`} bot={bot} />
     <Default key={`model ${bot.id}`} bot={bot} />
     <ForTasks key={`task model ${bot.id}`} bot={bot} />
+    <FollowsUp key={`follows ${bot.id}`} bot={bot} />
     <Browses key={`browser ${bot.id}`} bot={bot} />
     <Left key={`left ${chat.id}`} chat={chat} bot={bot} />
     <Rows of={bot.id} label={`Sessions with ${bot.name}`} />

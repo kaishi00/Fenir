@@ -196,6 +196,10 @@ export const behaviors: Record<string, Behavior> = {
     promise: "A scheduled task begins once each time it is due, one at a time and with the same places as other tasks. What came of it is in Inbox as a conversation to go on with, or in the chat that the person chose, once. One that failed or needs them is in Inbox in any case. It goes with the model that the person picked for it or named to the bot, or else for its bot's tasks, or else with the one that set it, also where that is a plan. One that fails again and again is paused, after as many failures as they want or never, and they can have one done at once.",
     joined: true,
   },
+  "bot.follow-up": {
+    promise: "A bot that the person lets follow up by itself comes back to what it promised or noticed at the right moment, once, and writes to them in its Bot Chat only if there is something to tell. They see what it means to come back to, with where that is from and what it took, and can have it leave each. Off, it asks no model for any of it. A plan is only used for that after a yes.",
+    joined: true,
+  },
   "schedule.quiet": {
     promise: "A scheduled task that is to tell only what is new knows what it said last. When there is nothing to tell, the person doesn't hear of it, and one that is to tell once ends after it did.",
   },

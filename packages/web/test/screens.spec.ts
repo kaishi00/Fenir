@@ -162,6 +162,13 @@ const screens: Record<string, (page: Page, open: Open) => Promise<unknown>> = {
   "Remote access": async (page, open) => { await open("away", { signedIn: true, after: "PUT /v1/away #3", path: "/settings/away" }); await button(page, "Change the address").click() },
   "an invitation to scan": async (page, open) => { await page.clock.setFixedTime(1767603900000); await open("away", { signedIn: true, after: "PUT /v1/away #3", path: "/settings/people" }); await invite(page, "Ben"); await expect(page.getByRole("img", { name: "The code for Ben to scan" })).toBeVisible() },
   "Home with something in Inbox": (_, open) => open("scheduled", ran),
+  "what a bot follows up on": async (page, open) => {
+    const follow = { id: "follow-1", bot: "bot-1", chat: "chat-2", message: "message-1", quote: "", what: "Whether the passport form was sent", why: "It is due on Friday", look: "", known: "", told: "", earliest: null, exact: false, latest: null, next: Date.UTC(2026, 0, 7), looked: null, state: "open", version: 1, created: 0, closed: null }
+    await page.route("**/v1/bots/bot-1/follows*", (r) => r.fulfill({ json: { on: true, model: { account: "chatgpt", model: "gpt" }, plan: false, waits: "plan", failing: true, tokens: 48_200, follows: [follow, { ...follow, id: "follow-2", what: "A cheaper kettle", state: "dismissed" }] } }))
+    await open("scheduled", { ...ran, path: "/chat/chat-2" })
+    await button(page, "Profile").click()
+    await expect(page.getByRole("switch", { name: "Follow up by itself" })).toBeChecked()
+  },
   "Inbox": (_, open) => open("scheduled", { ...ran, path: "/inbox" }),
   "a scheduled task and what came of it": (_, open) => open("scheduled", { ...ran, path: "/coming-up/schedule-1" }),
   "a scheduled task being set": async (page, open) => { await open("scheduled", { ...ran, path: "/coming-up" }); await button(page, "Add a scheduled task").click(); await page.getByLabel("Let Fenir act").check() },

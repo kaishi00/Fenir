@@ -75,7 +75,7 @@ function Need({ id }: { id: string }) {
 /** What it asks before it does it, the first of them if there are more. */
 function Question({ chat, bot }: { chat: Chat; bot: Bot | undefined }) {
   const here = useStore(app, (a) => Object.hasOwn(a.older, chat.id) && !a.data.reload.includes(chat.id))
-  const of = useStore(app, (a) => { for (const m of messagesIn(a, chat.id).toReversed()) for (const d of m.from === "model" ? m.did ?? [] : []) if ((d.kind === "approval" && d.of !== "resume" && d.answer === "open") || (d.kind === "browsed" && d.yours)) return d; return undefined })
+  const of = useStore(app, (a) => { for (const m of messagesIn(a, chat.id).toReversed()) for (const d of m.from === "person" ? [] : m.did ?? []) if ((d.kind === "approval" && d.of !== "resume" && d.answer === "open") || (d.kind === "browsed" && d.yours)) return d; return undefined })
   useEffect(() => { if (!here) void messages(chat.id) }, [chat.id, here])
   if (of?.kind === "browsed") return bot ? <Yours chat={chat.id} bot={bot} /> : null
   if (of) return <Approval key={of.id} of={of} bot={bot} chat={chat.id} here={chat.kind === "task" ? "task" : "chat"} />
@@ -98,7 +98,7 @@ export function Things({ label, chats }: { label: string; chats: string[] }) {
   return chats.length ? <section><h2>{label}</h2><ul className="things" ref={all}>{chats.map((id) => <Thing key={id} id={id} />)}</ul></section> : null
 }
 function Thing({ id }: { id: string }) {
-  const { chat, bot } = useIt(id), s = useDoing(id), last = useStore(app, (a) => { const m = messagesIn(a, id).findLast((m) => m.from === "fenir" || (m.from === "model" && m.text !== "")); return m?.from === "model" ? lastTold(m) : undefined }) // what Fenir itself put there came after it
+  const { chat, bot } = useIt(id), s = useDoing(id), last = useStore(app, (a) => { const m = messagesIn(a, id).findLast((m) => m.from === "fenir" || (m.from === "model" && m.text !== "")); return m?.from === "model" ? lastTold(m) : m?.from === "fenir" && m.card?.kind === "followed" ? m.text : undefined }) // what Fenir itself put there came after it
   if (!chat) return null
   const said = s.doing === "unread" ? plain(nameDrawings((chat.task?.last ?? last ?? "").slice(0, 300))) : ""
   return <li data-glide={id}><a {...linkIt(chat)}>

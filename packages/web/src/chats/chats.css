@@ -667,3 +667,5 @@
 .limits-of-all[aria-expanded="true"] .icon { rotate: 180deg; }
 .slide > .at-once { display: grid; gap: 10px 14px; padding: 8px 9px; }
 :where([data-phone]) { .why .quiet, .more-of .quiet { min-width: 44px; } .to-task { min-height: 44px; } .why { margin-block: -12px; } }
+.follows { display: grid; gap: 14px; }
+.follows li { display: grid; gap: 2px; overflow-wrap: anywhere; }

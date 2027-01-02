@@ -19,6 +19,7 @@ import { Edited } from "./code.tsx"
 import { openBrowser, Yours } from "./browser.tsx"
 import { line } from "./connection.ts"
 import { bringBack } from "./back.ts"
+import { ByItself, Noted } from "./follows.tsx"
 import { flights, fly, pace, pour } from "./flow.ts"
 import { Looked } from "./looked.tsx"
 import { DidIt, didSay, Doing as Does, lastTold, Past, saysNow, Steps, toldIn } from "./work.tsx"
@@ -128,7 +129,7 @@ export function Told({ of: m }: { of: Extract<Message, { from: "fenir" }> }) {
   if (card?.kind === "back") return <p className="remembered small muted"><Icon name="globe" size={16} /><span>{say("You gave the browser back")}</span></p>
   if (card?.kind === "long") return <article className="reply"><p className="reply-name"><b>{say("A check takes long")}</b><time className="small muted" dateTime={new Date(m.created).toISOString()}>{timeOf(m.created)}</time></p><p>{m.text}</p><a className="text-button" {...linkTo({ id: "soon", schedule: card.schedule })}>{say("Look at it")}</a></article>
   if (card?.kind === "reminder") return <Came of={card} text={m.text} at={m.created} />
-  if (card?.kind === "followed") return <article className="reply"><p className="reply-name"><b>{bot?.name}</b><time className="small muted" dateTime={new Date(m.created).toISOString()}>{timeOf(m.created)}</time></p><Markdown text={m.text} live="" />{m.did?.map((d, i) => d.kind === "schedule" && <SetBy key={i} of={d.schedule} bot={bot} />)}</article>
+  if (card?.kind === "followed") return <article className="reply"><p className="reply-name"><b>{bot?.name}</b><time className="small muted" dateTime={new Date(m.created).toISOString()}>{timeOf(m.created)}</time></p><ByItself of={card} /><Markdown text={m.text} live="" />{m.did?.map((d, i) => d.kind === "schedule" && <SetBy key={i} of={d.schedule} bot={bot} />)}</article>
   if (card?.kind !== "task" && card?.kind !== "result") return null
   const s = taskSays({ state: card.state, why: card.why } as Task)
   return <article className="reply came-of">
@@ -195,6 +196,7 @@ export const Reply = memo(function Reply({ of: m, bot, models, last, task, open 
     {m.did?.some((d) => d.kind === "skill") && <SkillsIn did={m.did} />}
     {/* One answer can do two things with the same one. They only ever come at the end. */}
     {m.did?.map((d, i) => d.kind === "schedule" && <SetBy key={i} of={d.schedule} bot={bot} />)}
+    {m.did?.map((d, i) => d.kind === "follow" && !m.did!.slice(0, i).some((x) => x.kind === "follow" && x.follow.id === d.follow.id) && <Noted key={d.follow.id} of={d.follow} />)}
     {m.did?.map((d, i) => d.kind === "task" && <p key={i} className="small muted">{became[d.state]()} <a className="text-button" {...linkToTask(d.task)}>{d.title}</a></p>)}
     {end && <div className="ended" ref={card} role={came.current && end.sign === "failed" ? "alert" : undefined}>
       <Sign of={end.sign} />

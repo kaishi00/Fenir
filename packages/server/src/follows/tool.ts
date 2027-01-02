@@ -78,7 +78,7 @@ export function comeBackTool(chats: Chats, now: () => number = Date.now): Tool {
           // Noted already, by this answer or by one before it that broke off.
           const same = db.prepare("SELECT f.id FROM follows f WHERE f.bot = ?1 AND f.made = ?2 AND f.what = ?3").get({ 1: bot, 2: answer.id, 3: about.replace(/\s+/g, " ") }), broke = db.prepare("SELECT 1 FROM follows f JOIN messages m ON m.id = f.made WHERE f.message = ? AND f.made <> ? AND m.state <> 'done'").get(message, answer.id)
           const mine = randomUUID(), id = (same?.id as string | undefined) ?? saveFollow(db, bot, { id: mine, what: about, why: "", look: text(input, "look") ?? "", ...some, message, ...(source === undefined ? {} : { quote: quote! }), made: answer.id, outside, apart: !broke }, now())
-          return { text: `${id === mine ? "Noted" : "It is noted already"}. ${told(rowOf(db, id))}` }
+          return { text: `${id === mine ? "Noted" : "It is noted already"}. ${told(rowOf(db, id))}`, did: { kind: "follow", id } }
         }
         if (what !== "change" && what !== "done" && what !== "drop") throw new Refused('"do" has to be note, change, done, drop or list.')
         const start = text(input, "code"), all = start === undefined ? [] : openIn(db, bot, now()).filter((f) => codeOf(f.id) === start)
@@ -90,7 +90,7 @@ export function comeBackTool(chats: Chats, now: () => number = Date.now): Tool {
         if (!Object.keys(n).length) throw new Refused("Say what to change.")
         // It hangs on this answer too, which can say it in words of its own.
         noteFollow(db, f.id, { ...n, outside, from: [...(source === undefined ? asked.slice(-1) : [source]), answer.id] }, now())
-        return { text: `Changed. ${told(rowOf(db, f.id))}` }
+        return { text: `Changed. ${told(rowOf(db, f.id))}`, did: { kind: "follow", id: f.id } }
       })
     },
   }
