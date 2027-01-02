@@ -10,6 +10,7 @@ import { forward, localeNow, number, rich, say } from "../words.ts"
 import { daysAgo, useList } from "./lists.ts"
 import { Choice } from "./settings.tsx"
 import { about, both, counted, estimated, makeupOf, percent, reused, together, unknown, type Makeup } from "./totals.ts"
+import { pointOf, rectOf } from "../look/size.ts"
 
 const keyOf = (at: number) => { const d = new Date(at); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}` }
 
@@ -143,7 +144,7 @@ function Sent({ made: { parts, split }, input, when }: { made: Makeup; input: nu
 function Days({ days, months, picked, onPick }: { days: Day[]; months: boolean; picked: Day | undefined; onPick: (at: number | undefined) => void }) {
   const frame = useRef<HTMLDivElement>(null), [near, setNear] = useState<number>()
   const amounts = days.map((d) => both(d.sum.final)), most = Math.max(1, ...amounts), at = picked && days.indexOf(picked), read = near !== undefined && near < days.length ? near : at ?? amounts.indexOf(most), every = months ? Math.max(1, Math.ceil(days.length / (days.length > 12 ? 4 : 6))) : days.length > 14 ? 7 : days.length > 7 ? 3 : 1
-  const under = (e: React.PointerEvent | React.MouseEvent) => { const r = frame.current!.getBoundingClientRect(); return Math.max(0, Math.min(days.length - 1, Math.floor((forward() > 0 ? e.clientX - r.left : r.right - e.clientX) / r.width * days.length))) }
+  const under = (e: React.PointerEvent | React.MouseEvent) => { const r = rectOf(frame.current!), { x } = pointOf(e); return Math.max(0, Math.min(days.length - 1, Math.floor((forward() > 0 ? x - r.left : r.right - x) / r.width * days.length))) }
   const words = (d: Day) => [say("{amount} counted", { amount: counted(d.sum) }), ...notCounted(d.sum)]
   const said = picked ?? days.at(-1)!
   return <div className="chart"><div className="days" ref={frame} role="slider" tabIndex={0} aria-label={months ? say("Tokens a month") : say("Tokens a day")} aria-valuemin={1} aria-valuemax={days.length} aria-valuenow={(at ?? days.length - 1) + 1} aria-valuetext={`${months ? monthOf(said.at) : dateOf(said.at)}: ${words(said).join("; ")}`}

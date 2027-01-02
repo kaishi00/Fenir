@@ -13,6 +13,7 @@ import { useOver } from "../steps.ts"
 import { useStore } from "../store.ts"
 import { contentOf, One as Added, sizeOf } from "./files.tsx"
 import { changes } from "./list.ts"
+import { rectOf } from "../look/size.ts"
 
 type Made = Extract<Did, { kind: "made" }>
 type Shown = { id: string; name: string; source: Writing }
@@ -41,7 +42,7 @@ function Viewer({ of: first, from, onClose }: { of: Shown; from: HTMLElement; on
   const box = useRef<HTMLDialogElement>(null), inside = useRef<HTMLDivElement>(null), leaving = useRef(false), label = useId()
   const [at, setAt] = useState<Version>({ ...first, created: 0 }), [versions, setVersions] = useState<Version[]>([]), [text, setText] = useState(got.get(first.id)), [problem, setProblem] = useState(""), on = useStore(line, (l) => l.on), told = useStore(line, (l) => l.told), changed = useStore(changes)
   /** Between the button that opened it and here. */
-  const small = () => { const a = from.getBoundingClientRect(), b = inside.current!.getBoundingClientRect(); return { transform: `translate(${a.x + a.width / 2 - b.x - b.width / 2}px, ${a.y + a.height / 2 - b.y - b.height / 2}px) scale(.2)`, opacity: 0 } }
+  const small = () => { const a = rectOf(from), b = rectOf(inside.current!); return { transform: `translate(${a.x + a.width / 2 - b.x - b.width / 2}px, ${a.y + a.height / 2 - b.y - b.height / 2}px) scale(.2)`, opacity: 0 } }
   useLayoutEffect(() => {
     box.current!.showModal()
     move(box.current, [{ backgroundColor: "transparent" }, {}], 240)

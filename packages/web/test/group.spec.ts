@@ -7,7 +7,7 @@ test("tasks for one thing are one line, which says what it is about and how far 
   await expect(line(page)).toHaveAccessibleName(/Needs you.*1 of 4 done/)
   await expect(panel(page).getByRole("link")).toContainText([/Read the lease/, /Compare boilers/])
   await line(page).click()
-  await expect(panel(page).getByRole("link")).toContainText([/Find a room.*Needs you/, /Ask who comes.*Done/, /Choose the food/, /Write the invitation.*Waits for other tasks/, /Read the lease/, /Compare boilers/])
+  await expect(panel(page).getByRole("link")).toContainText([/Find a room.*Needs you/, /Ask who comes.*Completed/, /Choose the food/, /Write the invitation.*Waiting for other tasks/, /Read the lease/, /Compare boilers/])
   await expect(panel(page)).toContainText("Waits for “Choose the food”")
   await expect(panel(page)).toContainText("812,000 tokens used")
   await button(page, "What they told each other").click()

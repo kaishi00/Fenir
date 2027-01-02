@@ -185,7 +185,7 @@ export const behaviors: Record<string, Behavior> = {
     promise: "Nobody but the person decides that a bot acts on what came of a scheduled task. Without that no model is asked, and a bot that acts does it once and treats the result as information. For what was agreed it sets, changes and cancels further schedules without asking, never the same one twice, and looks that keep finding the same wait longer in between.",
   },
   "task.run": {
-    promise: "A bot does long work in a task of its own, several of a person's at once, and what comes of it arrives in the chat that it belongs to, once: done, partly done with what is missing, or what it needs from them.",
+    promise: "A bot does long work in a task of its own, several of a person's at once, and the chat that it belongs to has one line for it, which opens it: done, partly done, or what it needs from them. Its report stays in the task.",
   },
   "task.steer": {
     promise: "A person looks at a task at any time, writes to it, which counts from its next step on, and stops it. One that has ended goes on when they write to it, and one that was stopped only when they write to it or ask for exactly that, never by itself or because of what a bot read.",
@@ -197,7 +197,7 @@ export const behaviors: Record<string, Behavior> = {
     promise: "A person can also start a task themselves. They say how many of all of theirs run at once and how many tokens they may use, or that there is no limit. The others wait for their turn, however many there are.",
   },
   "task.together": {
-    promise: "When a bot starts several tasks for one thing, it answers once when all of them have ended, with what each came to and what is missing. One that needs the person keeps the others' answer waiting until they answer or go on without it.",
+    promise: "When a bot starts tasks, it answers once when all of them have ended, and says what came of them and what is missing. One that needs the person keeps the others' answer waiting until they answer or go on without it.",
   },
   "task.order": {
     promise: "A task can wait for others and begins with what came of them. If one of them isn't done, it says so or goes on with what there is, as was said before. Tasks never wait for each other in a circle.",
@@ -313,6 +313,9 @@ export const behaviors: Record<string, Behavior> = {
   },
   "app.colors": {
     promise: "Each person picks the colors they see, and the words stay readable in all of them.",
+  },
+  "app.size": {
+    promise: "Each person picks on each device how large everything is, how large the words are and how wide a chat gets, which by itself follows its window until lines would be hard to read. What doesn't fit in a window is only as large as it can be there.",
   },
   "app.language": {
     promise: "Fenir is in the language of the device or the one chosen there, with its plurals, dates and numbers, turned around where people read from the right, and a text that isn't translated is in English.",
@@ -459,8 +462,11 @@ export const behaviors: Record<string, Behavior> = {
   "code.after": {
     promise: "A task that waits for others in its repository begins with what they changed, and a helper with what its task has by then. What doesn't go together is left out, and the task hears whose changes those are and in which files before it does anything else.",
   },
+  "code.given": {
+    promise: "A bot can give a new task the changes of earlier ones of its own in the same repository, also if nobody planned that. It gets what they had at that moment, without a push, and hears of each one that isn't in its copy. No other task gets them.",
+  },
   "code.beside": {
-    promise: "Tasks in one repository hear once when they work on the same file, and when one ends, whether its changes still go together with the others'. Changes come into a repository one after the other, each looked at again on top of the one before.",
+    promise: "Tasks in one repository hear once when they work on the same file, and when one ends, whether its changes still go together with the others'. Once a later task has all of both, their bot hears that instead, and whether it is in the repository's branch. Changes come into a repository one after the other, each looked at again on top of the one before.",
   },
   "code.newest": {
     promise: "A task begins from the newest code there is, in the repository's folder and where that is from. If the newest can't be had, it is tried again, and then the task waits and its person hears why. It begins from an older state only if they say so.",

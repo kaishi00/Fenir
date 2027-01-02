@@ -185,8 +185,8 @@ describe("a task that is given the changes of earlier ones", { tags: ["code.give
     // A changed a file that the branch has lost since. That is said, and A's state is there to be merged.
     await h.later("All", [write("d.txt", "d\n"), "say All done", "say All done, apart"], { changes: ["Both", h.code("A")], repository: "kitchen" })
     await h.done("All")
-    assert.match(h.gave("All")[0]!, /The newest state of main isn't in it|The changes of "A" aren't in it, because the same places were changed in tea\.txt\. Do this first: merge fenir\/a-/)
-    assert.ok(files(h, "All")[1])
+    assert.match(h.gave("All")[0]!, /^Your copy begins with the changes of "Both", as they were when you were started\.\nThe changes of "A" aren't in it, because the same places were changed in tea\.txt\. Do this first: merge fenir\/a-\w+, which is in your copy/)
+    assert.deepEqual(files(h, "All"), [false, true])
     // Nothing of that left Fenir's own copies.
     assert.deepEqual([g(h.dir, "rev-parse", "HEAD"), g(h.dir, "branch", "--list", "fenir/*"), g(h.dir, "status", "--porcelain")], [head, "", ""])
   })
@@ -202,7 +202,7 @@ describe("a task that is given the changes of earlier ones", { tags: ["code.give
     assert.deepEqual([first, h.db.prepare("SELECT of FROM given_changes ORDER BY nr").all().map((r) => r.of)], [0, [h.id("A"), h.id("B")]])
     // What comes into the branch with its own is named before that.
     const q = await h.open(h.id("Both"))
-    assert.match(q.title, /into main of kitchen, with those of "A" and "B"\.$|with those of "A", "B"\.$/)
+    assert.match(q.title, /into main of kitchen, with those of "A", "B"\.$/)
     assert.deepEqual(files(h, "Both"), [true, true])
     assert.match(h.gave("Both")[1]!, /You have all that "A" did\.\nYou have all that "B" did\./)
     await h.say(q, "once")

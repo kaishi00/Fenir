@@ -1,16 +1,15 @@
 // One scheduled task, and all that came of it.
-import { integer, list, object, parseComing, parseSchedule, type Coming, type Schedule } from "@fenir/protocol"
+import { integer, list, object, parseComing, parseSchedule, type Coming, type Schedule, type Task } from "@fenir/protocol"
 import { useEffect, useRef, useState } from "react"
 import { useGlide } from "../motion.ts"
 import { linkTo } from "../places.ts"
 import { NoAnswer, Refused } from "../server.ts"
 import { useList } from "../settings/lists.ts"
-import { Status } from "../status.tsx"
+import { Status, taskSays } from "../status.tsx"
 import { useStore } from "../store.ts"
 import { line } from "./connection.ts"
 import { useBots } from "./lists.tsx"
 import { number } from "../words.ts"
-import { became } from "./message.tsx"
 import { One } from "./reminders.tsx"
 import { app, askMine, chatIn, Over } from "./state.ts"
 import { momentIn } from "./when.ts"
@@ -37,8 +36,8 @@ export function OneSchedule({ id }: { id: string }) {
   </div>
 }
 function Ran({ of: c, zone }: { of: Coming; zone: string }) {
-  const task = c.run?.task ?? null, state = useStore(app, (a) => (task === null ? undefined : chatIn(a, task)?.task?.state)) ?? "running", r = c.run, when = momentIn(c.due, zone), failed = (r?.how ?? (task === null ? undefined : state)) === "failed"
+  const task = c.run?.task ?? null, its = useStore(app, (a) => (task === null ? undefined : chatIn(a, task)?.task)), state = its?.state ?? "running", r = c.run, when = momentIn(c.due, zone), failed = (r?.how ?? (task === null ? undefined : state)) === "failed"
   return <li data-glide={c.due}>{task === null ? <span>{when}</span> : <a className="text-button" {...linkTo({ id: "chat", chat: task })}>{when}</a>}
-    <span className={failed ? "small broken" : "small muted"}>{c.state === "skipped" ? "Left out" : r && `${r.tried ? "You tried it. " : ""}${r.how === "nothing" ? "There was nothing to tell." : r.how ? became[r.how]() : task === null ? "" : became[state]()}${r.old ? " It ran as it was set before you changed it." : ""}${task === null ? " It was deleted." : r.used ? ` About ${number(r.used)} tokens.` : ""}`}</span>
+    <span className={failed ? "small broken" : "small muted"}>{c.state === "skipped" ? "Left out" : r && [r.tried && "You tried it", r.how === "nothing" ? "Nothing to tell" : (r.how || task !== null) && taskSays({ state: r.how ?? state, why: r.how ? null : its?.why ?? null } as Task).words, r.old && "As it was set before you changed it", task === null ? "Deleted" : r.used && `About ${number(r.used)} tokens`].filter(Boolean).join(" · ")}</span>
     {task !== null && <Status chat={task} />}</li>
 }

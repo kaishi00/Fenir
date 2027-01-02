@@ -86,7 +86,7 @@ export function settle(db: Db, chat: string, came: Task["state"] | "deleted", no
 ## 1.2 Starting after others
 
 - `start_task` gets `after` (titles or codes of tasks in the same group), `anyway` and `hurry`. A title works, so a bot can start three that depend on each other in one answer. A title that two of them have is refused: "Two tasks are called that. Use the code."
-- `after` needs `then`, since only tasks of one group wait for each other.
+- Only tasks of one group wait for each other. All that one answer starts are in one.
 - Such a task has the state `waiting` with the new reason `others`. Once its last wait is over, it is `queued`, and what came of the others is in its chat before its first answer, as cards of the kind `task`.
 - One that ended already counts as over at once, in the transaction that starts the new one.
 - It may open the addresses that the tasks whose results it has could open (`known` in `web/addresses.ts`), so it can go on with a page that the one before it found.
@@ -253,7 +253,7 @@ So by the rule above:
 - **Bots are told to split less.** `start_task` says that one task does all that is asked, and when several make sense.
 - **No second look.** One job missed something that mattered, and the rule asks for more than 2.
 - A task that someone writes to hears first what those that belong with it have done (`hearsOfDone` in `tasks.ts`).
-- A task that was started without `then` belongs with the others once another one is to begin `after` it. That was refused before, and then the bot did the work twice.
+- Every task that a bot starts belongs to a group, also without `then`, so another one can begin `after` it. That was refused before, and then the bot did the work twice.
 
 **A second round after that change,** on the same day: left to itself the bot started no task in any of the eleven jobs, and 9 were right. One was cut off by a restart in the bot's own chat, which nothing takes up again there, and in one the bot asked first, since the family's own rule spoke against what the person had named. Three jobs were also tried as several tasks: 2 of 3 right both ways, in 767 seconds against 96. The task that had done the other one's work before now heard that it was done, and repeated nothing. Seen again: a task can take on all that the person asked for, and not only its own goal.
 
@@ -287,9 +287,12 @@ So by the rule above:
 `packages/server/src/code/beside.ts` says what tasks in one repository have to do with each other. Git is asked by `work.ts`, and answers in `packages/runner/src/code.ts` (`begins`, `compare`, `update`). All of it is tried in Fenir's own store of the repository, so no copy changes by it.
 
 - A task `after` others begins from their commits, not from main, also with what they hadn't committed. With several, they are brought together in the order they were named. One that doesn't go together with those before it is left out, and the task is told which and in which files, as the first thing to do. Its branch is in the copy, to be merged. So nothing is ever missing without a word.
+- **A new task can be given the changes of earlier ones** (`changes` of `start_task`), also if nobody planned that when those began. Waiting for a task and having its changes are two things: this one waits for nobody. What each of them has at that moment is fixed by its commit (`given_changes`) and goes together with the newest state of the branch. The bot hears at once how many files that are, and the task hears of each one that isn't in its copy, and why. Only tasks of the same bot in the same repository can be named. Another bot's or person's is like none.
+- `after` also takes the code of a task from an earlier answer. That one stays in its own group. Its title alone isn't enough, since something from long ago can have the same one, and the refusal gives the code.
 - **A helper has a copy of its own,** which begins as its task's is when it starts it. Its changes get to the task with `repository` and `update`, as those of every task that belongs together with it, and the task merges them. If a helper's changes aren't in when the task wants to end, it hears that first.
 - When two tasks change the same file with their tools, both hear it once, with whatever a tool gives next. So it takes no request of its own, and wakes nobody.
 - **When one ends, the changes are tried together,** with those of the tasks that belong to it and of all others at work in the repository. Only real conflicts are told: one that still works hears it with its next step, and the one that ends last hears it before it may end. Said once for each state, so a task can always end by calling `end_task` again. What stays apart is in the message that wakes the bot, which can start a task `after` both.
+- **Once a later task has all of two that didn't go together, that is no open work.** The message that wakes the bot names that task, its commit, and whether that is in the repository's branch. Git says so when a task ends (`taken_changes`), never what a task wrote, and it counts only for the two as they are: something newer in one of them opens it again. If a task that waits for both is there already, bringing them together is its part, and the two aren't asked to do anything before they end.
 - Merging and bringing in go one after the other in a repository. The next one is checked again against what is there now, and a conflict names its files. That needs no model. A question before a merge names whose changes come in with the task's own.
 - Rules about tests, reviews and releases stay with coding tasks.
 

@@ -65,14 +65,15 @@ export function titleFor(db: Db, task: string | null, title: string): string {
 }
 /**
  * The person has read what was answered up to a message, or all of it. Whether that is news. Only answers that ended
- * count: nobody has read the end of one that is still being written, also when they wrote something after it.
+ * count: nobody has read the end of one that is still being written, also when they wrote something after it. What came
+ * after that one began waits for its end too, or the answer would count as read with it.
  */
-/** What Fenir says to the person counts too, such as what came of a task. What it says to a bot doesn't. */
-const isNews = "((sender = 'model' AND state <> 'writing') OR (sender = 'fenir' AND wakes = 0))"
+/** What Fenir says to the person counts too, such as that a task needs them. What it says to a bot doesn't, and neither does what the bot will tell them itself. */
+const isNews = "((sender = 'model' AND state <> 'writing') OR (sender = 'fenir' AND wakes = 0 AND card ->> 'then' IS NULL))"
 /** In SQL, for the chat whose ID is `chat`: 1 if it has news that the person hasn't read. */
 export const isUnread = (chat: string) => `EXISTS (SELECT 1 FROM messages JOIN chats ch ON ch.id = messages.chat WHERE messages.chat = ${chat} AND ${isNews} AND messages.created > ch.read)`
 export const readTo = (db: Db, chat: string, created: number = Number.MAX_SAFE_INTEGER): boolean =>
-  db.prepare(`UPDATE chats SET read = r.upto FROM (SELECT max(created) AS upto FROM messages WHERE chat = ?1 AND ${isNews} AND created <= ?2) r WHERE id = ?1 AND r.upto > read`).run({ 1: chat, 2: created }).changes > 0
+  db.prepare(`UPDATE chats SET read = r.upto FROM (SELECT max(created) AS upto FROM messages WHERE chat = ?1 AND ${isNews} AND created <= ?2 AND created < coalesce((SELECT min(created) FROM messages WHERE chat = ?1 AND sender = 'model' AND state = 'writing'), created + 1)) r WHERE id = ?1 AND r.upto > read`).run({ 1: chat, 2: created }).changes > 0
 /** Later than every other message of its chat, also when the clock was set back. */
 export const nextTime = (db: Db, chat: string, now: number): number => Math.max(now, Number(db.prepare("SELECT max(created) AS last FROM messages WHERE chat = ?").get(chat)!.last ?? 0) + 1)
 /** Whether the last thing in the chat is something that the bot has to answer: what the person said, or what Fenir tells the bot. What Fenir tells the person isn't. `firm`: only what it would be woken for. */
@@ -80,11 +81,11 @@ export const owed = (db: Db, chat: string, firm = false): boolean => {
   const last = db.prepare("SELECT sender FROM messages WHERE chat = ? AND (sender <> 'fenir' OR wakes = 1 OR wakes = ?) ORDER BY created DESC LIMIT 1").get(chat, firm ? 1 : 2)
   return last !== undefined && last.sender !== "model"
 }
-/** Something that Fenir itself says in a chat. In the caller's transaction. `wakes`: it is there for the bot to answer. 2: it counts only while a task goes on, and wakes nothing. 3: it is about finished work, and the bot that began that hears of it. `outside`: it can hold what strangers wrote. */
+/** Something that Fenir itself says in a chat. In the caller's transaction. `wakes`: it is there for the bot to answer. 2: it counts only while a task goes on, and wakes nothing. 3: it is about finished work, and the bot that began that hears of it. `outside`: it can hold what strangers wrote. With the card is saved which answer was still written then. */
 export function fenirSays(db: Db, chat: string, card: object, o: { now: number; text?: string; wakes?: boolean | 2 | 3; outside?: boolean | 2 }): { id: string; created: number } {
-  const id = randomUUID(), created = nextTime(db, chat, o.now)
+  const id = randomUUID(), created = nextTime(db, chat, o.now), during = db.prepare("SELECT id FROM messages WHERE chat = ? AND sender = 'model' AND state = 'writing' ORDER BY created DESC LIMIT 1").get(chat)?.id
   touch(db, chat)
-  db.prepare("INSERT INTO messages (id, chat, n, created, text, sender, card, wakes, outside, zone) VALUES (?, ?, ?, ?, ?, 'fenir', ?, ?, ?, ?)").run(id, chat, nextN(db), created, o.text ?? "", JSON.stringify(card), Number(o.wakes ?? false), Number(o.outside ?? false), zoneNow(db))
+  db.prepare("INSERT INTO messages (id, chat, n, created, text, sender, card, wakes, outside, zone) VALUES (?, ?, ?, ?, ?, 'fenir', ?, ?, ?, ?)").run(id, chat, nextN(db), created, o.text ?? "", JSON.stringify({ ...card, during }), Number(o.wakes ?? false), Number(o.outside ?? false), zoneNow(db))
   const { task, from } = card as { task?: string | null; from?: string }
   if (o.text && (task ?? from)) nameTo(db, (task ?? from)!, chat, o.text)
   return { id, created }
@@ -176,8 +177,8 @@ export function openChats(server: Server, now: () => number = Date.now) {
       return { ...all, from: "person", ...(files.length ? { files } : {}), ...(picked.length ? { skills: picked.map((p) => ({ ...p })) } : {}) }
     }
     if (r.sender === "fenir") {
-      const card = JSON.parse(r.card!) as Card
-      return { ...all, from: "fenir", card, ...cards.get(card.kind)?.(a, card as never, all.text) }
+      const { during, ...card } = JSON.parse(r.card!) as Card & { during?: string }
+      return { ...all, from: "fenir", card, ...cards.get(card.kind)?.(a, card as never, all.text), ...(during === undefined ? {} : { during }) }
     }
     const work = works(open(a))(r, writing?.thinking)
     return {

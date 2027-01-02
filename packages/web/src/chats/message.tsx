@@ -1,19 +1,19 @@
 // One message. A person's stands in a bubble, and a bot's answer on the page itself.
-import type { AddedFile, Bot, Count, Message, Models, Resulted, Task } from "@fenir/protocol"
+import type { AddedFile, Bot, Count, Message, Models, Resulted } from "@fenir/protocol"
 import { memo, useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from "react"
 import { WithIt } from "../files/files.tsx"
 import { MadeFiles } from "../files/made.tsx"
 import { move, rise } from "../motion.ts"
 import { linkTo } from "../places.ts"
-import { linkToTask, openTask } from "../frame/panels.ts"
 import { useStore } from "../store.ts"
 import { forward, say } from "../words.ts"
-import { Sign, taskSays, type Doing } from "../status.tsx"
+import { Sign, type Doing } from "../status.tsx"
 import { Icon } from "../icon.tsx"
 import { administered } from "./administers.tsx"
 import { Approval } from "./approval.tsx"
-import { Pop, through } from "./menu.tsx"
 import { Asks } from "./asks.tsx"
+import { CameOf, Name, Started, Unsaid } from "./came.tsx"
+import { isOfTask, type OfTask } from "./place.ts"
 import { Ran } from "./ran.tsx"
 import { Edited } from "./code.tsx"
 import { openBrowser } from "./browser.tsx"
@@ -29,7 +29,7 @@ import { Suggested } from "./suggested.tsx"
 import { MoreTogether } from "./tasks.tsx"
 import type { Attached, Unsent } from "./saves.ts"
 import { SkillCard, SkillsIn, With } from "./skills.tsx"
-import { again, send, sentAt, tryAgain } from "./send.ts"
+import { again, sentAt, tryAgain } from "./send.ts"
 import { app, nameOf, unkept } from "./state.ts"
 import { Walker } from "./walker.tsx"
 import { dateOf, sameDay, timeOf } from "./when.ts"
@@ -111,7 +111,6 @@ export function Unanswered({ of }: { of: Message }) {
   return <div className="ended"><Sign of="failed" /><div><p><b>{say("This wasn’t answered.")}</b><span className="muted">{say("Your message is saved. Nothing is asked again unless you say so.")}</span></p><Again of={of} /></div></div>
 }
 
-export const became = { queued: () => say("It waits for its turn."), running: () => say("It is working on it."), waiting: () => say("It waits."), done: () => say("It is done."), partly: () => say("Part of it is done."), failed: () => say("It didn’t get to the end."), stopped: () => say("It was stopped.") }
 /** What Fenir says itself, such as what came of a task. What is only there for the bot isn't shown. */
 export function Told({ of: m }: { of: Extract<Message, { from: "fenir" }> }) {
   const { card } = m, schedule = useStore(app, (a) => (card?.kind === "goal" ? a.data.chats[m.chat]?.task?.schedule : undefined))
@@ -124,18 +123,15 @@ export function Told({ of: m }: { of: Extract<Message, { from: "fenir" }> }) {
   </article>
   if (card?.kind === "back") return <p className="remembered small muted"><Icon name="globe" size={16} /><span>{say("You gave the browser back")}</span></p>
   if (card?.kind === "reminder") return <Came of={card} text={m.text} at={m.created} />
-  if (card?.kind !== "task" && card?.kind !== "result") return null
-  const s = taskSays({ state: card.state, why: card.why } as Task)
+  if (isOfTask(m)) return <CameOf of={m} />
+  if (card?.kind !== "result") return null
   return <article className="reply came-of">
-    <div className="reply-name"><Sign of={s.doing} />{card.task !== null ? <a className="to-task" {...linkToTask(card.task)}><b>{card.title}</b><Icon name="down" size={15} /></a> : <b>{card.title}</b>}<span className={s.doing === "done" && card.state === "done" ? "unseen" : "status"} data-s={s.doing}>{s.words}</span><time className="small muted" dateTime={new Date(m.created).toISOString()}>{timeOf(m.created)}</time>
-      {card.kind === "task" && card.task !== null && card.state === "done" && <span className="more-of"><Pop button={<Icon name="more" size={18} />} label={say("More for “{title}”", { title: card.title })} side="right" kind="menu" look="little" inside={(shut) => <div role="menu" aria-label={say("More for “{title}”", { title: card.title })} onKeyDown={(e) => through(e, ".pick", "", () => {})}>
-        <button type="button" className="pick" role="menuitem" onClick={(e) => { const from = e.currentTarget.closest("article")?.querySelector("a") ?? e.currentTarget; shut(); send(card.task!, "/learn", ""); openTask(card.task!, from) }}><Icon name="skill" />{say("Save as workflow")}</button>
-      </div>} /></span>}</div>
-    {card.why === "unsaid" && <p className="small muted">{say("It ended without saying whether all of it is done.")}</p>}
+    <Name task={card.task} title={card.title} state={card.state} why={card.why} at={m.created} />
+    {card.why === "unsaid" && <Unsaid />}
     {m.text && <Markdown text={m.text} live="" />}
     {card.files && <MadeFiles of={card.files} />}
-    {card.kind === "result" && <Acts of={card} />}
-    {card.kind === "result" && card.schedule !== null && <div className="buttons links"><a className="text-button" {...linkTo({ id: "soon", schedule: card.schedule })}>{say("Its schedule")}</a></div>}
+    <Acts of={card} />
+    {card.schedule !== null && <div className="buttons links"><a className="text-button" {...linkTo({ id: "soon", schedule: card.schedule })}>{say("Its schedule")}</a></div>}
   </article>
 }
 
@@ -146,7 +142,7 @@ function Acts({ of }: { of: Resulted }) {
 }
 
 /** `task`: whether it is in one, which goes on when someone writes to it. Not known until the chat is loaded. */
-export const Reply = memo(function Reply({ of: m, bot, models, last, task, open }: { of: Answer; bot: Bot | undefined; models: Models | undefined; last: boolean; task: boolean | undefined; /** Whether the chat was before this came. */ open: RefObject<boolean> }) {
+export const Reply = memo(function Reply({ of: m, bot, models, last, task, open, came: reports }: { of: Answer; bot: Bot | undefined; models: Models | undefined; last: boolean; task: boolean | undefined; /** Whether the chat was before this came. */ open: RefObject<boolean>; /** What came of the tasks that it started. */ came: OfTask[] | undefined }) {
   const told = useStore(line, (l) => l.told), row = useRef<HTMLElement>(null)
   const first = useRef(true)
   const writing = m.state === "writing", came = useRef(writing || (last && sentAt.has(m.chat))) /* one can also be refused at once */, fresh = useRef(open.current), model = nameOf(models, m.model), end = ends[m.state], web = m.did?.find((d) => d.kind === "web"), count = tokens(m.count)
@@ -169,7 +165,7 @@ export const Reply = memo(function Reply({ of: m, bot, models, last, task, open 
   useEffect(() => {
     if (writing) { setSettles(true); return }
     // Not under someone’s selection or focus, which would be gone.
-    const t = setInterval(() => { const s = getSelection(); if ((!s || s.isCollapsed || !s.containsNode(row.current!, true)) && !row.current!.contains(document.activeElement)) { clearInterval(t); setSettles(false) } }, 1200)
+    const t = setInterval(() => { const e = row.current, s = getSelection(); if (!e) return; /* it just left the page */ if ((!s || s.isCollapsed || !s.containsNode(e, true)) && !e.contains(document.activeElement)) { clearInterval(t); setSettles(false) } }, 1200)
     return () => clearInterval(t)
   }, [writing])
   const card = useRef<HTMLDivElement>(null), { menu, below } = useMessageMenu({ bot: bot?.id, chat: m.chat, message: m.id, text: lastTold(m), whose: "this answer" })
@@ -178,6 +174,7 @@ export const Reply = memo(function Reply({ of: m, bot, models, last, task, open 
     <p className="unseen">{bot?.name ?? "Fenir"}</p>
     {up && <DidIt of={m} words={did} live={came.current} open={steps} onOpen={() => setSteps(!steps)} list={list} />}
     {m.work && <Steps of={m} open={steps} id={list} shown={told1?.from} />}
+    <Started did={m.did} came={reports} />
     {past && past.from !== told1?.from && <Past key={past.from} of={past} onGone={() => setPast(undefined)} />}
     {told1 && <div className="its-words" key={told1.from} data-past={writing && !says ? "" : undefined}><Markdown text={told1.text} live={says && writing ? "comes" : settles ? "settles" : ""} /></div>}
     {m.did && <MadeFiles of={m.did.filter((d) => d.kind === "made")} />}
@@ -189,7 +186,6 @@ export const Reply = memo(function Reply({ of: m, bot, models, last, task, open 
     {m.did?.some((d) => d.kind === "skill") && <SkillsIn did={m.did} />}
     {/* One answer can do two things with the same one. They only ever come at the end. */}
     {m.did?.map((d, i) => d.kind === "schedule" && <SetBy key={i} of={d.schedule} bot={bot} />)}
-    {m.did?.map((d, i) => d.kind === "task" && <p key={i} className="small muted">{became[d.state]()} <a className="text-button" {...linkToTask(d.task)}>{d.title}</a></p>)}
     {end && <div className="ended" ref={card} role={came.current && end.sign === "failed" ? "alert" : undefined}>
       <Sign of={end.sign} />
       <div><p><b>{end.title(!m.text)}</b>{((task === false && end.more(!m.text)) || m.problem) && <span className="muted">{[m.state === "stopped" ? "" : m.problem, m.until && m.until > Date.now() ? sameDay(m.until, Date.now()) ? say("It can work again at {time}.", { time: timeOf(m.until) }) : say("It can work again on {date} at {time}.", { date: dateOf(m.until), time: timeOf(m.until) }) : "", task === false ? end.more(!m.text) : ""].filter(Boolean).join(" ")}</span>}</p>

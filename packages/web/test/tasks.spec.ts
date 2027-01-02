@@ -48,9 +48,9 @@ test("a bot's tasks are two presses away from its chat, those that need the pers
   const server = await open("tasks", beside)
   await expect(theTasks(page)).toHaveAccessibleName("Tasks 3 open, one needs you")
   await theTasks(page).click()
-  await expect(panel(page).getByRole("link")).toContainText([/Find a plumber.*Needs you.*Which day suits you/, /Plan a week in Portugal.*Thinking/, /Sort the garage list.*Waits its turn/, /Go through the photos.*Done.*There are 40/, /Read the lease.*Failed/, /Compare boilers.*Done.*cheaper to run/])
+  await expect(panel(page).getByRole("link")).toContainText([/Find a plumber.*Needs you.*Which day suits you/, /Plan a week in Portugal.*Thinking/, /Sort the garage list.*Queued/, /Go through the photos.*Completed.*There are 40/, /Read the lease.*Failed/, /Compare boilers.*Done.*cheaper to run/])
   await panel(page).getByRole("link", { name: /Compare boilers/ }).click()
-  await expect(page.getByRole("status").filter({ hasText: "Done" })).toBeVisible()
+  await expect(page.getByRole("status").filter({ hasText: "Completed" })).toBeVisible()
   await expect(button(page, "Stop the task")).toHaveCount(0)
   if (onPhone(page)) await write(page, "And the second one?")
   else { await itsBox(page).fill("And the second one?"); await itsBox(page).press("Enter") }
@@ -118,7 +118,7 @@ test("one that waits for others says for which, needs nobody, and begins at a pr
   await open(said, { ...beside, path: "/chat/chat-5" })
   let begun = 0
   await page.route("**/v1/tasks/chat-5/begin", (r) => { begun++; return r.fulfill({ status: 409, json: { error: "Not now." } }) })
-  await expect(page.getByRole("status").filter({ hasText: "Waits for other tasks" })).toContainText("It begins once these have ended: “Plan a week in Portugal”.")
+  await expect(page.getByRole("status").filter({ hasText: "Waiting for other tasks" })).toContainText("It begins once these have ended: “Plan a week in Portugal”.")
   await button(page, "Begin now").click()
   await expect(problem(page)).toHaveText("Not now.")
   expect(begun).toBe(1)
@@ -129,7 +129,7 @@ test("one that waits for others says for which, needs nobody, and begins at a pr
 test("one that waits in the middle of its work says so, and goes on without the others at a press", { tag: "@task.wait" }, async ({ page, open }) => {
   const said = JSON.parse(JSON.stringify(recording("tasks")), (_, x) => (x?.state === "waiting" && x.why === "person" ? { ...x, why: "others", waits: ["chat-7"], begun: true } : x)) as ReturnType<typeof recording>
   await open(said, { ...beside, path: "/chat/chat-5" })
-  await expect(page.getByRole("status").filter({ hasText: "Waits for other tasks" })).toContainText("It goes on once it has heard from these: “Plan a week in Portugal”.")
+  await expect(page.getByRole("status").filter({ hasText: "Waiting for other tasks" })).toContainText("It goes on once it has heard from these: “Plan a week in Portugal”.")
   await expect(button(page, "Begin now")).toHaveCount(0)
   let asked = 0
   await page.route("**/v1/tasks/chat-5/begin", (r) => { asked++; return r.fulfill({ status: 409, json: { error: "Not now." } }) })
