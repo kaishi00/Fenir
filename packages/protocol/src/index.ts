@@ -10,6 +10,7 @@ export * from "./browser.ts"
 export * from "./code.ts"
 export { charts, nameDrawings, readChart, type Chart } from "./chart.ts"
 export * from "./machines.ts"
+export * from "./outside.ts"
 export * from "./media.ts"
 export * from "./reach.ts"
 export * from "./schedules.ts"
@@ -67,6 +68,13 @@ export function notKept({ from, to, bytes }: Gap): string {
 /** Of a command on another machine: that can't be reached, and nothing was sent yet (`before`) or it goes on there (`during`), or it can't end it (`left`). `ready`: it is there, and the command could begin now, if it still may. */
 export type Away = (typeof aways)[number]
 const aways = ["before", "during", "left", "ready"] as const
+/** What a command has printed that still runs. `bytes`: where a later look goes on. `left`: what isn't here between `head` and `tail`, and from where on. */
+export type SoFar = { bytes: number; head: string; left?: { from: number; bytes: number }; tail?: string }
+export function parseSoFar(x: unknown): SoFar {
+  const s = object(x, "output so far"), left = s.left === undefined ? undefined : object(s.left, "left")
+  return { bytes: integer(s.bytes, "bytes"), head: text(s.head, "head"), ...(left ? { left: { from: integer(left.from, "from"), bytes: integer(left.bytes, "bytes") }, tail: text(s.tail, "tail") } : {}) }
+}
+
 export type Report = {
   id: string; space: string
   state: "received" | "running" | "settled"

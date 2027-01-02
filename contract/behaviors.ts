@@ -275,6 +275,12 @@ export const behaviors: Record<string, Behavior> = {
   "event.rights": {
     promise: "What comes from outside reaches only the person whose address it was sent to, has to be signed where that was agreed, and allows nothing. A bot wakes with what it may do now, not with what it might do when it began to wait.",
   },
+  "event.look": {
+    promise: "Where nothing from outside gets to Fenir, a bot can wait for GitHub all the same: if the person wants that, Fenir asks GitHub itself, without a model and only while something waits. It asks with the sign-in of Fenir's owner for the owner alone, and for everyone else only about what is public.",
+  },
+  "event.connect": {
+    promise: "A person connects GitHub or another service in the settings. They are told what to enter there, see whether anything got here, what came and what is waited for, and can end each of these.",
+  },
   "work.loops": {
     promise: "Work goes on for as many steps and rounds as it needs while they bring something new. A bot that only repeats itself is told, isn't let do it again, and then says what is in its way and what it needs from the person.",
   },
@@ -482,6 +488,9 @@ export const behaviors: Record<string, Behavior> = {
   },
   "commands.long": {
     promise: "A command runs until it ends, unless someone said for how long, and holds up nobody: the bot hears that it still runs, can do something else, and comes back to it. After an hour its person is told once, and it goes on. Whoever stops the answer or the task stops it too, and a task isn't done while one runs.",
+  },
+  "commands.look": {
+    promise: "While a command runs, its bot sees within seconds what it has printed, such as a link and a code that the person needs, and later only what is new. Looking neither ends it nor changes how long it may run.",
   },
   "commands.restart": {
     promise: "When the server stops, a bot's commands go on and it can find each of them again. Where that ended its wait, it and the person are told so, and never that the command failed. A question about one still waits, and a yes runs it once.",

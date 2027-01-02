@@ -1,12 +1,13 @@
 // A bot that acts on what came of another bot's scheduled task.
 import assert from "node:assert/strict"
-import { randomUUID } from "node:crypto"
+import { createHmac, randomUUID } from "node:crypto"
 import { describe, test, type TestContext } from "node:test"
 import { parseSchedules, type Bot, type Message, type Schedule } from "@fenir/protocol"
 import { until } from "../../runner/test/helpers.ts"
 import type { Tool } from "../src/answers.ts"
 import { openApprovals } from "../src/approvals.ts"
 import { openChats } from "../src/chats.ts"
+import { NotThere } from "../src/events/standing.ts"
 import { bothMay, forWhom, whoseRights, worksFor } from "../src/handing.ts"
 import { openTasks } from "../src/tasks.ts"
 import { app, model } from "./app.ts"
@@ -15,11 +16,11 @@ const day = 86_400_000, first = Date.parse("2027-01-05T07:00:00Z")
 type Fenir = Extract<Message, { from: "fenir" }>
 
 /** Ana's first bot has a daily look at a release, and Nova acts on what it finds. */
-async function setup(t: TestContext) {
+async function setup(t: TestContext, o: Pick<Parameters<typeof app>[1] & {}, "look"> = {}) {
   const clock = { now: Date.parse("2027-01-04T18:00:00Z") }, seen: { chat: string; web: boolean; givers: string[] }[] = []
   // Says whose work it is where it is called, and whether the web may be used for it.
   const look: Tool = { name: "look", description: "Looks.", work: true, input: { type: "object", properties: {} }, run: async (_, chat) => { seen.push({ chat, web: bothMay(a.db(ana), chat, "web"), givers: worksFor(a.db(ana), chat)!.givers }); return { text: "looked" } } }
-  const a = await app(t, { memory: true, tasks: true, tools: [look], now: () => clock.now, clockEveryMs: 20, settleMs: 50 }), ana = a.person("Ana", "owner"), chat = await a.chat(ana), own = (await a.bots(ana))[0]!
+  const a = await app(t, { ...o, memory: true, tasks: true, tools: [look], now: () => clock.now, clockEveryMs: 20, settleMs: 50 }), ana = a.person("Ana", "owner"), chat = await a.chat(ana), own = (await a.bots(ana))[0]!
   await a.ok(ana, "PATCH", `/v1/bots/${own.id}`, { model })
   const nova = (await a.ok(ana, "POST", "/v1/bots", { id: randomUUID(), name: "Nova", model })).bot as Bot, db = a.db(ana), id = randomUUID()
   await a.ok(ana, "PUT", "/v1/zone", { zone: "UTC" })
@@ -109,6 +110,20 @@ describe("another bot acts on a result", { tags: ["schedule.act", "bot.hand-over
     await until("the answer to it", async () => await answers(nova.chat) > before)
     assert.deepEqual([seen.map((s) => [s.web, s.givers]), worksFor(db, nova.chat)!.givers], [[[false, [own.id]]], [own.id]])
     assert.deepEqual((await others()).map((s) => [s.bot, s.state]), [[own.id, "on"]], "it still knows for which scheduled task that is")
+  })
+
+  test("so is what it waits for of a repository that Fenir can't see, where its answer goes on first", async (t) => {
+    const { a, own, nova, set, acts, seen, web, db, ana, answers } = await setup(t, { look: { can: () => true, now: async () => { throw new NotThere("Nobody can see it.") } } })
+    web(own.id, false); web(nova.id, true)
+    const { source } = await a.ok(ana, "POST", "/v1/events/sources", { id: randomUUID(), name: "GitHub", kind: "github", asks: true })
+    await set()
+    assert.match(await acts(first, { name: "wait_for", input: { from: "GitHub", what: "a comment", kind: "comment", about: "kai/shop#12" } }), /You wait all the same/)
+    a.ai.next.push([look])
+    const before = await answers(nova.chat), body = JSON.stringify({ action: "created", repository: { full_name: "kai/shop" }, sender: { login: "mia" }, issue: { number: 12, title: "Lamps", pull_request: {} }, comment: { id: 1, body: "Look again", user: { login: "mia" }, html_url: "https://github.com/kai/shop/pull/12#c1" } })
+    const came = await fetch(`${a.base}/v1/events/in/${source.address}`, { method: "POST", body, headers: { connection: "close", "x-github-event": "issue_comment", "x-github-delivery": randomUUID(), "x-hub-signature-256": `sha256=${createHmac("sha256", source.secret).update(body).digest("hex")}` } })
+    assert.equal(came.status, 200)
+    await until("the answer to it", async () => await answers(nova.chat) > before)
+    assert.deepEqual([seen.map((s) => [s.web, s.givers]), worksFor(db, nova.chat)!.givers], [[[false, [own.id]]], [own.id]])
   })
 
   test("so is the browser, once the person gives it back after that answer", async (t) => {

@@ -153,6 +153,22 @@ echo "${mark} gone"
 main
 `
 
+/** What it has printed until now: how much, from where on this is, and that part, or its beginning and its end. `waits`: first until there is something after `after`. Each second it says that it is still there, which also ends it once nobody listens. */
+export const soFarThere = (id: string, mark: string, after: number, waits: boolean, most: number) => `main() {
+${folder(id)}size() { echo $(($(wc -c < "$d/output" 2>/dev/null || echo 0))); }
+a=${after}; b=$(size)
+${waits ? `while [ "$b" -le "$a" ] && [ -d "$d" ] && [ ! -e "$d/end" ]; do echo "${mark} on" || return; sleep 1; b=$(size); done
+i=0; while [ $i -lt 3 ] && [ ! -e "$d/end" ]; do sleep 1; c=$(size); [ "$c" -eq "$b" ] && break; b=$c; i=$((i+1)); done
+` : ""}[ "$a" -gt "$b" ] && a=$b
+echo "${mark} at $b $a"
+if [ $((b-a)) -le ${most} ]; then [ "$b" -eq "$a" ] || tail -c +$((a+1)) "$d/output" | head -c $((b-a))
+else tail -c +$((a+1)) "$d/output" | head -c ${most / 2}; tail -c +$((b-${most / 2}+1)) "$d/output" | head -c ${most / 2}
+fi
+echo "${mark} over"
+}
+main
+`
+
 type Far = { command: Command; recordDir: string; runner: string; asked: Promise<By>; /** Else `answerMs`. */ silentMs?: number; /** Once the result is saved here for good. */ save(outcome: Outcome, bytes?: number): Promise<void> }
 
 const has = (dir: string, name: string) => fs.existsSync(path.join(dir, name))
