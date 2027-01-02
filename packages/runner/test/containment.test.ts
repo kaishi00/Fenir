@@ -136,6 +136,25 @@ describe("escapes", { concurrency: 3, tags: ["work.contain"] }, () => {
     assert.doesNotMatch(await ask({ web: true }), /reached/)
   })
 
+  test("someone else than the owner reaches what they named from a computer of their own, and never Fenir's computer", { skip: !lan() && "no network", tags: ["computers.near"] }, async (t) => {
+    const c = computer(t), s = await site(t), other = await site(t), ip = lan()!, curl = (host: string, more = "") => `curl${windows ? ".exe" : ""} -sS -m 10 ${more} http://${host}/`
+    const ask = async (hosts: string[], fenir: object, all: string[], more: object = {}) => c.end(c.start(all.join("; "), { near: { hosts, fenir: { port: 8420, doors: [], addresses: ["198.51.100.7"], ...fenir } }, ...more }))
+    for (const web of [{}, { web: true as const }]) {
+      const before = s.reached()
+      await ask([`${ip}:${s.port}`], {}, [curl(`${ip}:${s.port}`), curl(`${ip}:${other.port}`)], web)
+      assert.deepEqual([s.reached() - before, other.reached()], [1, 0], "only what was named")
+    }
+    const before = s.reached(), name = os.hostname()
+    // Fenir's computer by its address, by a name of it, and as a door at another place.
+    for (const web of [{}, { web: true as const }]) {
+      await ask([ip, name], { addresses: [ip] }, [curl(`${ip}:${s.port}`), curl(`${name}:${s.port}`), ...(windows ? [] : [curl(`${ip}:${s.port}`, "--noproxy '*'"), curl(`[::ffff:${ip}]:${s.port}`), curl(`0.0.0.0:${s.port}`)])], web)
+      await ask([ip], { doors: [`${ip}:${s.port}`] }, [curl(`${ip}:${s.port}`)], web)
+      for (const own of ["127.0.0.1", "localhost", "x.localhost:80"]) assert.match(JSON.stringify((await ask([own], { addresses: [ip] }, [curl(`${own.replace(":80", "")}:${s.port}`)], web)).outcome), /Fenir itself runs on this computer/)
+      await ask(["0.0.0.0"], { addresses: [ip] }, [curl(`0.0.0.0:${s.port}`)], web)
+    }
+    assert.equal(s.reached(), before)
+  })
+
   test("reading what another person's command left", async (t) => {
     const c = computer(t)
     fs.writeFileSync(path.join(c.work("j1", "s-ben"), "file"), "marker")

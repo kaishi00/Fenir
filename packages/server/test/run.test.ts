@@ -127,33 +127,30 @@ describe("a bot that runs commands", () => {
   })
 
   test("one runs until it ends unless the bot says when to stop it, and the person is told once that it takes long", { tags: ["commands.long"] }, async (t) => {
-    // Time passes only where the test says so and while its computer asks, and then for less than what puts that out of reach. So a slow machine changes nothing.
-    const at = Date.now(), goneAfterMs = 2000
-    let ahead = 0, asks: number | undefined
-    const passes = () => (asks === undefined ? 0 : Math.min(Date.now() - asks, goneAfterMs * 0.6)) // it is answered after half of that
+    const at = Date.now() // its clock only moves where the test says so, so its computer isn't out of reach because this one is slow
+    let ahead = 0
     const post = carrier(), device = randomUUID(), told = () => post.sent.filter((x) => x.told.preview?.startsWith("A command")).length
-    const h = await home(t, "trusted", { real: false, atFirstMs: 50, goneAfterMs, now: () => at + ahead + passes(), post }), minute = 60_000, said = async () => (await h.a.messages(h.ana, h.chat)).filter((m) => m.from === "fenir" && m.card?.kind === "going")
-    const sync: typeof h.sync = async (reports) => { asks = Date.now(); try { return await h.sync(reports) } finally { ahead += passes(); asks = undefined } }
+    const h = await home(t, "trusted", { real: false, atFirstMs: 50, now: () => at + ahead, post }), minute = 60_000, said = async () => (await h.a.messages(h.ana, h.chat)).filter((m) => m.from === "fenir" && m.card?.kind === "going")
     await h.a.ok(h.ana, "PUT", "/v1/notices/device", { id: device, transport: "test", address: `to:${device}`, preview: true })
-    const code = /f-[0-9a-f]{8}/.exec(await h.run({ command: "render" }))![0], [sent] = (await sync([])).run, { id } = sent!
+    const code = /f-[0-9a-f]{8}/.exec(await h.run({ command: "render" }))![0], [sent] = (await h.sync([])).run, { id } = sent!
     assert.equal(sent!.timeoutMs, undefined)
-    await sync([{ id, state: "running" }])
+    await h.sync([{ id, state: "running" }])
     ahead += 59 * minute
-    await sync([{ id, state: "running" }])
+    await h.sync([{ id, state: "running" }])
     assert.deepEqual(await said(), [])
     ahead += minute
-    for (let i = 0; i < 3; i++) await sync([{ id, state: "running" }])
+    for (let i = 0; i < 3; i++) await h.sync([{ id, state: "running" }])
     assert.deepEqual((await said()).map((m) => m.from === "fenir" && m.card), [{ kind: "going", command: id }])
     assert.match((await said())[0]!.text, /It goes on until it ends/)
     await until("the notice", () => told() === 1)
     const [c] = await h.cards("command")
     assert.equal(c!.state, "running")
-    assert.ok(c!.began! - at < minute)
+    assert.equal(c!.began, at)
     ahead += 20 * 24 * 60 * minute
     await h.restart()
-    assert.deepEqual((await sync([{ id, state: "running" }])).stop, [])
+    assert.deepEqual((await h.sync([{ id, state: "running" }])).stop, [])
     for (const days of [20, 21]) {
-      await sync([{ id, state: "running" }]) // else it is out of reach, by this clock
+      await h.sync([{ id, state: "running" }]) // else it is out of reach, by this clock
       await h.use({ code, minutes: 1 })
       await until("it to wait", () => h.a.db(h.ana).prepare("SELECT 1 FROM parts WHERE call IS NOT NULL AND result IS NULL").get() !== undefined)
       await h.a.send(h.ana, h.chat, "say hello") // ends the wait
@@ -162,11 +159,11 @@ describe("a bot that runs commands", () => {
       ahead += 24 * 60 * minute
     }
     assert.equal(h.a.db(h.ana).prepare("SELECT count(DISTINCT gave) AS n FROM (SELECT gave FROM step_counts WHERE gave IS NOT NULL ORDER BY rowid DESC LIMIT 2)").get()!.n, 1, "that it has run for longer is nothing new")
-    await sync([{ id, state: "settled", outcome: { kind: "ended", exitCode: 0 } }])
+    await h.sync([{ id, state: "settled", outcome: { kind: "ended", exitCode: 0 } }])
     assert.deepEqual([(await said()).length, told(), (await h.cards("command"))[0]!.began], [1, 1, undefined])
     // As long as the bot says, without a largest value.
     await h.run({ command: "render", minutes: 1_000_000 })
-    assert.equal((await sync([])).run[0]!.timeoutMs, 1_000_000 * minute)
+    assert.equal((await h.sync([])).run[0]!.timeoutMs, 1_000_000 * minute)
   })
 
   test("a command of anyone but the owner runs as long as the owner lets them, or until it ends", { tags: ["commands.long", "work.household"] }, async (t) => {

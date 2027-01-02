@@ -108,6 +108,8 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, le
     if (here && level !== "ask" && level !== "trusted") throw new Refused(`${at.name} is the computer that Fenir runs on, and this bot's commands stay in a box there. SSH is no way around that. The person can change it in the bot's profile, if Fenir was installed with its own account.`)
     return at
   }
+  /** Where a yes to a site counts, beside its name: what someone else than the owner opens around a computer of theirs is open from that one alone. */
+  const fromOf = (a: Access, computer: { id: string } | undefined) => (computer && !isOwner(server, a) ? targetOf({ hosts: [], runner: computer.id }) : undefined)
   const sent = (a: Access, chat: string, x: Order): Omit<Command, "id" | "space"> => ({
     job: chat, command: x.command, shell: (x.computer ? computers.still(a, x.computer.id, x.computer.name).platform : commands.platform(a)) === "win32" ? "powershell" : "bash",
     level: x.level === "contained" ? "contained" : "trusted", hosts: x.hosts, ...(x.web ? { web: true as const } : {}), ...timeOf(server, a.person, x.minutes, !x.computer),
@@ -117,7 +119,7 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, le
   /** Saves it, and shows it. Throws if the person changed their mind about the bot since it was asked for. `seen`: they said yes to the command itself, not only to its sites. */
   function start(a: Access, chat: string, message: string, part: number, x: Order, seen: boolean): void {
     if (x.level === "off" || levelOf(a, chat) !== x.level || (!seen && mustAsk(a, chat))) throw new Refused("What this bot may do with commands was changed meanwhile, so this didn't run.")
-    const db = chats.open(a), own = x.hosts.length ? work().sites(a, chat) : [], back = x.hosts.filter((h) => !own.includes(h) && !x.asked?.includes(h) && !approvals.allowed(a, chat, "site", h))
+    const db = chats.open(a), own = x.hosts.length ? work().sites(a, chat) : [], back = x.hosts.filter((h) => !own.includes(h) && !x.asked?.includes(h) && !approvals.allowed(a, chat, "site", h, fromOf(a, x.computer)))
     if (back.length) throw new Refused(`The person took back that it may reach ${back.join(", ")}, so this didn't run.`)
     if (x.web && !mayUseWeb(db, chat)) throw new Refused("The person turned the web off for this bot meanwhile, so this didn't run.")
     const save = () => {
@@ -242,7 +244,7 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, le
     if (!names.length) return {}
     const systems = own.map((x) => `${x.name} (${x.platform === "win32" ? "Windows, PowerShell" : x.platform === "darwin" ? "macOS" : "Linux"})`).join(", ")
     const description = ["To run it on this other computer of the person's instead.",
-      own.length ? `On ${systems} it has the same limits as here. ${work().of(a, chat) ? "Your copy of the repository goes there as it is now, and what it changes comes back, without what Git ignores. Files that the person listed, such as .env, go there once, for the first command." : "This chat has another folder there."}` : "",
+      own.length ? `On ${systems} it has the same limits as here. ${isOwner(server, a) || levelOf(a, chat) !== "contained" ? "" : "But there it can also reach a device in that computer's network, such as nas, if you name it in \"sites\" and the person says yes. "}${work().of(a, chat) ? "Your copy of the repository goes there as it is now, and what it changes comes back, without what Git ignores. Files that the person listed, such as .env, go there once, for the first command." : "This chat has another folder there."}` : "",
       far.length ? `${own.length ? `On ${far.join(", ")} it` : "It"} runs over SSH, starts in the home folder there, and can do all that the account there can.` : ""].filter(Boolean).join(" ")
     return { input: { ...input, properties: { ...input.properties, machine: { type: "string", enum: names, description } } } }
   }
@@ -285,21 +287,21 @@ export function commandTool(server: Server, chats: Chats, commands: Commands, le
         if (input.machine !== undefined && input.machine !== null && (typeof input.machine !== "string" || !input.machine.trim())) throw new Refused('"machine" is the name of one of the person\'s machines. Leave it out to run this on Fenir\'s own computer.')
         const level = levelOf(a, chat), bot = chats.bot(a, chats.get(a, chat).bot), computer = typeof input.machine === "string" ? computers.find(a, input.machine) : undefined, there = typeof input.machine === "string" && !computer ? machines.named(a, input.machine) : undefined, boxed = level === "contained" && !there, own = boxed ? work().sites(a, chat) : []
         const to = reachOf(mayUseWeb(db, chat), there ? "trusted" : level, [...(input.sites ?? []) as unknown[], ...own], boxed && carriesIn(db, chat, command)), wants = to.hosts
-        const x: Order = { id: randomUUID(), level, command, ...to, ...(minutes === undefined ? {} : { minutes: minutes as number }), ...(there ? { machine: { id: there.id, name: there.at.name } } : {}), ...(computer ? { computer: { id: computer.id, name: computer.name } } : {}) }, never = commands.refuses(a, sent(a, chat, x), !computer)
+        const x: Order = { id: randomUUID(), level, command, ...to, ...(minutes === undefined ? {} : { minutes: minutes as number }), ...(there ? { machine: { id: there.id, name: there.at.name } } : {}), ...(computer ? { computer: { id: computer.id, name: computer.name } } : {}) }, never = commands.refuses(a, sent(a, chat, x), computer ? "remote" : "household")
         if (level === "off") throw new Refused("This bot may not run commands.")
         if (never) throw new Refused(never)
         if (!there && work().of(a, chat)) {
           note = await work().ready(a, chat, signal)
           if (computer) x.start = (await work().save(a, chat, signal))!
         }
-        const later: Later = { part, what: x, command, ...(boxed ? { boxed } : {}) }, open = wants.filter((h) => !own.includes(h) && !approvals.allowed(a, chat, "site", h))
+        const later: Later = { part, what: x, command, ...(boxed ? { boxed } : {}) }, open = wants.filter((h) => !own.includes(h) && !approvals.allowed(a, chat, "site", h, fromOf(a, computer)))
         x.asked = open
         const may: Question["may"] = ["once", "chat", "always"], giver = worksFor(db, chat)?.giver, whose = giver ? `For ${chats.bot(a, giver).name}, ${bot.name}` : bot.name // "always" is for these two then
         const all = [...wants, ...(x.web ? ["any public site"] : [])].join(", "), target = targetOf({ ...to, runner: computer?.id })
         const q: Question | undefined = there ? (level === "trusted" ? undefined : { of: "machine", value: there.at.name, title: `${whose} wants to run a command on ${there.at.name}.`, may, later })
           : mustAsk(a, chat) && computer ? { of: "command", value: onComputer(command, computer.name, all), target, title: `${whose} wants to run a command on ${computer.name}${all ? ` that reaches ${all}` : ""}.`, may, later }
           : mustAsk(a, chat) ? { of: "command", value: all ? `${command}\n\nIt reaches ${all}.` : command, target, title: `${whose} wants to run a command on Fenir’s computer${all ? ` that reaches ${all}` : ""}.`, may, later }
-          : open.length ? { of: "site", value: open.join(" "), title: `${whose} wants to run a command that reaches ${open.length === 1 ? open[0] : `${open.length} sites`}${x.web ? " and can reach any public site" : ""}.`, may, later } : undefined
+          : open.length ? { of: "site", value: open.join(" "), target: fromOf(a, computer), title: `${whose} wants to run a command${computer ? ` on ${computer.name}` : ""} that reaches ${open.length === 1 ? open[0] : `${open.length} sites`}${x.web ? " and can reach any public site" : ""}.`, may, later } : undefined
         id = x.id
         const begin = (said: Said) => { if (yes(said)) { start(a, chat, message, part, x, q?.of === "command" || q?.of === "machine"); chats.saved(a.space) } }
         if (q) {
