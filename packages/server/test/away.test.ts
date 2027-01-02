@@ -118,6 +118,11 @@ describe("from anywhere", { tags: ["away.reach"] }, () => {
     looks.find({ type: "fenir", protocol: "udp" }, (one) => { if (one.txt.key === key) found = one })
     await until("it", () => found)
     assert.deepEqual([found.port, found.txt.fresh, found.txt.name], [45871, "1", os.hostname().replace(/\.local$/, "")])
+    // Apple's devices look for an address only at a name in .local.
+    assert.match(found.host, /^[a-z0-9-]+\.local$/i)
+    const mdns = (looks as any).server.mdns, has = new Promise<string[]>((r) => mdns.on("response", (said: any) => { const all = [...said.answers, ...said.additionals].filter((x) => x.type === "A" && x.name === found.host).map((x) => x.data); if (all.length) r(all) }))
+    mdns.query({ questions: [{ name: found.host, type: "A" }] })
+    assert.ok((await has).some((ip) => Object.values(os.networkInterfaces()).some((all) => all!.some((x) => x.address === ip))))
   })
 
   test("a server that is stopped is off the network's list at once, and one that a test starts never gets on it", { tags: ["away.found"], skip: process.platform === "linux" ? false : "only tried on Linux" }, async (t) => {

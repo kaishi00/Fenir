@@ -31,7 +31,9 @@ export const announce: Announce = ({ key, port, fresh }, failed) => {
     const all = new Bonjour({}, wrong)
     // It hands on only some of what goes wrong. The rest would end Fenir.
     ;(all as unknown as { server: { mdns: NodeJS.EventEmitter } }).server.mdns.on("error", wrong)
-    all.publish({ name, type: "fenir", protocol: "udp", port, txt })
+    // Apple's devices look for an address only at a name in .local. The computer's own can have other characters, and may be announced
+    // by its system already, which Fenir would take back when it ends.
+    all.publish({ name, type: "fenir", protocol: "udp", port, txt, host: `fenir-${key.slice(0, 8)}.local` })
     end = () => { all.unpublishAll(() => all.destroy()) }
   }).catch(wrong)
   return () => { over = true; end() }

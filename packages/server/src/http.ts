@@ -243,7 +243,11 @@ export function serve(server: Server, o: { /** How many bytes are free on the di
   const away = openAway(server, people, (w) => { far.emit("connection", w) }, () => { if (away.https().only) for (const res of plain) res.destroy(); updates.tell("away") }, { port: () => (web.address() as AddressInfo | null)?.port, ...o.away })
   const tailscale = openTailscale(server, () => (web.address() as AddressInfo | null)?.port, {
     use: (person, address) => away.change(person, "address", { address }),
-    leave: async (person, address) => { if ((await away.state()).address === address) await away.change(person, "home", {}) },
+    leave: async (person, address, now) => {
+      if ((await away.state()).address !== address) return
+      await away.change(person, "home", {})
+      if (away.https().only && !now?.startsWith("https:")) await away.changeHttps(person, false, false) // it was what had HTTPS, and nobody could get in any more
+    },
     changed: () => updates.tell("away"),
   }, o.tailscale)
   /** Only what adds HTTPS can say that it did, here or on another computer of the home. A browser never sends this by itself, and who adds it by hand gives away nothing but their own connection, and still has to sign in. */

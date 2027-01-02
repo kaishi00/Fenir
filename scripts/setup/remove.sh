@@ -14,14 +14,12 @@ cd / # the other accounts may not open the folder that this was started in
 
 if [ "$system" = Linux ]; then
   account=fenir data=/var/lib/fenir others=/var/lib/fenir-home
-  # Tailscale stays, since other programs can use it. It only doesn't pass Fenir on any more.
-  if [ -f /etc/systemd/system/fenir-away.path ]; then
-    systemctl disable --now fenir-away.path 2>/dev/null || true
-    if command -v tailscale >/dev/null; then mkdir -p "$data/jobs"; rm -f "$data"/jobs/*; : > "$data/jobs/away-stop.wanted"; "$app/node" "$app/packages/server/src/away/jobs.ts" "$data" 8420 || true; fi
-  fi
-  for unit in fenir-away.service fenir-update.path fenir-update.service fenir-household.path fenir-household.service fenir-runner.service fenir.service; do
+  for unit in fenir-away.path fenir-away.service fenir-update.path fenir-update.service fenir-household.path fenir-household.service fenir-runner.service fenir.service; do
     systemctl disable --now "$unit" 2>/dev/null || true
   done
+  # Tailscale stays, since other programs can use it. It only doesn't pass Fenir on any more. Nothing in the server's folder
+  # is touched for that, since the server could have put a link there that leads elsewhere.
+  if [ -f "$app/packages/server/src/away/jobs.ts" ]; then "$app/node" "$app/packages/server/src/away/jobs.ts" --stop 8420 || echo "Tailscale may still pass port 8420 on." >&2; fi
 elif [ "$system" = Darwin ]; then
   account=_fenir data="/Library/Application Support/Fenir" others=
   for name in update runner server; do

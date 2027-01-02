@@ -60,6 +60,49 @@ describe("over Tailscale", { tags: ["away.tailscale"] }, () => {
     assert.deepEqual([(await h.look()).on, (await h.away()).way, h.at.did.at(-1), h.at.on], [false, "home", "stop", false])
   })
 
+  test("an install that was cut off before Tailscale ran is finished", async (t) => {
+    const h = await home(t, { there: true })
+    h.at.down = true
+    await h.on()
+    await h.step("sign-in")
+    assert.equal(h.at.did[0], "install")
+  })
+
+  test("when ending it fails, that is tried again until Fenir isn't passed on any more, also after a start", async (t) => {
+    const h = await home(t, { there: true })
+    h.at.signedIn()
+    h.at.allowed()
+    await h.on()
+    await until("the address", async () => (await h.look()).address === address)
+    h.at.fails.set("stop", "no")
+    await h.s.ok(h.ana, "PUT", "/v1/away", { way: "home" })
+    await until("another try", () => h.at.did.filter((j) => j === "stop").length > 1)
+    assert.deepEqual([(await h.look()).on, h.at.on], [false, true])
+    await h.s.stop()
+    h.at.down = true // until it passes on the port that this start has
+    await h.s.start()
+    h.at.web = Number(new URL(h.s.base).port)
+    h.at.fails.clear()
+    h.at.down = false
+    await until("the end", () => !h.at.on)
+    const tries = h.at.did.length
+    await new Promise((r) => setTimeout(r, 200))
+    assert.equal(h.at.did.length, tries) // and then it is left alone
+  })
+
+  test("once it worked, a Tailscale that doesn't run counts as turned off, and runs again when the owner says so", async (t) => {
+    const h = await home(t, { there: true })
+    h.at.signedIn()
+    h.at.allowed()
+    await h.on()
+    await until("the address", async () => (await h.look()).address === address)
+    h.at.down = true
+    await until("the trouble", async () => (await h.look()).trouble === "stopped")
+    assert.ok(!h.at.did.includes("install"))
+    await h.on()
+    await until("it is back", async () => (await h.look()).trouble === null && (await h.look()).address === address)
+  })
+
   test("once it worked, Tailscale isn't turned on again by itself when someone turns it off", async (t) => {
     const h = await home(t, { there: true })
     h.at.signedIn()
@@ -77,13 +120,40 @@ describe("over Tailscale", { tags: ["away.tailscale"] }, () => {
   })
 })
 
+test("leaving Tailscale for the home alone lets browsers in there again, and another HTTPS address keeps them out", { tags: ["away.tailscale", "home.https"] }, async (t) => {
+  const h = await home(t, { there: true }), only = async () => (await h.away()).onlyHttps, over = { "x-forwarded-proto": "https" }
+  h.at.signedIn()
+  h.at.allowed()
+  for (const [body, want] of [[{ way: "address", address: "https://fenir.example.com/" }, true], [{ way: "home" }, false]] as const) {
+    await h.on()
+    await until("the address", async () => (await h.look()).address === address)
+    const res = await fetch(`${h.s.base}/v1/away/https`, { method: "PUT", headers: { authorization: `Bearer ${h.ana.secret}`, "content-type": "application/json", ...over }, body: JSON.stringify({ only: true }) })
+    assert.equal(res.status, 200)
+    await h.s.ok(h.ana, "PUT", "/v1/away", body)
+    assert.deepEqual([await only(), (await h.away()).way, (await h.look()).on], [want, body.way, false])
+  }
+})
+
+test("a link that isn't Tailscale's own is never handed on, and a slow job's word isn't lost", { tags: ["away.tailscale"] }, async (t) => {
+  const h = await home(t, { there: true })
+  h.at.link = "https://headscale.example.org/register/1"
+  await h.on()
+  await until("the trouble", async () => (await h.look()).trouble === "failed")
+  assert.equal((await h.look()).link, null)
+  h.at.link = ""
+  h.at.signedIn()
+  h.at.lateMs = 15 // longer than until the next look, as a real one
+  await until("the other yes", async () => (await h.look()).link === h.at.yes)
+  for (let i = 0; i < 20; i++) { assert.equal((await h.look()).link, h.at.yes); await new Promise((r) => setTimeout(r, 5)) }
+})
+
 describe("what an administrator's rights do for it", { tags: ["away.tailscale"] }, () => {
   /** What is passed on, by port, and every command. */
-  function tailscale(o: { state?: string; on?: Record<number, string>; says?: string } = {}) {
+  function tailscale(o: { state?: string; on?: Record<number, string>; says?: string; ours?: boolean } = {}) {
     const on = o.on ?? {}, ran: string[][] = []
     let state = o.state ?? "NeedsLogin", link = ""
     const d: Doing = {
-      port: 8420, install: async () => { ran.push(["install"]) },
+      port: 8420, ours: o.ours ?? false, install: async () => { ran.push(["install"]) },
       async tailscale(...args) {
         if (args[0] === "status") return JSON.stringify({ BackendState: state, AuthURL: link })
         if (args[0] === "serve" && args[1] === "status") return JSON.stringify({ TCP: Object.fromEntries(Object.keys(on).map((p) => [p, { HTTPS: true }])), Web: Object.fromEntries(Object.entries(on).map(([p, to]) => [`a.ts.net:${p}`, { Handlers: { "/": { Proxy: to } } }])) })
@@ -119,6 +189,13 @@ describe("what an administrator's rights do for it", { tags: ["away.tailscale"] 
     await does("stop", a.d)
     assert.deepEqual(a.on, { 443: other })
   })
+  test("only a Tailscale that Fenir installed is told to keep itself up to date", async () => {
+    for (const ours of [true, false]) {
+      const a = tailscale({ ours })
+      await does("pass-on", a.d)
+      assert.equal(a.ran.some((r) => r[0] === "set"), ours)
+    }
+  })
   test("only a page of Tailscale's own is handed on as a link", async () => {
     assert.deepEqual(await does("pass-on", tailscale({ says: "Serve is not enabled on your tailnet.\nTo enable, visit:\n\n   https://login.tailscale.com/f/serve?node=abc\n" }).d), { link: "https://login.tailscale.com/f/serve?node=abc" })
     await assert.rejects(does("pass-on", tailscale({ says: "visit https://login.tailscale.com.example.org/a" }).d), /visit/)
@@ -126,6 +203,7 @@ describe("what an administrator's rights do for it", { tags: ["away.tailscale"] 
   test("only what is Fenir's alone counts as Fenir's", () => {
     const web = (handlers: object) => ({ TCP: { 443: { HTTPS: true } }, Web: { "a.ts.net:443": { Handlers: handlers } } }), mine = { Proxy: "http://127.0.0.1:8420" }
     assert.deepEqual([web({ "/": mine }), web({ "/": mine, "/x": mine }), web({ "/x": mine }), web({ "/": { Path: "/srv" } }), {}].map((x) => serving(x, 8420).some((s) => s.ours)), [true, false, false, false, false])
+    assert.ok(!serving({ ...web({ "/": mine }), AllowFunnel: { "a.ts.net:443": true } }, 8420)[0]!.ours) // open to everyone, which Fenir never asked for
     assert.equal(freePort([443, 8443, 10000].map((port) => ({ port, ours: false }))), 8444)
   })
 })

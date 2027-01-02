@@ -242,12 +242,13 @@ export function openAdmin(server: Server, chats: Chats, has: { commands: Pick<Co
         if (!way) throw new Refused(`"way" is one of ${[...awayWays, "tailscale"].join(", ")}.`)
         if ((address !== undefined && way !== "address") || (relay !== undefined && way !== "relay")) throw new Refused('"address" goes only with way address, and "relay" only with way relay.')
         const to = has.away().checked(a.person, way, { ...(address === undefined ? {} : { address }), ...(relay === undefined ? {} : { relay }) }), is = await has.away().state(), at = (way === "address" ? to.address : way === "relay" ? to.relay : null) ?? null
-        if ((is.way ?? "home") === way && (way !== "address" || is.address === at) && (way !== "relay" || is.relay === at)) return { way, now: "It is reached that way already. `access` says whether it works." }
+        const t = has.tailscale().state(a.person), begun = t.on && t.address === null // that is called off, whatever else stays
+        if (!begun && (is.way ?? "home") === way && (way !== "address" || is.address === at) && (way !== "relay" || is.relay === at)) return { way, now: "It is reached that way already. `access` says whether it works." }
         const said = await ask(wishes(way, at ?? ""), [way, ...(at === null ? [] : [at])].join(" "))
         if (said !== "once") return { way: is.way ?? "home", now: said === "declined" ? "Nothing was changed: the person said no." : "Nothing was changed: nobody said yes." }
         check() // the switch can have been turned off meanwhile
-        await has.away().change(a.person, way, { ...(way === "address" && at ? { address: at } : {}), ...(way === "relay" && at ? { relay: at } : {}) })
         await has.tailscale().off(a.person, at)
+        await has.away().change(a.person, way, { ...(way === "address" && at ? { address: at } : {}), ...(way === "relay" && at ? { relay: at } : {}) })
         return { way, now: "The person said yes, and it is changed. `access` says whether it works." }
       },
     },

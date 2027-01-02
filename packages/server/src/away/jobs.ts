@@ -1,6 +1,7 @@
 // What Tailscale needs an administrator for, as jobs with fixed names. A unit that server.sh made starts this as root once
 // the server has left a file with a job's name in `jobs` in its folder:
 //   node jobs.ts <the server's folder> <the server's port>
+// Removing Fenir ends what is passed on with `node jobs.ts --stop <the port>`, which reads and writes nothing in that folder.
 // The server isn't trusted here. Only that name counts, nothing in the file is read, and no job does harm in the hands of
 // whoever took the server over: Tailscale's SSH, its routes and its DNS aren't turned on, and Fenir's account never gets Tailscale's
 // own "operator" right, which could turn them on. What came of a job is in a folder that only an administrator can change.
@@ -28,7 +29,8 @@ const isLink = (x: string) => /^https:\/\/login\.tailscale\.com\/[\w/?=&.-]+$/.t
 
 /** The server's side. Nothing where nobody would do a job, such as on Windows, a Mac or from Fenir's source. */
 export function openJobs(data: string): Jobs | undefined {
-  if (process.platform !== "linux" || !fs.existsSync(unit)) return undefined
+  // One that was installed for another folder does nothing for this one.
+  try { if (process.platform !== "linux" || !fs.readFileSync(unit, "utf8").includes(`=${folderIn(data)}/`)) return undefined } catch { return undefined }
   const folder = folderIn(data)
   return {
     ask(job) { fs.mkdirSync(folder, { recursive: true, mode: 0o700 }); fs.writeFileSync(path.join(folder, fileOf(job)), "") },
@@ -44,16 +46,16 @@ export const command = (): string | undefined => (process.platform === "win32" ?
 export type Serving = { port: number; ours: boolean }
 /** What Tailscale passes on already, by the port it has there. */
 export function serving(said: unknown, port: number): Serving[] {
-  const { TCP = {}, Web = {}, Services: _ } = object(said ?? {}, "serving") as { TCP?: Record<string, { HTTPS?: boolean }>; Web?: Record<string, { Handlers?: Record<string, { Proxy?: string }> }>; Services?: unknown }
+  const { TCP = {}, Web = {}, AllowFunnel = {} } = object(said ?? {}, "serving") as { AllowFunnel?: Record<string, boolean> | null; TCP?: Record<string, { HTTPS?: boolean }>; Web?: Record<string, { Handlers?: Record<string, { Proxy?: string }> }> }
   return Object.entries(TCP ?? {}).map(([p, how]) => {
     const at = Object.entries(Web ?? {}).filter(([host]) => host.endsWith(`:${p}`)).flatMap(([, w]) => Object.entries(w.Handlers ?? {}))
-    return { port: Number(p), ours: how.HTTPS === true && at.length === 1 && at[0]![0] === "/" && at[0]![1].Proxy === `http://127.0.0.1:${port}` }
+    return { port: Number(p), ours: how.HTTPS === true && !Object.entries(AllowFunnel ?? {}).some(([host, all]) => all && host.endsWith(`:${p}`)) && at.length === 1 && at[0]![0] === "/" && at[0]![1].Proxy === `http://127.0.0.1:${port}` }
   })
 }
 /** Another program's own address there stays as it is. */
 export const freePort = (all: Serving[]): number => [443, 8443, 10000, ...Array.from({ length: 100 }, (_, i) => 8444 + i)].find((p) => !all.some((x) => x.port === p))!
 
-export type Doing = { tailscale(...args: string[]): Promise<string>; install(): Promise<void>; port: number }
+export type Doing = { tailscale(...args: string[]): Promise<string>; install(): Promise<void>; /** Fenir installed it. */ ours: boolean; port: number }
 /** Also what it said when it failed or took too long, since a link can be in it. */
 export async function does(job: Job, d: Doing): Promise<{ link?: string }> {
   const all = async () => serving(JSON.parse(await d.tailscale("serve", "status", "--json") || "{}"), d.port)
@@ -67,7 +69,7 @@ export async function does(job: Job, d: Doing): Promise<{ link?: string }> {
   }
   if (job === "pass-on" && !(await all()).some((x) => x.ours)) {
     const said = await d.tailscale("serve", "--bg", `--https=${freePort(await all())}`, `http://127.0.0.1:${d.port}`).catch((e: Error) => e.message)
-    if ((await all()).some((x) => x.ours)) { await d.tailscale("set", "--auto-update").catch(() => {}); return {} }
+    if ((await all()).some((x) => x.ours)) { if (d.ours) await d.tailscale("set", "--auto-update").catch(() => {}); return {} }
     const link = said.match(/https:\/\/\S+/g)?.find(isLink)
     if (link) return { link }
     throw new Error(said.trim() || "Tailscale didn't pass it on.")
@@ -79,7 +81,9 @@ export async function does(job: Job, d: Doing): Promise<{ link?: string }> {
 type Pin = { version: string; files: Record<string, string> }
 /** Tailscale's own program for every Linux, the one that Fenir was tried with. It keeps itself up to date from then on. */
 async function install(): Promise<void> {
-  if (command()) return
+  // One that is there may only not run yet, such as after a try that was cut off.
+  const runs = () => { execFileSync("systemctl", ["daemon-reload"]); execFileSync("systemctl", ["enable", "--now", "tailscaled"]) }
+  if (command()) return runs()
   const { version, files } = JSON.parse(fs.readFileSync(path.join(here, "scripts", "setup", "tailscale.json"), "utf8")) as Pin, arch = process.arch === "x64" ? "amd64" : process.arch, sum = files[arch]
   if (!sum) throw new Error("There is no Tailscale for this kind of computer.")
   const into = fs.mkdtempSync(path.join(os.tmpdir(), "tailscale-"))
@@ -97,10 +101,18 @@ async function install(): Promise<void> {
     if (!fs.existsSync("/etc/default/tailscaled")) fs.writeFileSync("/etc/default/tailscaled", `PORT="41641"\nFLAGS="${flags}"\n`)
     execFileSync("install", ["-m", "644", path.join(from, "systemd", "tailscaled.service"), "/etc/systemd/system/tailscaled.service"])
     execFileSync("install", ["-m", "755", path.join(from, "tailscaled"), "/usr/sbin/tailscaled"])
-    execFileSync("install", ["-m", "755", path.join(from, "tailscale"), "/usr/bin/tailscale"]) // last, since this is what says that it is there
-    execFileSync("systemctl", ["daemon-reload"])
-    execFileSync("systemctl", ["enable", "--now", "tailscaled"])
+    execFileSync("install", ["-m", "755", path.join(from, "tailscale"), "/usr/bin/tailscale.new"])
+    fs.renameSync("/usr/bin/tailscale.new", "/usr/bin/tailscale") // last and whole, since this is what says that it is there
+    fs.writeFileSync(path.join(placeOf(here), "ours"), "")
+    runs()
   } finally { fs.rmSync(into, { recursive: true, force: true }) }
+}
+
+const ours = () => fs.existsSync(path.join(placeOf(here), "ours"))
+async function tailscale(...args: string[]): Promise<string> {
+  const at = command()
+  if (!at) throw new Error("Tailscale isn't on this computer.")
+  try { return (await run(at, args, { timeout: 20_000 })).stdout } catch (e) { const x = e as Error & { stdout?: string; stderr?: string }; throw new Error(`${x.stdout ?? ""}\n${x.stderr ?? ""}`.trim() || x.message) }
 }
 
 async function main(data: string, port: number): Promise<void> {
@@ -113,14 +125,7 @@ async function main(data: string, port: number): Promise<void> {
     fs.unlinkSync(asked) // asked once, done once. Not with what is in it, if it is a folder
     let came: Came
     try {
-      const it = await does(job, {
-        port, install,
-        async tailscale(...args) {
-          const at = command()
-          if (!at) throw new Error("Tailscale isn't on this computer.")
-          try { return (await run(at, args, { timeout: 20_000 })).stdout } catch (e) { const x = e as Error & { stdout?: string; stderr?: string }; throw new Error(`${x.stdout ?? ""}\n${x.stderr ?? ""}`.trim() || x.message) }
-        },
-      })
+      const it = await does(job, { port, install, tailscale, ours: ours() })
       came = { job, at: Date.now(), ...it }
     } catch (e) { came = { job, at: Date.now(), problem: (e as Error).message.slice(0, 1000) } }
     fs.writeFileSync(`${file}.new`, JSON.stringify(came), { mode: 0o644 })
@@ -132,5 +137,5 @@ async function main(data: string, port: number): Promise<void> {
 if (import.meta.main) {
   const [data, port] = process.argv.slice(2)
   if (!data || !Number(port)) throw new Error("Usage: jobs.ts <the server's folder> <the server's port>")
-  await main(data, Number(port))
+  if (data === "--stop") { if (command()) await does("stop", { port: Number(port), install, tailscale, ours: ours() }) } else await main(data, Number(port))
 }
