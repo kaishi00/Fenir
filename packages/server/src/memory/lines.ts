@@ -22,10 +22,10 @@ export function memoryLine(m: MemoryRow, old: { text: string }[] = []): string {
   return `- [${codeOf("m", m.id)}] ${plain(m.text)}${m.applies ? `. Only for: ${plain(m.applies)}` : ""} (${m.basis === "said" || m.source ? "" : "noticed "}${dayOf(m.about ?? m.created)}${m.source ? `, ${sourceLine(m.source)}` : ""})${replaced ? `. Replaces ${replaced}` : ""}`
 }
 /** `day`: where the person was. */
-export type OldMessage = { message: string; from: "person" | "model"; created: number; day?: string | null; text: string; now?: MemoryRow }
+export type OldMessage = { message: string; from: "person" | "model"; created: number; day?: string | null; text: string; now?: MemoryRow; /** For what a tool gave: which one, with what. */ used?: string }
 /** That something changed stands before the old words: after them, a model once took the new dose of a pill for the old one. */
 export function passageLine(p: OldMessage): string {
-  return `- [${codeOf("p", p.message)}] ${p.day ?? dayOf(p.created)}, ${p.from === "person" ? "the person" : "you"}${p.now ? `, before this changed to "${plain(p.now.text)}"` : ""}: ${plain(p.text)}`
+  return `- [${codeOf("p", p.message)}] ${p.day ?? dayOf(p.created)}, ${p.from === "person" ? "the person" : p.used === undefined ? "you" : `what you got from ${plain(p.used)}`}${p.now ? `, before this changed to "${plain(p.now.text)}"` : ""}: ${plain(p.text)}`
 }
 
 const headings = { memories: "What you remember:", passages: "From before, in your chats with them:" }

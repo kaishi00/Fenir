@@ -161,7 +161,7 @@ export interface Memory {                                  // every function tak
 
 ## B2: The two tools, and finding
 
-- `search_memory({ words, around? })`: memories and passages from old chats with their dates, at most 800 tokens. `around` gives the messages beside one it found. It says plainly when there is nothing.
+- `search_memory({ words, around? })`: memories and passages from old chats with their dates, at most 800 tokens (1,500 since 2027-01-02, and what tools gave is found too). `around` gives the messages beside one it found, with what tools gave in that exchange. It says plainly when there is nothing.
 - `remember({ text, applies?, quote?, replaces?, change?, forget? })`: saves, corrects or forgets. The answer names similar memories. A save shows as a `Did` with undo.
 - **How to talk isn't a memory.** The rules for the tool and for the reader (C1) say that a lasting wish such as "be shorter with me" is a suggestion for the bot's personality (D1).
 - **Correction or context.** The tool and the reader follow the same rules, and `replaces` is refused if the server can't confirm them:

@@ -320,6 +320,41 @@ describe("forgetting", { tags: ["memory.forget"] }, () => {
     h.clean(await h.everything([chat]), /Lisbon/)
   })
 
+  /** What a long output is made of: some line has each of the words, and none is about the fact. */
+  const scattered = ["first_run: true", ...Array.from({ length: 30 }, (_, i) => `test ${i} passed in ${i} ms`), "month = date.getMonth()", "rent_car(): not used", "pay: see billing.ts", "zanzibar.ts: 3 warnings"].join("\n")
+  test("what a tool gave stays if only ordinary words of the fact are somewhere in it, and goes if it is about it", async (t) => {
+    const about = `${"Nothing of note here.\n".repeat(20)}The rent is paid on the first day of the month, 940 euros to quokka.\n${"Nothing here either.\n".repeat(20)}`
+    const lookup: Tool = { name: "look_up", description: "Looks something up.", input: { type: "object", properties: { text: { type: "string" } } }, run: async (_a, _c, i) => ({ text: i.text === "rent" ? about : scattered }) }
+    const h = await home(t, { tools: [lookup] }), chat = await h.open(), db = h.a.db(h.ana)
+    await h.say(chat, "say I pay the rent on the first day of the month") // all the rest comes after it
+    for (let i = 0; i < 3; i++) await h.say(chat, `use look_up 1 build${i} // say Fine`)
+    await h.say(chat, "use look_up 1 rent // say Fine")
+    await h.uses(await h.open(), "search_memory", { words: "zanzibar quokka" }) // which puts them into the index
+    const gave = () => db.prepare("SELECT count(*) AS n FROM parts WHERE name = 'look_up'").get()!.n
+    assert.equal(gave(), 4)
+    await h.forget((await h.add("Pays the rent on the first day of the month")).id)
+    assert.equal(gave(), 3)
+    const after = (await h.uses(await h.open(), "search_memory", { words: "zanzibar quokka" })).text
+    assert.match(after, /zanzibar\.ts: 3 warnings/)
+    assert.doesNotMatch(after, /940 euros/)
+    await until("the index", () => !h.holds("quokka").some((x) => x.startsWith("result")) && !db.prepare("SELECT 1 FROM results_to_unindex").get())
+    // What a model thought or kept for its provider can have it in any words.
+    assert.equal(db.prepare("SELECT count(*) AS n FROM parts p JOIN messages m ON m.id = p.message WHERE m.chat = ? AND p.call IS NULL AND p.kept IS NOT NULL").get(chat)!.n, 0)
+  })
+
+  test("what a search for it gave goes too, whatever its words were", async (t) => {
+    const h = await home(t), one = await h.open(), two = await h.open(), m = await h.add("Allergic to walnuts")
+    await h.uses(two, "search_memory", { words: "allergic" })
+    const db = h.a.db(h.ana)
+    db.prepare("UPDATE parts SET result = ? WHERE name = 'search_memory'").run(`- [${h.code(m.id)}] Gets ill from a certain nut`)
+    await h.say(one, "say Hello")
+    await h.say(two, `say ${fact}`)
+    db.prepare("UPDATE messages SET created = 1 WHERE chat = ? AND created = (SELECT min(created) FROM messages WHERE chat = ?)").run(two, two)
+    db.prepare("UPDATE messages SET text = ? WHERE created = 1").run(fact)
+    await h.forget(m.id)
+    assert.equal(db.prepare("SELECT count(*) AS n FROM parts WHERE name = 'search_memory'").get()!.n, 0)
+  })
+
   test("a correction goes with all that it replaced", async (t) => {
     const h = await home(t), chat = await h.open(), m = await h.add("Lives in Boston")
     await h.say(chat, "say Is Boston nice?")

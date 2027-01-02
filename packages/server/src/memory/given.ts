@@ -6,9 +6,11 @@ import { estimate } from "../tokens.ts"
 import { codeOf, memoryLine, noteOf, passageLine, type OldMessage } from "./lines.ts"
 import { limiting, type Meant } from "./near.ts"
 import { best, columns, ranked, rowOf, type Kept, type MemoryRow } from "./rank.ts"
+import { about, factOf, placesIn } from "./places.ts"
 import { readable } from "./readable.ts"
 import { excerpt } from "./search.ts"
 import { withoutSecrets } from "./secrets.ts"
+import { wordsOf } from "./words.ts"
 
 /** Tokens that go with one message at most. */
 const most = 300
@@ -32,6 +34,25 @@ export function changedSince(db: Db, bot: string, message: string): MemoryRow | 
   const before = db.prepare("SELECT p.id, m.created FROM messages m JOIN messages p ON p.chat = m.chat AND p.sender = 'person' AND p.created < m.created WHERE m.id = ? AND m.sender = 'model' ORDER BY p.created DESC LIMIT 1").get(message)
   const old = from.get(message, bot, -1) ?? (before && from.get(before.id!, bot, before.created!))
   return old && nowOf(db, bot, old.id as string)
+}
+
+/**
+ * For each of these old texts, what holds now, if something in it was replaced since. Someone can have said the old thing often, and a tool can have
+ * given it, so this also goes by what a text says: a sentence about the old memory that has a word of it which the new one doesn't.
+ */
+export function changesOf(db: Db, bot: string, texts: { message: string; created: number; text: string; used?: string }[]): (MemoryRow | undefined)[] {
+  const now = texts.map((t) => (t.used === undefined ? changedSince(db, bot, t.message) : undefined))
+  const olds = db.prepare(`SELECT o.id, o.text, coalesce((SELECT created FROM messages WHERE id = n.message), o.replaced) AS since FROM memories o JOIN memories n ON n.id = o.replaced_by
+    WHERE o.bot = ? ORDER BY o.replaced DESC`).all(bot) as { id: string; text: string; since: number }[]
+  for (const old of olds) {
+    const some = [...texts.keys()].filter((i) => !now[i] && texts[i]!.created < old.since), could = some.length ? placesIn(db, [factOf(old.text)], some.map((i) => ({ id: `${i}`, text: texts[i]!.text }))) : []
+    const holds = could.length ? nowOf(db, bot, old.id) : undefined
+    if (!holds) continue
+    // It can have gone back to what it was once.
+    const today = new Set(wordsOf(holds.text)), is = about(db, wordsOf(old.text).filter((w) => !today.has(w)).map((w) => [w]), could.map((p) => texts[Number(p.message)]!.text.slice(p.start, p.start + p.length)), 1)
+    for (const [n, p] of could.entries()) if (is[n]) now[Number(p.message)] ??= holds
+  }
+  return now
 }
 
 /** Memories that went to a model in a chat, from `start` on: with a message, by their codes, or as what a tool gave, which has only the codes. */
@@ -117,7 +138,7 @@ export function give(db: Db, asked: Asked): Limits {
   const source = db.prepare("SELECT id FROM memories WHERE message = ? AND bot = ?")
   for (const p of lately(db, asked)) {
     if (from.has(p.message) || (!elsewhere && source.all(p.message, bot).some((m) => has.has(m.id as string)))) continue // it is there in fewer words
-    const now = elsewhere ? undefined : changedSince(db, bot, p.message)
+    const now = elsewhere ? undefined : changesOf(db, bot, [p])[0]
     add({ memory: null, passage: p.message, text: passageLine(now ? { ...p, now } : p) })
   }
   const save = db.prepare("INSERT INTO given (message, nr, memory, passage, text, outside) VALUES (?, ?, ?, ?, ?, ?)")

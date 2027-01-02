@@ -93,6 +93,27 @@ export function placesIn(db: Db, facts: Fact[], messages: { id: string; text: st
   return all.flatMap(({ message, start, length }, i) => (is[i] ? [{ message, start, length }] : []))
 }
 
+/** What a tool was given, as lines: each name with what it stands for. */
+export function toldIn(input: string): string {
+  const lines: string[] = [], add = (x: unknown, name: string): void => {
+    if (Array.isArray(x)) for (const y of x) add(y, name)
+    else if (x && typeof x === "object") for (const [k, y] of Object.entries(x)) add(y, k)
+    else if (x !== null && x !== undefined) lines.push(`${name}${name ? ": " : ""}${x}`)
+  }
+  try { add(JSON.parse(input), "") } catch { return input }
+  return lines.join("\n")
+}
+/** A text up to here is about one thing, so that its words count together wherever they are. */
+const short = 300
+/**
+ * For each text, whether any of its sentences or lines is about one of the facts. In a long output any two words of a fact
+ * are somewhere, such as "first" and "month", and say nothing together.
+ */
+export function saidIn(db: Db, facts: Fact[], texts: string[]): boolean[] {
+  const small = about(db, facts, texts.map((t) => (t.length <= short ? t : ""))), has = new Set(placesIn(db, facts, texts.flatMap((text, i) => (small[i] || text.length <= short ? [] : [{ id: `${i}`, text }]))).map((p) => p.message))
+  return texts.map((_, i) => small[i]! || has.has(`${i}`))
+}
+
 /** The sentences that a quote is in. */
 export function placeOf(message: string, text: string, quote: string): Place | undefined {
   if (!quoted(text, quote)) return undefined

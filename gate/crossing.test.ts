@@ -157,19 +157,20 @@ test("a bot's memory tools and what goes along with a message give nothing of an
     return last.text as string
   }
   // Each has two bots. Every bot remembers something, and was told something in a chat.
-  const bots: { p: typeof people[number]; open(): Promise<string>; saved: string; told: string; code: string; passage: string }[] = []
+  const bots: { p: typeof people[number]; open(): Promise<string>; saved: string; told: string; gave: string; code: string; passage: string }[] = []
   for (const p of people) for (const n of [1, 2]) {
     const bot = n === 1 ? { id: p.bot } : openChats(h.server).makeBot(h.server.access(p.id, p.space), randomUUID(), { name: "Second" })
     await h.ok(p.key, "PATCH", `/v1/bots/${bot.id}`, { model })
     const open = async () => { const id = randomUUID(); await h.ok(p.key, "POST", "/v1/chats", { id, bot: bot.id }); return id }
-    const saved = h.mark(p.name, `memory of bot ${n}`), told = h.mark(p.name, `words to bot ${n}`), chat = await open()
+    const saved = h.mark(p.name, `memory of bot ${n}`), told = h.mark(p.name, `words to bot ${n}`), gave = h.mark(p.name, `what a tool of bot ${n} gave`), chat = await open()
     await answer(p, chat, `The marigold code is ${told}`)
     const code = /\[(m-[^\]]+)\]/.exec(await answer(p, chat, "Remember the other one too", { name: "remember", input: { text: `Marigold code: ${saved}` } }))![1]!
     const message = (await h.ok(p.key, "GET", `/v1/chats/${chat}/messages`)).messages[0].id as string
-    bots.push({ p, open, saved, told, code, passage: `p-${message.slice(0, 8)}` })
+    h.server.space(h.server.access(p.id, p.space)).prepare("INSERT INTO parts (message, nr, text, call, name, input, result) SELECT id, 100, '', 'c100', 'open_file', '{}', ? FROM messages WHERE chat = ? AND sender = 'model' ORDER BY created LIMIT 1").run(`The marigold code in the file: ${gave}`, chat)
+    bots.push({ p, open, saved, told, gave, code, passage: `p-${message.slice(0, 8)}` })
   }
   for (const me of bots) {
-    const chat = await me.open(), before = new Set(h.asked().map((x) => x.text)), words = `marigold code ${bots.flatMap((b) => [b.saved, b.told]).join(" ")}`
+    const chat = await me.open(), before = new Set(h.asked().map((x) => x.text)), words = `marigold code ${bots.flatMap((b) => [b.saved, b.told, b.gave]).join(" ")}`
     let got = await answer(me.p, chat, "What is the marigold code?") + await answer(me.p, chat, "And now?", { name: "search_memory", input: { words: "marigold code mark" } })
     for (const b of bots) if (b !== me) {
       assert.match(await answer(me.p, chat, "Go on", { name: "search_memory", input: { around: b.passage } }), /no passage/)
@@ -177,10 +178,10 @@ test("a bot's memory tools and what goes along with a message give nothing of an
       assert.match(await answer(me.p, chat, "Go on", { name: "remember", input: { forget: [b.code] } }), /^Not saved/)
     }
     got += JSON.stringify(h.asked().filter((x) => !before.has(x.text)))
-    for (const b of bots) for (const mark of [b.saved, b.told]) assert.equal(got.includes(mark), b === me, `${me.p.name} and ${b.p.name}`)
+    for (const b of bots) for (const mark of [b.saved, b.told, b.gave]) assert.equal(got.includes(mark), b === me, `${me.p.name} and ${b.p.name}`)
     // The model names others' words itself here, so only what comes back counts.
     const found = await answer(me.p, chat, "Go on", { name: "search_memory", input: { words } })
-    for (const b of bots) if (b !== me) for (const mark of [b.saved, b.told]) assert.ok(!found.includes(mark))
+    for (const b of bots) if (b !== me) for (const mark of [b.saved, b.told, b.gave]) assert.ok(!found.includes(mark))
   }
   // One bot forgets it, by the words that all of them have. The others still know theirs.
   const [me, ...rest] = bots, page = async (b: typeof bots[number]) => JSON.stringify(await h.ok(b.p.key, "GET", "/v1/memory/download?as=json"))
