@@ -232,6 +232,27 @@ describe("tasks that begin after others", { tags: ["task.order", "task.together"
     assert.deepEqual(await told(), [{ early: false, came: { Shop: "done" } }])
   })
 
+  test("another chat that looks at one meanwhile doesn't have the bot say twice what came of it", async (t) => {
+    const { a, ana, chat, does, go, come, answers, told, all } = await setup(t), other = await a.chat(ana)
+    does({ title: "Shop", goal: "say Two shops" })
+    a.ai.next.push({ name: "note", input: { text: "read" } })
+    await a.send(ana, chat, "Look for it")
+    await until("the task", async () => (await all()).has("Shop"))
+    const task = (await all()).get("Shop")!, look = { name: "tasks", input: { code: code(task) } }
+    await come(task)
+    a.ai.next.push(look, { name: "note", input: { text: "end" } })
+    await go("read")
+    await until("it to be read", () => a.db(ana).prepare("SELECT 1 FROM parts WHERE name = 'tasks' AND result IS NOT NULL").get() !== undefined)
+    await until("the next step", () => a.db(ana).prepare("SELECT 1 FROM parts WHERE name = 'note' AND input LIKE '%end%'").get() !== undefined)
+    a.ai.next.push(look)
+    await a.send(ana, other, "How is it?")
+    await a.answered(ana, other)
+    await go("end")
+    await until("its answer", async () => (await answers()) === 1)
+    await new Promise((r) => setTimeout(r, 200))
+    assert.deepEqual([await told(), await answers()], [[], 1])
+  })
+
   test("what the bot did once the first ones had ended doesn't come back with the next ones, and one that goes on is told apart from a new one", { tags: ["work.loops"] }, async (t) => {
     const { a, starts, does, go, rest, all } = await setup(t), heard = () => a.ai.asked.at(-1)!.messages.flatMap((m) => (m.from === "person" ? [m.text] : [])).findLast((x) => x.includes("What they said is above"))!
     await starts({ title: "Old one", goal: "use note 1 one // say One" }, { title: "Old two", goal: "use note 1 two // partly Half", then: "Only report the old ones" })
