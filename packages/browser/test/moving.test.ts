@@ -46,8 +46,10 @@ describe("a bot's browser moves", { skip: !linux && !inApp, timeout: 240_000, co
   }
   async function filled(b: Browsers) {
     await go(b, "nova", "c1", `${at}in`)
-    await go(b, "nova", "c1", `${at}?a#fill`)
-    await go(b, "nova", "c1", `${at}?b#fill`, true)
+    for (const [q, anew] of [["?a", false], ["?b", true]] as const) {
+      await go(b, "nova", "c1", `${at}${q}#fill`, anew)
+      await until("what it keeps", async () => (await b.act("nova", "c1", { do: "read" })).page!.text.includes(`dark /${q}`))
+    }
     // Both go to the same address, and each tab still has its own.
     await go(b, "nova", "c1", at)
     await tab(b, 1)
@@ -297,26 +299,30 @@ describe("a bot's browser moves", { skip: !linux && !inApp, timeout: 240_000, co
       q.onsuccess = async () => {
         const db = q.result, all = () => new Promise((ok) => { const g = db.transaction("k").objectStore("k").getAll(); g.onsuccess = () => ok(g.result) })
         if (!(await all()).length) {
-          const own = new ImageData(1, 1), holes = [1, , 3], ring = {}
+          const own = await createImageBitmap(new ImageData(1, 1)), holes = [1, , undefined, 4], ring = { list: [] }, one = { n: 1 }, mem = new Uint8Array([1, 2, 3, 4]), named = [1]
           ring.ring = ring
+          ring.list.push(ring.list, new Map([[ring, new Set([ring])]]))
+          named.also = "x"
           const t = db.transaction("k", "readwrite"), s = t.objectStore("k")
-          for (const [id, v] of Object.entries({ pattern: /ab+c/gi, wrong: new TypeError("Not so", { cause: "why" }), gone: new DOMException("It is gone", "AbortError"), late: new Date(NaN), boxed: [new String("s"), new Number(5), new Boolean(false)], holes, zero: -0, dollar: { $: "date", v: 1 }, none: undefined })) s.put({ id, v })
+          for (const [id, v] of Object.entries({ pattern: /ab+c/gi, wrong: new TypeError("Not so", { cause: "why" }), gone: new DOMException("It is gone", "AbortError"), late: new Date(NaN), boxed: [new String("s"), new Number(5), new Boolean(false)], holes, named, zero: -0, dollar: { $: "date", v: 1 }, none: undefined, ring, twice: [one, one, { ...one }], views: [mem.subarray(1, 3), new DataView(mem.buffer)], image: new ImageData(new Uint8ClampedArray([1, 2, 3, 4]), 1, 1), shape: new DOMRect(1, 2, 3, 4), proto: JSON.parse('{"__proto__":{"a":1}}'), file: new File(["abc"], "a.txt", { type: "text/plain", lastModified: 5 }) })) s.put({ id, v })
           s.put({ id: "own", v: { deep: own } })
-          s.put({ id: "ring", v: ring })
           await new Promise((ok) => { t.oncomplete = ok })
         }
         const k = Object.fromEntries((await all()).map((x) => [x.id, x.v]))
-        is.textContent = [Object.keys(k).join(" "), k.pattern, k.wrong instanceof TypeError && k.wrong.message + " " + k.wrong.cause, k.gone instanceof DOMException && k.gone.name + " " + k.gone.message, k.boxed.map((b) => typeof b + " " + b).join(" "), k.holes.length + " " + k.holes[2], Object.is(k.zero, -0), JSON.stringify(k.dollar), "none" in k && k.none === undefined, String(k.late)].join(" | ")
+        const tries = { pattern: () => String(k.pattern), wrong: () => k.wrong instanceof TypeError && k.wrong.message + k.wrong.cause === "Not sowhy", gone: () => k.gone instanceof DOMException && k.gone.name + k.gone.message === "AbortErrorIt is gone", late: () => String(k.late) === "Invalid Date", boxed: () => k.boxed.map((b) => typeof b + b).join() === "objects,object5,objectfalse", holes: () => k.holes.length === 4 && !(1 in k.holes) && 2 in k.holes && k.holes[3] === 4, named: () => k.named.also === "x" && k.named.length === 1, zero: () => Object.is(k.zero, -0), dollar: () => JSON.stringify(k.dollar) === '{"$":"date","v":1}', none: () => "none" in k && k.none === undefined, ring: () => { const { ring, list } = k.ring, [[a, b]] = [...list[1]]; return ring === k.ring && list[0] === list && a === ring && b.has(ring) }, twice: () => k.twice[0] === k.twice[1] && k.twice[0] !== k.twice[2] && k.twice[2].n === 1, views: () => k.views[0].join() === "2,3" && k.views[0].buffer === k.views[1].buffer && k.views[1].byteLength === 4, image: () => k.image.width === 1 && k.image.data.join() === "1,2,3,4", shape: () => k.shape instanceof DOMRect && k.shape.height === 4, proto: () => Object.keys(k.proto).join() === "__proto__", file: () => k.file.name + k.file.size + k.file.type + k.file.lastModified === "a.txt3text/plain5" }
+        is.textContent = "Has " + Object.keys(k).join(" ") + ". Right: " + Object.entries(tries).map(([n, run]) => { try { return n + "=" + run() } catch (e) { return n + "=" + e } }).join(" ")
       }
     </script>`))
-    const said = async (b: Browsers) => { let text = ""; await until("the kinds", async () => (text = (await b.act("nova", "c1", { do: "read" })).page!.text).includes("ab+c")); return text }
-    const all = "| /ab+c/gi | Not so why | AbortError It is gone | object s object 5 object false | 3 3 | true | {\"$\":\"date\",\"v\":1} | true | Invalid Date"
+    const said = async (b: Browsers) => { let text = ""; await until("the kinds", async () => (text = (await b.act("nova", "c1", { do: "read" })).page!.text).includes("Right:")); return text }
+    const names = "boxed dollar file gone holes image late named none own pattern proto ring shape twice views wrong zero", right = (text: string) => { const all = text.split("Right: ")[1]!.split("\n")[0]!; assert.doesNotMatch(all, /=(?!true|\/ab\+c\/gi)/); assert.match(all, /pattern=\/ab\+c\/gi/) }
     await go(here, "nova", "c1", "http://site.test/kinds")
     const before = await said(here)
-    assert.ok(before.includes(`boxed dollar gone holes late none own pattern ring wrong zero ${all}`), before)
+    assert.ok(before.includes(`Has ${names}.`), before)
+    right(before)
     await arrive(there, "nova", await leave(here, "nova"), 1)
     const notes = (await there.act("nova", "c1", { do: "read" })).page!.text, after = await said(there)
-    assert.ok(after.includes(`boxed dollar gone holes late none pattern wrong zero ${all}`), after)
+    assert.ok(after.includes(`Has ${names.replace(" own", "")}.`), after) // a bitmap is only for the browser that made it
+    right(after)
     assert.match(notes, /Not all that these sites kept in it could come along[^"]*site\.test/)
   })
 

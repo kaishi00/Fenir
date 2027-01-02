@@ -160,32 +160,41 @@ async function openDb(name: string): Promise<Db | undefined> {
   }
   return { name, version: db.version, stores: names.map((s) => { const st = db.transaction(s).objectStore(s); return { name: s, keyPath: st.keyPath, auto: st.autoIncrement, indexes: [...st.indexNames].map((n) => { const i = st.index(n); return { name: n, keyPath: i.keyPath, unique: i.unique, multiEntry: i.multiEntry } }) } }) }
 }
-/** In the page: the next of a store's rows, until they are about that large. `lost`: one of them is of a kind that can't go anywhere else. */
-async function readRows({ store, first, most }: { store: string; first: boolean; most: number }): Promise<{ rows: Row[]; more: boolean; lost: boolean }> {
+/** In the page: the next of a store's rows as JSON, until they are about that large. `lost`: one of them is of a kind that can't go anywhere else. */
+async function readRows({ store, first, most }: { store: string; first: boolean; most: number }): Promise<{ rows: string; more: boolean; lost: boolean }> {
   const g = globalThis as any
   const base64 = (b: ArrayBuffer) => { const u = new Uint8Array(b); let s = ""; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode(...u.subarray(i, i + 32768)); return btoa(s) }
-  const plain = async (v: any): Promise<any> => {
-    if (v === undefined) return { $: "undefined" }
-    if (typeof v === "bigint") return { $: "big", v: String(v) }
-    if (typeof v === "number" && !Number.isFinite(v)) return { $: "num", v: String(v) }
-    if (Object.is(v, -0)) return { $: "num", v: "-0" }
-    if (v === null || typeof v !== "object") return v
-    if (v instanceof Date) return { $: "date", v: await plain(v.getTime()) }
-    if (g.CryptoKey && v instanceof g.CryptoKey) return { $: "key", v: await g.crypto.subtle.exportKey("jwk", v), a: v.algorithm, u: v.usages } // one that is bound to this browser refuses. A site without encryption has none.
-    if (v instanceof RegExp) return { $: "pattern", v: v.source, f: v.flags }
-    if (v instanceof g.DOMException) return { $: "gone", v: v.message, n: v.name }
-    if (v instanceof Error) return { $: "error", c: v.name, v: v.message, s: v.stack, ...("cause" in v ? { w: await plain(v.cause) } : {}) }
-    if (v instanceof String || v instanceof Number || v instanceof Boolean || v instanceof BigInt) return { $: "box", v: await plain(v.valueOf()) }
-    if (v instanceof Blob) return { $: "blob", v: base64(await v.arrayBuffer()), t: v.type, n: (v as any).name }
-    if (v instanceof ArrayBuffer) return { $: "buf", v: base64(v) }
-    if (ArrayBuffer.isView(v)) return { $: "view", c: v.constructor.name, v: base64(v.buffer.slice(v.byteOffset, v.byteOffset + v.byteLength) as ArrayBuffer) }
-    if (v instanceof Map) return { $: "map", v: await Promise.all([...v].map(async ([a, b]) => [await plain(a), await plain(b)])) }
-    if (v instanceof Set) return { $: "set", v: await Promise.all([...v].map(plain)) }
-    if (Array.isArray(v)) return Promise.all(Array.from(v, plain))
-    if (Object.getPrototypeOf(v) !== Object.prototype) throw new Error("It can't go anywhere else")
-    const o: any = {}
-    for (const [k, x] of Object.entries(v)) o[k] = await plain(x)
-    return "$" in v ? { $: "obj", v: o } : o
+  /** What JSON has stays as it is, and all else says with `$` what it is. An object that was there before is named by its number, in the order in which they come: so one that holds itself, or is there twice, stays so. */
+  const plainly = () => {
+    const seen = new Map<object, number>()
+    const plain = async (v: any): Promise<any> => {
+      if (v === undefined) return { $: "undefined" }
+      if (typeof v === "bigint") return { $: "big", v: String(v) }
+      if (typeof v === "number" && (!Number.isFinite(v) || Object.is(v, -0))) return { $: "num", v: Object.is(v, -0) ? "-0" : String(v) }
+      if (v === null || typeof v !== "object") return v
+      if (seen.has(v)) return { $: "ref", v: seen.get(v) }
+      seen.set(v, seen.size)
+      const some = async (all: Iterable<any>) => { const to = []; for (const x of all) to.push(await plain(x)); return to }
+      const entries = async () => { const o: any = {}; for (const [k, x] of Object.entries(v)) Object.defineProperty(o, k, { value: await plain(x), enumerable: true }); return o }
+      if (v instanceof Date) return { $: "date", v: await plain(v.getTime()) }
+      if (g.CryptoKey && v instanceof g.CryptoKey) return { $: "key", v: await g.crypto.subtle.exportKey("jwk", v), a: v.algorithm, u: v.usages } // one that is bound to this browser refuses. A site without encryption has none.
+      if (v instanceof RegExp) return { $: "pattern", v: v.source, f: v.flags }
+      if (v instanceof g.DOMException) return { $: "gone", v: v.message, n: v.name }
+      if (v instanceof Error) return { $: "error", c: v.name, v: v.message, s: v.stack, ...("cause" in v ? { w: await plain(v.cause) } : {}) }
+      if (v instanceof String || v instanceof Number || v instanceof Boolean || v instanceof BigInt) return { $: "box", v: await plain(v.valueOf()) }
+      if (v instanceof Blob) return { $: "blob", v: base64(await v.arrayBuffer()), t: v.type, ...(v instanceof File ? { n: v.name, m: v.lastModified } : {}) }
+      if (v instanceof ArrayBuffer) return { $: "buf", v: base64(v) }
+      if (ArrayBuffer.isView(v)) return { $: "view", c: v.constructor.name, v: await plain(v.buffer), at: v.byteOffset, n: (v as any).length ?? v.byteLength }
+      if (v instanceof Map) return { $: "map", v: await some([...v].flat()) }
+      if (v instanceof Set) return { $: "set", v: await some(v) }
+      if (v instanceof g.ImageData) return { $: "image", v: await plain(v.data), w: v.width, h: v.height, s: v.colorSpace }
+      for (const c of ["Rect", "Point", "Matrix", "Quad"]) for (const d of [`DOM${c}`, `DOM${c}ReadOnly`]) if (v.constructor === g[d]) return { $: "shape", c: d, f: `from${c}`, v: await plain(v.toJSON()) }
+      if (Array.isArray(v)) return Object.keys(v).length === v.length && v.every((_, i) => i in v) ? some(v) : { $: "list", n: v.length, v: await entries() }
+      if (Object.getPrototypeOf(v) !== Object.prototype) throw new Error("It can't go anywhere else")
+      const o = await entries()
+      return "$" in v ? { $: "obj", v: o } : o
+    }
+    return plain
   }
   /** About how much of it there is. */
   const sized = (v: any, seen = new Set()): number => {
@@ -216,38 +225,53 @@ async function readRows({ store, first, most }: { store: string; first: boolean;
   })
   const rows: Row[] = []
   let lost = false
-  for (const [k, v] of found) try { rows.push([await plain(k), await plain(v)]) } catch { lost = true }
-  return { rows, more, lost }
+  for (const [k, v] of found) try { rows.push([await plainly()(k), await plainly()(v)]) } catch { lost = true }
+  return { rows: JSON.stringify(rows), more, lost }
 }
 /** In the page: has some of a database's rows ready for `fill`. */
-async function addRows({ store, rows }: { store: number; rows: Row[] }): Promise<void> {
+async function addRows({ store, rows }: { store: number; rows: string }): Promise<void> {
   const g = globalThis as any, bytes = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0))
-  const real = async (v: any): Promise<any> => {
-    if (v === null || typeof v !== "object") return v
-    if (Array.isArray(v)) return Promise.all(v.map(real))
-    switch (v.$) {
-      case "undefined": return undefined
-      case "big": return BigInt(v.v)
-      case "num": return Number(v.v)
-      case "date": return new Date(await real(v.v))
-      case "pattern": return new RegExp(v.v, v.f)
-      case "gone": return new g.DOMException(v.v, v.n)
-      case "error": { const e = new (/^(Eval|Range|Reference|Syntax|Type|URI)Error$/.test(v.c) ? g[v.c] : Error)(v.v, "w" in v ? { cause: await real(v.w) } : undefined); Object.defineProperty(e, "stack", { value: v.s, writable: true, configurable: true }); return e }
-      case "box": return Object(await real(v.v))
-      case "key": return g.crypto.subtle.importKey("jwk", v.v, v.a, true, v.u)
-      case "blob": return v.n === undefined ? new Blob([bytes(v.v)], { type: v.t }) : new File([bytes(v.v)], v.n, { type: v.t })
-      case "buf": return bytes(v.v).buffer
-      case "view": return v.c === "DataView" ? new DataView(bytes(v.v).buffer) : new g[v.c](bytes(v.v).buffer)
-      case "map": return new Map(await Promise.all(v.v.map(async ([a, b]: any) => [await real(a), await real(b)])) as any)
-      case "set": return new Set(await Promise.all(v.v.map(real)))
-      case "obj": v = v.v
+  const really = () => {
+    const seen: any[] = []
+    const real = async (v: any): Promise<any> => {
+      if (v === null || typeof v !== "object") return v
+      switch (v.$) {
+        case "undefined": return undefined
+        case "big": return BigInt(v.v)
+        case "num": return Number(v.v)
+        case "ref": return seen[v.v]
+      }
+      const n = seen.push(undefined) - 1, is = <T>(x: T): T => (seen[n] = x)
+      const into = async (to: any, all: any) => { for (const [k, x] of Object.entries(all)) Object.defineProperty(to, k, { value: await real(x), enumerable: true, writable: true, configurable: true }); return to }
+      if (Array.isArray(v)) { const to: any[] = is([]); for (const x of v) to.push(await real(x)); return to }
+      switch (v.$) {
+        case "date": return is(new Date(await real(v.v)))
+        case "pattern": return is(new RegExp(v.v, v.f))
+        case "gone": return is(new g.DOMException(v.v, v.n))
+        case "error": {
+          const e = is(new (/^(Eval|Range|Reference|Syntax|Type|URI)Error$/.test(v.c) ? g[v.c] : Error)(v.v)), own = (k: string, value: unknown) => Object.defineProperty(e, k, { value, writable: true, configurable: true })
+          own("stack", v.s)
+          if ("w" in v) own("cause", await real(v.w))
+          return e
+        }
+        case "box": return is(Object(await real(v.v)))
+        case "key": return is(await g.crypto.subtle.importKey("jwk", v.v, v.a, true, v.u))
+        case "blob": return is(v.n === undefined ? new Blob([bytes(v.v)], { type: v.t }) : new File([bytes(v.v)], v.n, { type: v.t, lastModified: v.m }))
+        case "buf": return is(bytes(v.v).buffer)
+        case "view": return is(new g[v.c](await real(v.v), v.at, v.n))
+        case "map": { const to = is(new Map()); for (let i = 0; i < v.v.length; i += 2) { const k = await real(v.v[i]); to.set(k, await real(v.v[i + 1])) } return to }
+        case "set": { const to = is(new Set()); for (const x of v.v) to.add(await real(x)); return to }
+        case "image": return is(new g.ImageData(await real(v.v), v.w, v.h, { colorSpace: v.s }))
+        case "shape": return is(g[v.c][v.f](await real(v.v)))
+        case "list": { const to = is([] as any[]); await into(to, v.v); to.length = v.n; return to }
+        case "obj": v = v.v
+      }
+      return into(is({}), v)
     }
-    const o: any = {}
-    for (const [k, x] of Object.entries(v)) o[k] = await real(x)
-    return o
+    return real
   }
   const its = ((g.fenirRows ??= [])[store] ??= [])
-  for (const r of await real(rows)) its.push(r)
+  for (const [k, v] of JSON.parse(rows) as Row[]) its.push([await really()(k), await really()(v)])
 }
 /** In the page: begins to put a whole database back. All of it is there or nothing, whatever ends meanwhile, since it is one transaction. What is there already stays, and only that transaction decides whether there is anything. */
 function fill(d: Db): void {
@@ -320,7 +344,8 @@ export async function readSite(page: Page, origin: string, to: Writing): Promise
         to.add(["db", d])
         for (const [n, { name: store }] of d.stores.entries()) for (let first = true, more = true; more; first = false) {
           const got = await step(readRows, { store, first, most: partBytes }, stuckMs)
-          if (got.rows.length) to.add(["rows", n, got.rows])
+          const rows = JSON.parse(got.rows) as Row[]
+          if (rows.length) to.add(["rows", n, rows])
           more = got.more
           lost ||= got.lost
         }
@@ -371,7 +396,7 @@ async function putSite(page: Page, origin: string, parts: Iterable<Buffer>, only
       await step(() => { (globalThis as any).fenirRows = undefined }, undefined)
       now = p[1]
     }
-    if (p[0] === "rows" && now) try { await step(addRows, { store: p[1], rows: p[2] }) } catch { left.add(now.name); now = undefined }
+    if (p[0] === "rows" && now) try { await step(addRows, { store: p[1], rows: JSON.stringify(p[2]) }) } catch { left.add(now.name); now = undefined }
   }
   await end()
   return left
