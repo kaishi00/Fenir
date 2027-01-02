@@ -1,6 +1,7 @@
 // The look each person picked. It stays on this device, and nobody else sees it.
 import { kept, media, store } from "../store.ts"
 import { colorsOf, firstLook, paint, readLook, type Look } from "./schemes.ts"
+import { wearSize } from "./size.ts"
 
 export const look = store<Look>(firstLook)
 
@@ -19,6 +20,7 @@ export function wear(person: string | undefined): void {
   owner = person ?? ""
   look.set(owner ? readLook(kept.get(`fenir.look.${owner}`)) : firstLook)
   put()
+  wearSize(owner)
 }
 export function change(next: Look): void {
   if (owner) kept.set(`fenir.look.${owner}`, JSON.stringify(next))

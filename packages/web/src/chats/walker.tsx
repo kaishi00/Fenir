@@ -7,12 +7,13 @@ import { forward } from "../words.ts"
 import { Face } from "./bot.tsx"
 import { sentAt } from "./send.ts"
 import { app, messagesIn } from "./state.ts"
+import { rectOf } from "../look/size.ts"
 
 /** Where it was last in each chat, for the answer that goes on from there. */
 const last = new Map<string, { at: number } & Place>()
 type Place = { x: number; y: number; width: number }
 /** Its middle and its size, which stay the same while it turns. */
-function placeOf(f: HTMLElement): Place { const r = f.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, width: f.offsetWidth } }
+function placeOf(f: HTMLElement): Place { const r = rectOf(f); return { x: r.x + r.width / 2, y: r.y + r.height / 2, width: f.offsetWidth } }
 /** What a picture does by itself goes on meanwhile. */
 const add = { composite: "add" } as const
 /** `came`: whether the answer began here, rather than being there already. */
@@ -34,7 +35,7 @@ export function Walker({ chat, of: id, bot, does, wrote, tool, came, children }:
     return () => {
       const f = face(), reply = all.current?.parentElement
       if (!f || !reply) return
-      const place = placeOf(f), of = reply.getBoundingClientRect()
+      const place = placeOf(f), of = rectOf(reply)
       // Another answer follows at once. One without a word is gone by now, so only what is saved still says so.
       if (messagesIn(app.get(), chat).some((m) => m.id === id && m.from === "model" && m.state === "steered")) { last.set(chat, { at: Date.now(), ...place }); return }
       if (calm()) return

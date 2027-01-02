@@ -12,6 +12,7 @@ import { forward, say } from "../words.ts"
 import { keysOf } from "./keys.ts"
 import { Before, useName } from "./named.tsx"
 import { find, focusPage, openIn, work } from "./tabs.ts"
+import { rectOf, room } from "../look/size.ts"
 
 type Asked = { kind: "place"; from: HTMLElement; place: Place } | { kind: "tab" | "after"; from: HTMLElement }
 const asked = store<Asked | undefined>(undefined)
@@ -26,12 +27,12 @@ export function OpenMenu() {
   return a && <Shown key={a.kind === "place" ? pathOf(a.place) : a.kind} asked={a} />
 }
 function Shown({ asked: a }: { asked: Asked }) {
-  const menu = useRef<HTMLDivElement>(null), at = a.from.getBoundingClientRect(), row = a.from.matches("a")
+  const menu = useRef<HTMLDivElement>(null), at = rectOf(a.from), row = a.from.matches("a")
   useLayoutEffect(() => {
-    const m = menu.current!, h = m.offsetHeight, by = row ? 40 : 0, x = forward() > 0 ? "20px" : "calc(100% - 20px)", down = at.bottom + 6 + h < innerHeight || at.top < innerHeight / 2
-    m.style.left = `${Math.max(8, Math.min(forward() > 0 ? at.left + by : at.right - by - m.offsetWidth, innerWidth - m.offsetWidth - 8))}px`
+    const { width, height } = room(), m = menu.current!, h = m.offsetHeight, by = row ? 40 : 0, x = forward() > 0 ? "20px" : "calc(100% - 20px)", down = at.bottom + 6 + h < height || at.top < height / 2
+    m.style.left = `${Math.max(8, Math.min(forward() > 0 ? at.left + by : at.right - by - m.offsetWidth, width - m.offsetWidth - 8))}px`
     m.style.top = `${down ? at.bottom + 6 : Math.max(8, at.top - 6 - h)}px`
-    m.style.maxHeight = `${down ? innerHeight - at.bottom - 18 : at.top - 14}px`
+    m.style.maxHeight = `${down ? height - at.bottom - 18 : at.top - 14}px`
     m.style.transformOrigin = `${x} ${down ? "-20px" : "calc(100% + 20px)"}`
     move(m, [{ transform: "scale(.84)" }, { transform: "none" }], 200)
     m.querySelector("button")?.focus({ preventScroll: true })
