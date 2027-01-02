@@ -544,6 +544,7 @@ export const behaviors: Record<string, Behavior> = {
   },
   "machine.ask": {
     promise: "A bot asks before each command on another machine until the person answers \"always on this machine\", unless it may do everything without asking. That ends when the machine is removed.",
+    open: "Tested on Linux and Mac only. GitHub's Windows computers have no SSH server to try it with.",
     joined: true,
   },
   "machine.here": {

@@ -27,21 +27,27 @@ export async function machine(t: Pick<TestContext, "after">, o: { shell?: string
   fs.writeFileSync(allowed, "")
   if (process.getuid?.() === 0) fs.mkdirSync("/run/sshd", { recursive: true })
   let own = hostKey(dir, "first"), server: ReturnType<typeof spawn> | undefined
-  const free = net.createServer().listen(0, "127.0.0.1")
-  await once(free, "listening")
-  const inside = (free.address() as net.AddressInfo).port
-  await new Promise((r) => free.close(r))
+  let inside = 0
 
+  /** Another test that runs beside this one can take the port in between. Then that one answers and not SSH, so another port is tried. */
   async function start(): Promise<void> {
+    for (let i = 0; !await startAt(); i++) if (i > 20) throw new Error("The SSH server didn't start")
+  }
+  async function startAt(): Promise<boolean> {
+    const free = net.createServer().listen(0, "127.0.0.1")
+    await once(free, "listening")
+    inside = (free.address() as net.AddressInfo).port
+    await new Promise((r) => free.close(r))
     fs.writeFileSync(config, [`ListenAddress 127.0.0.1:${inside}`, `HostKey ${own.file}`, `AuthorizedKeysFile ${allowed}`, "StrictModes no", "UsePAM no", "PasswordAuthentication no", "KbdInteractiveAuthentication no", "PermitRootLogin yes", "PidFile none", `SetEnv HOME=${home}`, ...(o.shell ? [`ForceCommand ${o.shell}`] : [])].join("\n"))
     server = spawn(sshd!, ["-D", "-e", "-f", config], { stdio: "ignore" })
-    for (let i = 0; ; i++) {
-      const s = net.connect(inside, "127.0.0.1"), up = await once(s, "connect").then(() => true, () => false)
+    const mine = server, over = once(mine, "exit").then(() => false)
+    while (mine.exitCode === null && mine.signalCode === null) {
+      const s = net.connect(inside, "127.0.0.1"), says = await Promise.race([once(s, "data").then(([d]) => String(d).startsWith("SSH-"), () => false), over])
       s.destroy()
-      if (up) return
-      if (i > 100) throw new Error("The SSH server didn't start")
+      if (says) return true
       await new Promise((r) => setTimeout(r, 50))
     }
+    return false
   }
   const halt = async () => { if (server && server.exitCode === null && server.signalCode === null) { const over = once(server, "exit"); server.kill("SIGKILL"); await over } }
 
