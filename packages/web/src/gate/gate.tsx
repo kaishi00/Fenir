@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, typ
 import { flushSync } from "react-dom"
 import { Icon } from "../icon.tsx"
 import { Mark, Word } from "../mark/mark.tsx"
-import { come, enter, firstStep, look, me, names, signOut, type Getting, type Me, waiting } from "../me.ts"
+import { codeToStart, come, dropStart, enter, firstStep, look, me, names, signOut, type Getting, type Me, waiting } from "../me.ts"
 import { arrive, onPhone } from "../motion.ts"
 import { moveOn } from "../newer.ts"
 import { Old } from "../old.tsx"
@@ -53,13 +53,13 @@ const typed = {
 }
 
 const first = (now: Getting): Screen =>
-  codeInLink() ? { at: "waiting" } : now.at === "begins" ? { at: now.step, me: now.me } : now.at !== "out" ? { at: "waiting" } : !now.setUp ? { at: typed.get().on ? "yourself" : "new" } : names().length ? { at: "who" } : { at: "password", name: undefined }
+  codeInLink() ? { at: "waiting" } : now.at === "begins" ? { at: now.step, me: now.me } : now.at !== "out" ? { at: "waiting" } : !now.setUp ? { at: codeToStart() || typed.get().on ? "yourself" : "new" } : names().length ? { at: "who" } : { at: "password", name: undefined }
 
 export function Gate({ now }: { now: Getting }) {
   const gate = useRef<HTMLElement>(null), form = useRef<HTMLDivElement>(null), back = useRef(false)
   const [screen, setScreen] = useState(() => first(now)), [busy, setBusy] = useState<string>(), [problem, setProblem] = useState(""), [lost, setLost] = useState(false)
   // What is typed on one step of the set-up is still there on the other.
-  const [setUp, setSetUp] = useState(typed.get)
+  const [setUp, setSetUp] = useState(() => ({ ...typed.get(), ...(codeToStart() ? { code: codeToStart() } : {}) }))
   const show = (to: Screen, o: { back?: boolean; problem?: string } = {}) => { back.current = !!o.back; setProblem(o.problem ?? ""); setScreen(to) }
 
   // The server said meanwhile who is here, or that nobody has set it up.
@@ -122,6 +122,7 @@ export function Gate({ now }: { now: Getting }) {
     const land = lift(gate.current!)
     flushSync(() => {
       if (codeInLink()) history.replaceState(null, "", "/")
+      dropStart()
       go({ id: "home" })
       typed.drop()
       enter(m)
@@ -147,7 +148,7 @@ export function Gate({ now }: { now: Getting }) {
           : screen.at === "new" ? <NewServer {...shared} code={setUp.code} onCode={(code) => setSetUp({ ...setUp, code })} />
           : screen.at === "first" ? <First {...shared} onAdded={() => firstStep.set(screen.me, "web")} onDone={() => show({ at: "web", me: screen.me })} />
           : screen.at === "web" ? <Web {...shared} me={screen.me} onDone={() => goIn(screen.me)} />
-          : <Yourself {...shared} code={setUp.code} name={setUp.name} onName={(name) => setSetUp({ ...setUp, name })} />}
+          : <Yourself {...shared} code={setUp.code} onCode={(code) => setSetUp({ ...setUp, code })} name={setUp.name} onName={(name) => setSetUp({ ...setUp, name })} />}
       </div></div>
     </div>
     <div className="gate-old"><Old /></div>
@@ -262,7 +263,11 @@ function Dead({ show, now }: Pick<Shared, "show"> & { now: Getting }) {
   </>
 }
 
-const Step = ({ n }: { n: number }) => <span className="small muted">{say("Step {n, number} of {all, number}", { n, all: 4 })}</span>
+/** Typing the code is the first of four. A link that has it leaves three. */
+function Step({ n }: { n: number }) {
+  const [linked] = useState(() => !!codeToStart())
+  return <span className="small muted">{say("Step {n, number} of {all, number}", linked ? { n: n - 1, all: 3 } : { n, all: 4 })}</span>
+}
 
 function NewServer({ busy, problem, show, code, onCode }: Shared & { code: string; onCode: (code: string) => void }) {
   const input = useRef<HTMLInputElement>(null)
@@ -275,7 +280,7 @@ function NewServer({ busy, problem, show, code, onCode }: Shared & { code: strin
   </form>
 }
 
-function Yourself({ busy, problem, check, show, code, name, onName }: Shared & { code: string; name: string; onName: (name: string) => void }) {
+function Yourself({ busy, problem, check, show, code, onCode, name, onName }: Shared & { code: string; onCode: (code: string) => void; name: string; onName: (name: string) => void }) {
   const [password, setPassword] = useState(""), [missing, setMissing] = useState(""), nameInput = useRef<HTMLInputElement>(null), input = useRef<HTMLInputElement>(null)
   async function send() {
     if (!name.trim()) return nameInput.current?.focus()
@@ -284,6 +289,7 @@ function Yourself({ busy, problem, check, show, code, name, onName }: Shared & {
     if (no) return input.current?.focus()
     const refused = await check(say("Checking", "while a password or code is looked at"), async () => show({ at: "first", me: await come("/v1/set-up", { code: code.trim(), name: name.trim(), password }) }))
     if (refused?.status !== 403) return
+    if (codeToStart()) { dropStart(); onCode("") }
     show({ at: "new" }, { back: true, problem: refused.message }) // it was the code
     void look() // or someone else set it up meanwhile
   }

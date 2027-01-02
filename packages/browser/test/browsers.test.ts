@@ -6,7 +6,7 @@ import path from "node:path"
 import { describe, test } from "node:test"
 import { setTimeout as pause } from "node:timers/promises"
 import { startChromium } from "../src/box.ts"
-import type { Picture, Waits } from "../src/index.ts"
+import type { Done, Picture, Waits } from "../src/index.ts"
 import { inApp, linux, person, ref, until } from "./rig.ts"
 
 const real = { skip: !linux && !inApp, concurrency: 3, timeout: 120_000 }
@@ -156,8 +156,11 @@ describe("a bot uses a page", real, () => {
     assert.match(d.page!.text, /Page \/t2\n[^]*, 10 http:\/\/site\.test\/t10/)
     d = await b.act("nova", "c2", { do: "open", address: "http://site.test/many" })
     await b.act("nova", "c2", { do: "click", ref: ref(d.page!.text, /Open/), page: d.page!.number })
+    // A busy computer can take seconds to open them all. Once the last one that may stay is there, one too many gets its time to show.
+    const read = async () => (await b.act("nova", "c2", { do: "read" })).page!.text
+    for (const end = Date.now() + 30_000; Date.now() < end && !/, 9 http/.test(await read());) await pause(200)
     await pause(1500)
-    const after = (await b.act("nova", "c2", { do: "read" })).page!.text
+    const after = await read()
     assert.match(after, /, 9 http/)
     assert.doesNotMatch(after, /, 10 http/)
   })
@@ -449,7 +452,7 @@ describe("watching", { ...real, tags: ["browser.takeover"] }, () => {
     await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
     const quick: Picture[] = [], slow: Picture[] = [], end = new AbortController()
     await b.watch("nova", "c1", (x) => void quick.push(x), end.signal)
-    await b.watch("nova", "c1", async (x) => { slow.push(x); await pause(400) }, end.signal)
+    await b.watch("nova", "c1", async (x) => { slow.push(x); const n = quick.length; await until("more pictures", () => quick.length >= n + 4 || end.signal.aborted) }, end.signal) // slow beside the other, however fast this computer draws
     await until("pictures", () => quick.filter((x) => x.jpeg).length > 20 && slow.length > 3, 20_000)
     assert.ok(slow.length < quick.length / 2)
     const last = quick.at(-1)!
@@ -551,7 +554,8 @@ describe("watching", { ...real, tags: ["browser.takeover"] }, () => {
     await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
     await b.watch("nova", "c1", () => {}, end.signal)
     await b.size("nova", "c1", { width: 1600, height: 1600, sharp: 2 })
-    const { picture } = await b.act("nova", "c1", { do: "look" })
+    let picture: Done["picture"]
+    await until("a picture", async () => (picture = (await b.act("nova", "c1", { do: "look" })).picture), 60_000) // a busy computer can need longer for one this large than an action waits
     assert.deepEqual([picture!.width, picture!.height, ...dots(Buffer.from(picture!.jpeg, "base64"))], [1012, 1012, 1012, 1012])
     end.abort()
   })

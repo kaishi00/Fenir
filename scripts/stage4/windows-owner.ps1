@@ -119,6 +119,11 @@ if ($Part -eq 'release') {
   if (-not (Invoke-RestMethod http://127.0.0.1:8420/v1/house).setUp) { throw 'What people had is gone.' }
   node scripts/stage4/try-update.ts go release\fenir-0.0.1-windows-x64 $env:TEMP
   if ($LASTEXITCODE) { throw 'Updating by itself failed.' }
+  for ($i = 0; "$(powercfg /requests)" -notmatch 'SYSTEM:\s*\[PROCESS\][^\[]*powershell\.exe'; $i++) {
+    if ($i -ge 30) { powercfg /requests; Get-Content "$env:ProgramData\Fenir\server.log" -Tail 20; throw 'The computer may go to sleep.' }
+    Start-Sleep 1
+  }
+  'While Fenir runs, the computer stays awake.'
   Remove-It -Data
   if (Get-ScheduledTask -TaskPath '\Fenir\' -ErrorAction SilentlyContinue) { throw 'A task is still there.' }
   foreach ($left in "$env:ProgramFiles\Fenir", "$env:ProgramData\Fenir", "$env:ProgramData\fenir-runner.json", $local) { if (Test-Path $left) { throw "$left is still there." } }

@@ -195,7 +195,7 @@ describe("what a bot makes", { tags: ["file.make"] }, () => {
     await until("it to be deleted", async () => asked === 2 && !(await h.list()).some((f) => f.name === "d.md"))
     await h.a.stop()
     await h.a.start()
-    assert.equal((await h.a.answered(h.ana, chat)).state, "interrupted")
+    assert.equal((await h.a.answered(h.ana, chat)).state, "done", "it goes on by itself")
     assert.equal(left().includes("Words of d.md"), false)
 
     // Of two files, the second was there and the server stopped before its call had a result.

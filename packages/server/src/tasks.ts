@@ -59,7 +59,9 @@ export type Said = { how: "done" | "partly" | "person" | "nothing"; left: string
 export const endTool = "end_task"
 /** How an answer ended. `wait`: its model can't be used now. `said`: how the task came out, and `canSay`: its model has the tool for that. */
 export type End = { state: State; text: string; problem?: string | undefined; until?: number | undefined; wait?: true; pause?: Pause | undefined; said?: Said | undefined; canSay?: boolean; /** It wanted a tool instead of its last words. */ stray?: true; /** What went wrong can go by itself. `until`: when it does, if anybody said. */ passes?: { until: number | undefined } }
-export type Start = { id: string; from: string; goal: string; title?: string | undefined; most?: number | null | undefined; asked?: string[]; outside?: boolean; repository?: string | undefined; /** For a helper: what its task's copy is now. */ at?: string; next?: Next | undefined; by?: Step["by"]; model?: Choice | null; helper?: true; /** Those that it is to work with from the start. */ skills?: string[]; bot?: string | undefined; /** Fenir wrote it, so it can be longer. */ long?: true }
+/** What a task has in its repository, by commit. `now`: null if that is nothing of its own. */
+export type Given = { of: string; now: string | null }
+export type Start = { id: string; from: string; goal: string; title?: string | undefined; most?: number | null | undefined; asked?: string[]; outside?: boolean; repository?: string | undefined; /** For a helper: what its task's copy is now. */ at?: string; /** Those whose changes it begins with, each as it is at this moment. */ changes?: Given[]; next?: Next | undefined; by?: Step["by"]; model?: Choice | null; helper?: true; /** Those that it is to work with from the start. */ skills?: string[]; bot?: string | undefined; /** Fenir wrote it, so it can be longer. */ long?: true }
 /** What came of a run of a scheduled task, or what it waits for. `message`: its last words, if it is that which says so. */
 /**
  * Tasks that a bot began by itself, to look at what is due, see follows/wakes.ts. They run beside the others, and what they come to is their own. All of it in the caller's transaction.
@@ -86,7 +88,7 @@ const waitsFor: Record<"model" | "stopped-twice", string> = {
 
 export function openTasks(server: Server, chats: Chats, now: () => number = Date.now, changed: (person: string) => void = () => {}, there: (a: Access, model: Choice) => boolean = () => true, contextOf: (a: Access, chat: string) => number | null = () => null) {
   /** Set once there is something that answers. */
-  let answers: { heard(a: Access, chat: string): void; wake(a: Access, chat: string): void; halt(a: Access, chat: string): void; pick(db: Db, chat: string, message: string, skills: string[]): void } | undefined, closed = false
+  let answers: { heard(a: Access, chat: string): void; handedBack(a: Access, chat: string, how: "given" | "without"): boolean; wake(a: Access, chat: string): void; halt(a: Access, chat: string): void; pick(db: Db, chat: string, message: string, skills: string[]): void } | undefined, closed = false
   /** By space, for the next one that goes on by itself. */
   const timers = new Map<string, NodeJS.Timeout>()
   /** Whose doing it is what changes now. */
@@ -100,6 +102,8 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
   const readers = new WeakMap<Db, Set<string>>(), readersIn = (db: Db): Set<string> => { let all = readers.get(db); if (!all) readers.set(db, all = new Set()); return all }
   /** Those that were stopped with the task they help, and perhaps still work on something. */
   const cut = new WeakMap<Db, Set<string>>()
+  /** Chats whose answer waits for the person since before a start, who said something now. */
+  const answered = new WeakMap<Db, Set<string>>()
   /** Takes what came of a task where its schedule wants it. False if no schedule started it. */
   let deliver: (db: Db, chat: string, o: Outcome) => boolean = () => false, afterwards: (a: Access) => void = () => {}
 
@@ -392,7 +396,8 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     for (const chat of stopped) { for (const f of stops) f(a, chat); answers.halt(a, chat) }
     // Other chats where Fenir told the bot something that nobody has begun to answer.
     const told = db.prepare("SELECT DISTINCT m.chat FROM messages m JOIN chats c ON c.id = m.chat WHERE m.wakes = 1 AND c.kind <> 'task' AND NOT EXISTS (SELECT 1 FROM messages WHERE chat = m.chat AND created > m.created AND sender = 'model')").all().map((r) => r.chat as string)
-    begin.push(...told)
+    begin.push(...told, ...answered.get(db) ?? [])
+    answered.delete(db)
     if (untold.delete(db) || begin.length) chats.saved(a.space)
     afterwards(a)
     for (const chat of begin) { const back = places.get(`${a.space}/${chat}`); if (back) back(); else answers.wake(a, chat) }
@@ -489,6 +494,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     as(o.by ?? "person", () => noted(db, o.id, after.length ? "waiting" : "queued", after.length ? "others" : null))
     for (const of of after) waitFor(db, { chat: o.id, of, kind: "start", anyway: o.next!.anyway ?? false }, now())
     if (code) db.prepare("INSERT INTO copies (chat, repository, name, branch, at) VALUES (?, ?, ?, ?, ?)").run(o.id, code.id!, code.name!, branchFor(title, o.id), lead ? o.at ?? null : null)
+    for (const [nr, g] of (code ? o.changes ?? [] : []).entries()) db.prepare("INSERT INTO given_changes (chat, nr, of, now) VALUES (?, ?, ?, ?)").run(o.id, nr, g.of, g.now)
   }
 
   return {
@@ -542,10 +548,12 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
         if (rowOf(db, chat)?.state !== "running") await place.promise
       } finally { places.delete(at); signal.removeEventListener("abort", stop) }
     },
-    /** A chat goes on in a new answer, since the one that asked the person something is gone. In a transaction. The caller then calls `next`. */
-    goesOn(db: Db, chat: string): void {
+    /** The person answered what the answer `asked` had asked before the server stopped. A chat goes on in the answer that asked, or in a new one if that is gone. In a transaction. The caller then calls `next`. */
+    goesOn(db: Db, chat: string, asked: string): void {
       const t = rowOf(db, chat)
       if (t && t.why !== "approval") return
+      // The answer that asked is there again after a start, and goes on itself.
+      if (!t && db.prepare("SELECT 1 FROM messages WHERE id = ? AND state = 'writing'").get(asked)) return void (answered.get(db) ?? answered.set(db, new Set()).get(db)!).add(chat)
       goOn(db, chat)
       if (t) put(db, chat, "queued")
     },
@@ -681,6 +689,7 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
     gaveBack(a: Access, chat: string, waited: () => boolean): void {
       const db = chats.open(a)
       if (!db.prepare("SELECT 1 FROM chats WHERE id = ? AND waits = 1").get(chat) || waited()) return
+      if (answers?.handedBack(a, chat, "given")) return
       const goes = transaction(db, () => {
         if (!db.prepare("UPDATE chats SET waits = 0 WHERE id = ? AND waits = 1").run(chat).changes) return false
         const t = rowOf(db, chat)
@@ -693,6 +702,8 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
       chats.saved(a.space)
       next(a)
     },
+    /** The person lets an answer go on without its browser, which has waited for that since before the server stopped. False if none does. */
+    withoutBrowser: (a: Access, chat: string): boolean => answers?.handedBack(a, chat, "without") ?? false,
     /** Whether it was stopped, so that only the person can have it go on: they write to it, or ask for exactly that somewhere else. */
     isHeld: (a: Access, chat: string): boolean => isHeld(find(a, chat)),
     /** Since when, if it is. */

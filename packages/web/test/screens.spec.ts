@@ -12,7 +12,7 @@ import { painted } from "../../../e2e/paint.ts"
 import * as recordings from "./recordings.ts"
 import { blind, box, button, chooseReport, expect, invite, password, secret, settings, signIn, taken, test, tab, signOut, toTask, limits } from "./app.ts"
 import { line as groupLine, party } from "./party.ts"
-import { newer } from "./updates.ts"
+import { awake, newer } from "./updates.ts"
 import { switched, watched, type Open } from "./browsing.ts"
 
 const skills = { signedIn: true, after: "POST /v1/chats/chat-3/messages #4" }
@@ -159,7 +159,7 @@ const screens: Record<string, (page: Page, open: Open) => Promise<unknown>> = {
   "Web": async (page, open) => { await open("web", { signedIn: true, after: "PUT /v1/web #7", path: "/settings/web" }); await button(page, "Change Firecrawl").click(); await button(page, "Change the limit").click(); await button(page, "Change how many run").click(); await button(page, "Add a network").click() },
   "what was looked up for an answer": async (page, open) => { await page.route("**/steps", (r) => r.fulfill({ json: { steps: [{ kind: "thought", text: "May, most likely.", started: 1, ms: 2000 }, { kind: "tool", tool: "search_web", of: "sow beans outdoors month", started: 1, ms: 900 }, { kind: "tool", tool: "read", of: "http://garden.example/app", started: 1, ms: 900 }, { kind: "tool", tool: "run", of: "python beans.py --with a_very_long_name_that_has_nowhere_to_break_at_all", started: 1, ms: 900, failed: true }] } })); await open("web", { signedIn: true, after: "POST /v1/chats/chat-2/messages", path: "/chat/chat-2" }); await page.getByRole("button", { name: /^Searched once, read one page/ }).click() },
   "a bot that asks before it changes what it remembers": async (page, open) => { await open("web", { signedIn: true, after: "POST /v1/chats/chat-2/messages #3", path: "/chat/chat-2" }); await page.getByRole("group", { name: /asks to change/ }).waitFor() },
-  "Updates": async (page, open) => { await newer(page, { asked: true, waits: "work", work: { tasks: 8, answers: 1, commands: 0, browsers: 0 } }); await open("sign-in", { ...inside, path: "/settings/updates" }); await button(page, "Change the hours and how long copies stay").click() },
+  "the computer that Fenir is on": async (page, open) => { await awake(page); await newer(page, { asked: true, waits: "work", work: { tasks: 8, answers: 1, commands: 0, browsers: 0 } }); await open("sign-in", { ...inside, path: "/settings/updates" }); await button(page, "Change the hours and how long copies stay").click() },
   "an update that went back": async (page, open) => { await newer(page, { failed: "back" }); await open("sign-in", { ...inside, path: "/settings/updates" }); await expect(page.getByText("didn’t start")).toBeVisible() },
   "Tokens": async (page, open) => { await page.clock.setFixedTime(Date.UTC(2026, 0, 7, 12)); await open("tokens", { signedIn: true, after: "POST /v1/chats/chat-2/stop", path: "/settings/tokens" }); await page.getByRole("slider").press("ArrowLeft") },
   "People": async (page, open) => { await open("invite-and-join", { signedIn: true, path: "/settings/people" }); await invite(page, "Ben"); await button(page, "Invite someone").click() },

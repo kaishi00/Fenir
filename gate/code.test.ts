@@ -41,6 +41,12 @@ test("one person's coding task reaches nothing of another's", { skip: windows &&
     assert.ok(!all.includes(`${them.name}'s secret`))
     for (const link of ["link", "store"]) fs.rmSync(path.join(me.work, link))
   }
+  // A new task that names the other person's commit, under the same task's name, gets none of it.
+  const [ana, ben] = people as [typeof people[0], typeof people[0]], hers = (await ana.run({ do: "save" })).now as string
+  const made = await ben.run({ do: "make", chat: "t2", nr: 1, branch: "fenir/t2", begin: "new", from: [{ chat: "t1", branch: "fenir/t1", at: hers, newest: true }] })
+  assert.deepEqual(made.from, [{ chat: "t1", files: [], gone: true }])
+  assert.equal(fs.readFileSync(path.join(dir, "jobs", "s-ben", "t2", "work", "secret.txt"), "utf8"), "ben's secret\n")
+  assert.throws(() => g(path.join(dir, "jobs", "s-ben", "t2", "work"), "cat-file", "-e", hers))
   // What is tidied away for one stays for the other.
   await code.doing("s-ana", { do: "tidy", repositories: [] }, { signal: AbortSignal.timeout(30_000), part: async () => {} })
   assert.deepEqual(people.map((p) => fs.existsSync(p.work)), [false, true])

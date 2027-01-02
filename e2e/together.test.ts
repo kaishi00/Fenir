@@ -116,7 +116,7 @@ test("Ana and Ben write 50 messages each side by side, with their own models and
   }
 })
 
-test("when everything goes wrong while both answers are written, all devices and the database agree afterwards, and nothing was asked twice", { tags: ["chat.recover", "chat.reconnect", "settings.live"] }, async (t) => {
+test("when everything goes wrong while both answers are written, all devices and the database agree afterwards, and each answer goes on or says why it can't", { tags: ["chat.recover", "chat.reconnect", "settings.live"] }, async (t) => {
   const { p, h, ana, ben, family } = await both(t, 80), text = "The river bends here, and then it bends again. ".repeat(25).trim()
   await ben.client.ok("PATCH", `/v1/bots/${ben.bot}`, { model: family })
   for (const x of [ana, ben]) { await x.page.goto(`${h.base}/chat/${x.botChat}`); await write(x.page, `slow ${text}`) }
@@ -140,17 +140,18 @@ test("when everything goes wrong while both answers are written, all devices and
   await h.start()
   await ana.page.context().setOffline(false)
 
-  // What had arrived stays. Ana's message goes out once, to the new model with the new key. Ben is at his limit.
-  await expect(answers(ana.page)).toHaveCount(2, { timeout: 20_000 })
-  await expect(answers(ana.page).first()).toContainText("The answer was cut off.")
-  await expect(answers(ana.page).first()).toContainText("The river bends here")
+  // Ana's answer goes on by itself, with the new model and the new key, and then her message goes out once. Ben is at his limit, so what had arrived stays.
+  await expect(answers(ana.page)).toHaveCount(2, { timeout: 40_000 })
+  await expect(answers(ana.page).first()).not.toContainText("The answer was cut off.")
+  await expect(answers(ana.page).first()).toContainText(text)
   await expect(answers(ana.page).last()).toContainText("While I was away")
-  await expect(answers(ben.page).first()).toContainText("The answer was cut off.", { timeout: 20_000 })
+  await expect(answers(ben.page).first()).toContainText("The river bends here", { timeout: 20_000 })
+  await expect(answers(ben.page).first()).toContainText("The answer was cut off.")
   await write(ben.page, "say Can I go on?")
   await expect(ben.page.getByRole("alert").filter({ hasText: "the limit that Ana set for you" })).toBeVisible()
   assert.deepEqual(p.asked.map((a) => [a.text, a.key, a.body.model]), [
     ...[`slow ${text}`, `slow ${text}`].map((said, i) => [said, i ? "sk-of-the-family-0001" : ana.key, i ? "small" : "gpt-5.4"]),
-    ["end early Only the first half", "sk-of-the-family-0001", "small"], ["say While I was away", next, "gpt-5.4-mini"],
+    ["end early Only the first half", "sk-of-the-family-0001", "small"], [`slow ${text}`, next, "gpt-5.4-mini"], ["say While I was away", next, "gpt-5.4-mini"],
   ])
 
   const server = new Map<string, Message[]>(), requests: number[] = []
