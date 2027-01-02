@@ -122,7 +122,7 @@ export function openSchedules(server: Server, chats: Chats, tasks: Pick<Tasks, "
   /** Another bot that acts on the result is this person's, and its own bot isn't another one. */
   const byWhom = (db: Db, bot: string, job: Job | null | undefined): void => { if (!job?.by) return; if (job.by === bot) delete job.by; else findBot(db, job.by) }
   /** Why a bot can't work in this repository, if so. */
-  const noCode = (a: Access, bot: string, repository: string): string | undefined => (!chats.open(a).prepare("SELECT 1 FROM repositories WHERE id = ?").get(repository) ? "The repository that this is for was removed from Fenir." : checks.can(a, bot) ? undefined : "This bot can't work in repositories, since it may not run commands.")
+  const noCode = (a: Access, bot: string, repository: string): string | undefined => (!chats.open(a).prepare("SELECT 1 FROM repositories WHERE id = ?").get(repository) ? "The repository that this is for was removed from Fenir." : !chats.hasBot(a, bot) ? "The bot that this was set up by is deleted, and it may do only what that one may." : checks.can(a, bot) ? undefined : "This bot can't work in repositories, since it may not run commands.")
   /** Whether its bot can have it now. */
   function mayCheck(a: Access, bot: string, job: Job | null): void {
     const none = job?.repository && noCode(a, bot, job.repository)

@@ -57,6 +57,21 @@ describe("scheduled tasks that change code", { tags: ["schedule.code"] }, () => 
     assert.equal((await h.a.ok(h.ana, "GET", "/v1/inbox")).runs.length, 2)
   })
 
+  test("once the bot that set up a follow-up is deleted, its run fails and says so, and the person's other schedules go on", async (t) => {
+    const h = await setup(t), { a, ana } = h, nova = randomUUID(), follow = randomUUID(), at = new Date(Date.now() + 60_000).toISOString().slice(0, 16)
+    await a.ok(ana, "POST", "/v1/bots", { id: nova, name: "Nova", model })
+    await a.ok(ana, "PATCH", `/v1/bots/${nova}`, { commands: "contained" })
+    await h.set({ act: "Look again", by: nova })
+    await a.ok(ana, "POST", "/v1/schedules", { id: follow, bot: h.bot.id, chat: h.chat, words: "Say which tea is missing", at, job: { title: "Tidy the tea again", repository: h.repository, act: "Look again", by: nova } })
+    a.db(ana).prepare("UPDATE schedules SET parent = ? WHERE id = ?").run(h.id, follow)
+    await a.ok(ana, "DELETE", `/v1/bots/${nova}`, { name: "Nova" })
+    h.clock.ahead = 120_000
+    await a.ok(ana, "PUT", "/v1/zone", { zone: "Europe/Lisbon" }) // it looks at the clock again
+    await until("the run's end", async () => (await h.runs(follow))[0]?.how === "failed")
+    assert.match(JSON.stringify(await a.messages(ana, (await h.runs(follow))[0]!.task)), /is deleted, and it may do only what that one may\. So nothing was done/)
+    assert.ok((await a.ok(ana, "GET", "/v1/inbox")).runs.length > 0)
+  })
+
   test("a bot without commands, and a repository that isn't there, are refused", async (t) => {
     const h = await setup(t)
     assert.match(JSON.stringify((await h.set({ repository: randomUUID() })).body), /removed from Fenir/)
