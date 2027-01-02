@@ -59,8 +59,8 @@ class Hangs extends Error {}
 class NotHere extends Refused {}
 const passes = (e: unknown): boolean => e instanceof Passes || e instanceof NotHere || (e as { errcode?: number }).errcode === fullDb || ["ENOSPC", "EDQUOT", "ENOMEM", "EMFILE", "ENFILE", "EAGAIN", "EBUSY"].includes((e as NodeJS.ErrnoException).code ?? "")
 
-/** Runs one of the programs beside this file. `reads`, `writes`: all that it can reach. `take`: gets each line that it gives. The first one comes when it has loaded, and with that taken nearly all its memory (`shows`): a decoder 190 of 215 MB. */
-async function run(name: string, asked: Opens | Listens, reads: string[], writes: string[], signal: AbortSignal, take: (line: unknown) => void, shows?: () => void): Promise<void> {
+/** Runs one of the programs beside this file. `reads`, `writes`: all that it can reach. `take`: gets each line that it gives, except `ready`, which each says once it has loaded everything and made its first piece, and so has its memory (`shows`). */
+export async function run(name: string, asked: Opens | Listens, reads: string[], writes: string[], signal: AbortSignal, take: (line: unknown) => void, shows?: () => void): Promise<void> {
   signal.throwIfAborted()
   const code = fs.realpathSync(fileURLToPath(new URL(name, import.meta.url))), { promise, resolve, reject } = Promise.withResolvers<void>()
   const child = spawn(process.execPath, ["--permission", "--no-warnings", "--allow-worker", ...[code, ...reads].map((f) => `--allow-fs-read=${f}`), ...writes.map((f) => `--allow-fs-write=${f}`), "--disallow-code-generation-from-strings", code, JSON.stringify(asked)], { env: {}, stdio: ["ignore", "pipe", "ignore"], windowsHide: true })
@@ -70,10 +70,9 @@ async function run(name: string, asked: Opens | Listens, reads: string[], writes
   signal.addEventListener("abort", stop, { once: true })
   child.stdout.setEncoding("utf8").on("data", (s: string) => {
     still.refresh()
-    shows?.()
     const lines = (rest + s).split("\n")
     rest = lines.pop()!
-    try { for (const l of lines) take(JSON.parse(l)) } catch (e) { end(e) }
+    try { for (const l of lines) { const x = JSON.parse(l); if (x.ready) shows?.(); else take(x) } } catch (e) { end(e) }
   })
   child.on("error", (e) => { why ??= e })
   child.on("close", (status, killed) => {
@@ -157,7 +156,7 @@ export function openHearing(server: Server, o: Options = {}, changed: () => void
   const mine = (person: string): string[] => { const r = server.db.prepare("SELECT languages FROM speaks WHERE person = ?").get(person); return r ? (JSON.parse(r.languages as string) as string[]).filter((l) => by.languages.includes(l)) : [] }
   /** Saving how far it is can fail too, when the disk is full. Nothing else depends on it. */
   const shown = (f: () => void): void => { try { f() } catch (e) { console.error(`How far a recording is couldn't be saved: ${whatFailed(e)}`) } }
-  /** Programs that only begin. How much memory is free says something again once they have theirs, after less than a second. */
+  /** Programs that only begin. How much memory is free says something again once they have theirs, after a second or so. */
   const loading = new Set<Promise<void>>()
   async function launched<T>(f: (shows: () => void) => Promise<T>): Promise<T> {
     const { promise, resolve } = Promise.withResolvers<void>(), shows = () => { loading.delete(promise); resolve() }

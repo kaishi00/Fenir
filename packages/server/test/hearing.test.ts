@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
+import { pathToFileURL } from "node:url"
 import { createServer } from "node:http"
 import { once } from "node:events"
 import type { AddressInfo } from "node:net"
@@ -15,7 +16,7 @@ import { clip as media } from "../../../e2e/clips.ts"
 import { until } from "../../runner/test/helpers.ts"
 import { EngineError } from "@fenir/engine"
 import type { Tool } from "../src/answers.ts"
-import type { Hears, Options, Said } from "../src/heard/hearing.ts"
+import { run, type Hears, type Options, type Said } from "../src/heard/hearing.ts"
 import { Refused } from "../src/commands.ts"
 import { freeMemory, freeOnMac } from "../src/heard/memory.ts"
 import { emptied, handOn, tell } from "../src/kept/told.ts"
@@ -692,6 +693,20 @@ describe("a model that hears", { tags: ["file.listened"] }, () => {
     await h.use("hearing")
     await h.ask("How do they sound?")
     assert.equal(h.heard().length, 1)
+  })
+  test("a program has its memory once it says so, and not with its first word", async (t) => {
+    const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "fenir-"))), program = path.join(dir, "program.mjs"), go = path.join(dir, "go"), said: unknown[] = []
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+    fs.writeFileSync(program, `import fs from "node:fs"
+console.log('{"done":0}')
+const wait = setInterval(() => { if (fs.existsSync(JSON.parse(process.argv[2]))) { clearInterval(wait); console.log('{"ready":true}\\n{"done":1}') } }, 5)`)
+    let shown = 0
+    const ends = run(pathToFileURL(program).href, go as never, [go], [], t.signal, (l) => said.push(l), () => shown++)
+    await until("its first word", () => said.length === 1)
+    assert.equal(shown, 0)
+    fs.writeFileSync(go, "")
+    await ends
+    assert.deepEqual([shown, said], [1, [{ done: 0 }, { done: 1 }]])
   })
   test("two sounds of one person are made beside each other as soon as there is memory for both", async (t) => {
     let free = 2e9, looks = 0

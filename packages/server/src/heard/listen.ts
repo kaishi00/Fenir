@@ -32,7 +32,7 @@ if (!isMainThread) {
   }
 }
 
-const o = JSON.parse(process.argv[2]!) as Listens, say = (h: Heard) => fs.writeSync(1, `${JSON.stringify(h)}\n`)
+const o = JSON.parse(process.argv[2]!) as Listens, say = (h: Heard | { ready: true }) => fs.writeSync(1, `${JSON.stringify(h)}\n`)
 const helpers = Math.max(0, o.threads - 1), programOf = (plain: string, fast: string) => { const b = fs.readFileSync(fast); return new WebAssembly.Module(WebAssembly.validate(b) ? b : fs.readFileSync(plain)) }
 /** The program, with its helpers if there are any. */
 async function start(): Promise<{ p: Program; memory: WebAssembly.Memory }> {
@@ -96,6 +96,7 @@ if (language) {
   for (let from = 0; from < size; from += 5 * second) {
     withBytes(part(from, 5), (at, n) => p.tinyasr_file_push!(f, at, n / 4))
     out()
+    if (!from) say({ ready: true }) // by now it has all its memory
     say({ done: Math.min(1, (from + 5 * second) / size) })
   }
   p.tinyasr_file_finish!(f)

@@ -28,9 +28,15 @@ function works(): void {
   told = Date.now()
   try { fs.writeSync(1, '{"works":true}\n') } catch { /* then the next time */ }
 }
+let ready = false
+/** With its first piece it has all its memory. */
+function loaded(): void {
+  if (ready) return
+  try { fs.writeSync(1, '{"ready":true}\n'); ready = true } catch { /* then the next time */ }
+}
 /** A full disk isn't the recording's fault, and the decoder wouldn't say which of the two it was. */
 function write(file: number, from: Uint8Array, at = 0, length = from.length, to: number | null = null): number {
-  try { return fs.writeSync(file, from, at, length, to) } catch (e) {
+  try { const n = fs.writeSync(file, from, at, length, to); loaded(); return n } catch (e) {
     if (["ENOSPC", "EDQUOT"].includes((e as NodeJS.ErrnoException).code ?? "")) process.exit(o.noRoom)
     throw e
   }
