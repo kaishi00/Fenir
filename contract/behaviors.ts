@@ -90,6 +90,24 @@ export const behaviors: Record<string, Behavior> = {
   "account.end-session": {
     promise: "A device that is signed out loses access at once, from any other device.",
   },
+  "away.reach": {
+    promise: "A phone reaches Fenir from anywhere, the way the owner chose: through a relay, without one, at an address of their own, or not at all.",
+    real: ["Phone"],
+    open: "The app can't yet, and Fenir's own relay isn't there. No real phone has tried it.",
+  },
+  "away.keys": {
+    promise: "From outside, only a phone that someone signed in on gets further than signing in, and what was copied from it opens nothing from another phone.",
+  },
+  "away.found": {
+    promise: "The app finds a Fenir on the same network by itself, also one that nobody has set up yet.",
+    real: ["Phone"],
+    open: "The phone app doesn't look for it yet.",
+  },
+  "away.scan": {
+    promise: "A phone that scans an invitation or a set-up code knows which Fenir it is for and how to get there, wherever it is.",
+    real: ["Phone"],
+    open: "The phone app can't read them yet.",
+  },
   "chat.reply": {
     promise: "Fenir answers what a person writes, one after the other, and they can stop an answer and keep what is there.",
     joined: true,
@@ -180,6 +198,9 @@ export const behaviors: Record<string, Behavior> = {
   },
   "schedule.quiet": {
     promise: "A scheduled task that is to tell only what is new knows what it said last. When there is nothing to tell, the person doesn't hear of it, and one that is to tell once ends after it did.",
+  },
+  "schedule.check": {
+    promise: "A check runs a command at set times without a model. When all is well nobody hears of it. What it found reaches the person once, until it is something else, and a bot looks into it only if they wanted that. It runs once for each time, also over a restart, and one that couldn't run says so. It takes as long as it needs, unless someone set a limit for it. While it runs the person sees for how long and can stop it, hears once if it takes much longer than usual, and times that come meanwhile are left out and shown.",
   },
   "schedule.act": {
     promise: "Nobody but the person decides that a bot acts on what came of a scheduled task. Without that no model is asked, and a bot that acts does it once and treats the result as information. For what was agreed it sets, changes and cancels further schedules without asking, never the same one twice, and looks that keep finding the same wait longer in between.",
@@ -507,6 +528,34 @@ export const behaviors: Record<string, Behavior> = {
     promise: "Once a skill is changed, turned off or deleted, no request holds the old text any more, and the chat still shows what was said.",
     joined: true,
   },
+  "machine.add": {
+    promise: "The owner adds another machine by its address. They see who answers there, and get a line that lets Fenir in if none of their own keys does. No key ever leaves Fenir's computer.",
+    open: "Tested on Linux and Mac only. GitHub's Windows computers have no SSH server to try it with.",
+    joined: true,
+  },
+  "machine.owner": {
+    promise: "Only the owner's bots can use other machines. A member or guest hears of none, and nothing that they or their bots send reaches one.",
+    open: "Tested on Linux and Mac only. GitHub's Windows computers have no SSH server to try it with.",
+  },
+  "machine.ask": {
+    promise: "A bot asks before each command on another machine until the person answers \"always on this machine\", unless it may do everything without asking. That ends when the machine is removed.",
+    open: "Tested on Linux and Mac only. GitHub's Windows computers have no SSH server to try it with.",
+    joined: true,
+  },
+  "machine.here": {
+    promise: "Fenir's own computer can be one of the owner's machines, with any account that lets Fenir in. Only bots that may run commands outside the box there can use it, and one that is put back in the box loses it at once.",
+    open: "Tested on Linux and Mac only. GitHub's Windows computers have no SSH server to try it with.",
+  },
+  "machine.lost": {
+    promise: "A command on another machine goes on when the connection is lost or Fenir starts anew. It runs once, and its result is picked up. One for a machine that is away begins once it is back, and a stop goes there then too. When that can't be known, nobody runs it again without the person.",
+    open: "Tested with an SSH server on the same computer. It hasn't been tried with another machine yet.",
+    real: ["Server"],
+    joined: true,
+  },
+  "machine.identity": {
+    promise: "A machine that shows another identity than when it was added gets no command until the person confirms the new one.",
+    open: "Tested on Linux and Mac only. GitHub's Windows computers have no SSH server to try it with.",
+  },
   "browser.box": {
     promise: "A bot's browser reaches the web only through Fenir's filter, never the home, another person's or bot's profile, or the computer's files. Where that can't be kept, there is no browser.",
     real: ["Linux", "Mac", "Windows"],
@@ -530,13 +579,16 @@ export const behaviors: Record<string, Behavior> = {
     joined: true,
   },
   "browser.turns": {
-    promise: "Two browsers run at once for everyone who shares Fenir's computer. The next one gets its turn once one has rested for a minute, and whoever waits sees why.",
+    promise: "As many of the bots' browsers run at once on Fenir's computer as fit into its memory, or as the owner says. The next one gets its turn once one has rested for a minute, and whoever waits sees why.",
   },
   "browser.takeover": {
     promise: "A person watches a bot's browser and takes it over at once. Nothing the bot had planned happens afterwards: it sees the page as it is then, and decides anew.",
     real: ["Phone"],
     joined: true,
     open: "Tested in a phone's size. It hasn't been tried on a real phone yet.",
+  },
+  "browser.waits": {
+    promise: "A bot that needs its person in the browser, or whose browser they have, waits for as long as it takes and holds up no other task. It goes on when they are done, or without it when they say so, and never by itself while they sign in.",
   },
   "browser.app": {
     promise: "In Fenir's app a bot's browser is made of real pages beside the chat, which both use, also with the window closed. Each bot's is in one place at a time, and never moves while the bot is in the middle of something.",

@@ -9,7 +9,7 @@ export type OfTask = FromFenir & { card: Extract<Card, { kind: "task" }> }
 export type Placed = { rows: Message[]; within: Map<string, OfTask[]> }
 
 /** What is only there for the bot has no words of its own in the chat. */
-const shows = (m: Message): boolean => m.from === "person" || (m.from === "model" ? m.state !== "steered" || !!m.text || !!m.did?.length : m.card !== null && !["part", "check", "how", "then"].includes(m.card.kind))
+const shows = (m: Message): boolean => m.from === "person" || (m.from === "model" ? m.state !== "steered" || !!m.text || !!m.did?.length : m.card !== null && !["part", "check", "how", "then", "meanwhile"].includes(m.card.kind))
 export const isOfTask = (m: Message): m is OfTask => m.from === "fenir" && m.card?.kind === "task"
 const started = (m: Message, task: string | null): m is Answer => m.from === "model" && task !== null && !!m.did?.some((d) => d.kind === "task" && d.task === task)
 

@@ -111,7 +111,7 @@ export function taskTools(chats: Chats, tasks: Tasks, approvals: Approvals, ther
     return [...new Set((Array.isArray(names) ? names : [names]).flatMap((name) => one(name).map((t) => t.id)))]
   }
   function coded(db: Db, chat: string, code: string): string {
-    const start = code.replace(/^t-/, "").replace(/[\\%_]/g, "\\$&"), all = start ? db.prepare(`SELECT c.id FROM chats c JOIN tasks t ON t.chat = c.id WHERE ${isFor} AND c.id LIKE ? ESCAPE '\\' LIMIT 2`).all(chat, `${start}%`) : []
+    const start = code.replace(/^t-/, "").replace(/[\\%_]/g, "\\$&"), all = start ? db.prepare(`SELECT c.id FROM chats c JOIN tasks t ON t.chat = c.id WHERE ${isFor} AND c.id NOT IN (SELECT chat FROM wakes) AND c.id LIKE ? ESCAPE '\\' LIMIT 2`).all(chat, `${start}%`) : []
     if (all.length !== 1) throw new Refused("There is no such task. Use tasks without a code to see them.")
     return all[0]!.id as string
   }

@@ -218,6 +218,29 @@ describe("tasks that begin after others", { tags: ["task.order", "task.together"
     assert.deepEqual(await told(), [{ early: false, came: { Second: "done" } }])
   })
 
+  test("what the bot did once the first ones had ended doesn't come back with the next ones, and one that goes on is told apart from a new one", { tags: ["work.loops"] }, async (t) => {
+    const { a, starts, does, go, rest, all } = await setup(t), heard = () => a.ai.asked.at(-1)!.messages.flatMap((m) => (m.from === "person" ? [m.text] : [])).findLast((x) => x.includes("What they said is above"))!
+    await starts({ title: "Old one", goal: "use note 1 one // say One" }, { title: "Old two", goal: "use note 1 two // partly Half", then: "Only report the old ones" })
+    await rest(1)
+    does({ title: "New one", goal: "use note 1 new // say Three", then: "Compare the new one with the old ones" })
+    for (const x of ["one", "two"]) await go(x)
+    await rest(2)
+    const ids = await all(), line = (title: string) => `- "${title}" (${code(ids.get(title)!)})`
+    a.ai.next.push({ name: "tasks", input: { code: code(ids.get("Old two")!), do: "tell", text: "say All of two" } })
+    await go("new")
+    await rest(4)
+    const second = a.ai.asked.flatMap((r) => r.messages.flatMap((m) => (m.from === "person" && m.text.includes("Compare the new one") ? [m.text] : [])))[0]!
+    assert.ok(second.includes(`${line("New one")} is done\n\nWhat they said is above.\n\nYou were told of these`), second)
+    assert.ok(second.includes(`You were told of these before and dealt with them then, so they are only history:\n${line("Old one")} is done\n${line("Old two")} is partly done`), second)
+    assert.match(second, /What you wanted to do then: Compare the new one with the old ones\n/)
+    assert.doesNotMatch(second, /Only report the old ones/)
+
+    assert.ok(heard().includes(`${line("Old two")} went on since you were told of it, and is done`), heard())
+    assert.ok(heard().includes(`only history:\n${line("Old one")} is done\n${line("New one")} is done`), heard())
+    assert.match(heard(), /You aren't asked again for what you wanted to do when the others had ended: do now only what of it is still open/)
+    assert.doesNotMatch(heard(), /Only report the old ones|Compare the new one/)
+  })
+
   test("one that is blocked says by what, its bot hears once that it can begin, and begins it with the newest of what it needed", async (t) => {
     const { a, ana, chat, starts, go, get, come, rest, asked, told, messages } = await setup(t), heard = () => a.ai.asked.at(-1)!.messages.map((m) => ("text" in m ? m.text : "")).join("\n")
     const looked = async () => { a.ai.next.push({ name: "tasks", input: { code: code(next) } }, { name: "tasks", input: {} }); await a.send(ana, chat, "How is it?"); await rest(++n); return a.db(ana).prepare("SELECT result FROM parts WHERE name = 'tasks' AND result IS NOT NULL ORDER BY rowid DESC LIMIT 2").all().map((r) => r.result as string).reverse() }

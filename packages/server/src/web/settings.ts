@@ -12,11 +12,13 @@ import { parallel, searxng, type Found, type Search, type Service } from "./sear
 
 export const webNote = "Parallel gets what a bot searches for, and may train its models on it. It doesn't get who asked. Its free search needs no account and has a limit that it doesn't publish."
 
+/** How many browsers of bots run at once on Fenir's computer: as many as fit well into its memory, a number, or as many as there is memory for. */
+export type Browsers = "auto" | number | null
 /** As it is saved. `key`: sealed. */
-type Settings = { on: boolean; service: Web["service"]; key: string | null; searxng: string | null; firecrawl: string | null; limit: number | null; home: string[] }
+type Settings = { on: boolean; service: Web["service"]; key: string | null; searxng: string | null; firecrawl: string | null; limit: number | null; home: string[]; browsers: Browsers }
 /** What is left out stays as it is. An empty `key` does too, as from a field that was left alone. `outside`: the owner says that Firecrawl can't reach the home. `were`: the networks that `home` was made from. */
 export type GivenWeb = Partial<Settings> & { outside?: boolean; were?: string[] }
-const atFirst: Settings = { on: false, service: "parallel", key: null, searxng: null, firecrawl: null, limit: null, home: [] }
+const atFirst: Settings = { on: false, service: "parallel", key: null, searxng: null, firecrawl: null, limit: null, home: [], browsers: "auto" }
 const elsewhere = "This was changed somewhere else meanwhile. Look at it again."
 const about = "web/parallel", mostNetworks = 100, mostSessions = 1000
 const names = { searxng: "SearXNG", firecrawl: "Firecrawl" } as const
@@ -56,6 +58,7 @@ export function openWeb(server: Server, o: { now?: (() => number) | undefined; p
     on: (): boolean => set().on,
     /** What else is home, as the owner says. */
     home: (): string[] => set().home,
+    browsers: (): Browsers => set().browsers,
     /** `before`: is given what is about to be sent, once it is certain that it may be. */
     async search(who: { person: string; chat: string }, s: Search, signal: AbortSignal, before: (sent: string) => void): Promise<Found> {
       const is = set()
@@ -86,7 +89,7 @@ export function openWeb(server: Server, o: { now?: (() => number) | undefined; p
       try { if (is.key !== null) key = endOf(server.secrets.unseal(is.key, about)) } catch {}
       return {
         on: is.on, service: is.service, limit: is.limit, ...counts(person), note: webNote,
-        owner: !isOwner(person) ? null : { key: is.key === null ? null : key, searxng: is.searxng, firecrawl: is.firecrawl, home: is.home, people: (db.prepare("SELECT id FROM people ORDER BY rowid").all() as { id: string }[]).map(({ id }) => ({ person: id, ...counts(id) })) },
+        owner: !isOwner(person) ? null : { key: is.key === null ? null : key, searxng: is.searxng, firecrawl: is.firecrawl, home: is.home, browsers: is.browsers, people: (db.prepare("SELECT id FROM people ORDER BY rowid").all() as { id: string }[]).map(({ id }) => ({ person: id, ...counts(id) })) },
       }
     },
     /** Tries what is new, and saves nothing if that doesn't work. `check`: throws if it may not be saved any more. */
@@ -102,6 +105,7 @@ export function openWeb(server: Server, o: { now?: (() => number) | undefined; p
         if (key) tries.add("parallel")
       }
       if (next.limit !== null && (!Number.isSafeInteger(next.limit) || next.limit < 1)) throw new Refused("A limit is a number of searches a day, from 1 on.")
+      if (typeof next.browsers === "number" && (!Number.isSafeInteger(next.browsers) || next.browsers < 1)) throw new Refused("How many browsers run at once is a number from 1 on.")
       if (next.home.length > mostNetworks) throw new Refused(`That are more than ${mostNetworks} networks.`)
       next.home = [...new Set(next.home.map((n) => networkOf(n) ?? (() => { throw new Refused(`“${n.slice(0, 60)}” isn't a network. One looks like 203.0.113.0/24 or 2001:db8:1::/48.`) })()))]
       if (next.service === "searxng" && next.searxng === null) throw new Refused("Type in the address of SearXNG, or choose Parallel.")
