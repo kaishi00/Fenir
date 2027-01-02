@@ -75,3 +75,25 @@ export async function home(t: TestContext, o: { level?: Bot["commands"]; role?: 
   return h
 }
 export const write = (file: string, text: string) => ({ name: "write_file", input: { path: file, text } })
+
+/** Another computer of Ana's, as it is after `pair` and `run` there. */
+export async function other(t: TestContext, h: Awaited<ReturnType<typeof home>>, name: string | undefined = "Studio") {
+  const { code } = await h.a.ok(h.ana, "POST", "/v1/runners/code", name === undefined ? undefined : { name })
+  const r = await fetch(`${h.a.base}/v1/pair`, { method: "POST", headers: { "content-type": "application/json", connection: "close" }, body: JSON.stringify({ code, name: "studio.local", platform: process.platform }) }), { runner, secret } = await r.json() as { runner: string; secret: string }
+  const at = homeFolder(t), records = openRecords(path.join(at, "records")), kept: string[] = []
+  let stop: (() => Promise<void>) | undefined
+  const c = {
+    /** Versions that had no place to go back to, when files come there the next time. */
+    kept, runner, at, work: (task: string) => path.join(at, "jobs", h.ana.space, task, "work"),
+    on(): void {
+      const closing = new AbortController(), work = openCode({ dir: at }), asks = openAsks({ address: h.a.base, secret, can: { code: async (space, what, how) => ((what as { do: string }).do === "lay" && kept.length ? { late: true, kept: kept.splice(0) } : work.doing(space, what, how)), jobs: openJobs({ dir: at, records, desks: work.desks, clear: work.clear }).doing } })
+      const loop = runLoop({ address: h.a.base, secret, records, closing: closing.signal, log: () => {} }).catch(() => {}) // it ends when the computer is removed
+      stop = async () => { stop = undefined; closing.abort(); await asks.close(); await work.close(); await loop }
+    },
+    off: async () => { await stop?.() },
+  }
+  t.after(c.off)
+  c.on()
+  return c
+}
+export const connected = (h: Awaited<ReturnType<typeof home>>, runner: string) => until("the other computer", async () => (await h.a.ok(h.ana, "GET", "/v1/runners")).runners.find((r: { id: string }) => r.id === runner)?.connection === "connected")
