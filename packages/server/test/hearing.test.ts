@@ -694,16 +694,15 @@ describe("a model that hears", { tags: ["file.listened"] }, () => {
     assert.equal(h.heard().length, 1)
   })
   test("two sounds of one person are made beside each other as soon as there is memory for both", async (t) => {
-    const mem = { free: 1.1e9 }, h = await listening(t, [], { free: () => mem.free, showsMs: 1e9 }), made = Promise.withResolvers<void>()
+    const mem = { free: 1.1e9 }, h = await listening(t, [], { free: () => mem.free, showsMs: 1e9, looksMs: 5 }), made = Promise.withResolvers<void>()
     t.after(() => made.resolve())
     h.e.state.copies = made.promise
     await h.use("stand-in")
     await h.say("Call me back.")
     await h.say("And this.")
     assert.equal(h.e.state.parts.length, 1) // what the first one takes doesn't show yet
-    mem.free = 4e9
-    await h.say("And that.")
-    await until("another one", () => h.e.state.parts.length >= 2)
+    mem.free = 1.5e9
+    await until("the other one, while the first is still being made", () => h.e.state.parts.length === 2)
   })
   test("only a sound whose recording can't be opened is given up, and no crash of its program is", async (t) => {
     const h = await listening(t, [], { againMs: 1, free: () => 2e9 }), { copy } = h.e.o.opens!, owed = () => h.db().prepare("SELECT seconds FROM sounds").all().map((r) => r.seconds)

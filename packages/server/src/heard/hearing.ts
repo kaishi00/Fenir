@@ -26,7 +26,7 @@ export type Hears = { languages: string[]; needs(languages: string[]): File[]; h
 /** Gets the sound of a file, an hour of it from `start` on, in seconds. False: it has none. A number: how long all of it is, in seconds, if that is known. `look`: gets stills of a video, one JPEG after the other in `to`. `at`: these moments, in seconds, as one picture. `copy`: gets so many seconds of its sound from `start` on as an MP3, `soundBytes` for each, and says how many there were. */
 export type Opening = { needs: File[]; open(dir: string, from: string, to: string, signal: AbortSignal, start: number): Promise<boolean | number>; look(dir: string, from: string, to: string, signal: AbortSignal, at?: number[]): Promise<Still[]>; copy(dir: string, from: string, to: string, signal: AbortSignal, start: number, seconds: number): Promise<number> }
 /** `first`: whether it is on until the owner says otherwise. The rest: others than the real ones, for tests. `againMs`: until what failed is tried again, then twice as long each time. `wait`: how an answer's wait for the sound of its recordings ends by itself. `free`: how much memory there is, in bytes. */
-export type Options = { first?: boolean; opens?: Opening; hears?: Hears; /** How long until the free memory shows what a program takes. */ showsMs?: number; againMs?: number; wait?: (ms: number, signal: AbortSignal) => Promise<unknown>; free?: () => number }
+export type Options = { first?: boolean; opens?: Opening; hears?: Hears; /** How long until the free memory shows what a program takes. */ showsMs?: number; /** How long until a sound that waits for memory looks again. */ looksMs?: number; againMs?: number; wait?: (ms: number, signal: AbortSignal) => Promise<unknown>; free?: () => number }
 
 /** A recording is heard an hour at a time, however long it is: loose, an hour of sound takes 115 MB. In seconds, and in bytes for each second. */
 const hour = 3600, second = 32_000
@@ -144,7 +144,7 @@ type Job = {
 }
 /** `changed`: called when its state is another, apart from how far a download is. */
 export function openHearing(server: Server, o: Options = {}, changed: () => void = () => {}) {
-  const by = o.hears ?? hears, opener = o.opens ?? opens, dir = path.join(server.dir, "hearing"), stop = new AbortController()
+  const by = o.hears ?? hears, real = o.opens ?? opens, dir = path.join(server.dir, "hearing"), stop = new AbortController()
   const busy = new Map<Job, Promise<void>>()
   /** The sounds that are being made for models that hear, by their recording. Nothing waits for one but an answer of such a model. */
   const copies = new Map<string, Promise<void>>(), making = new Map<string, Set<Promise<unknown>>>(), /** Each until its try ends, which is what an answer waits for. */ attempts = new Map<string, PromiseWithResolvers<void>>()
@@ -159,7 +159,9 @@ export function openHearing(server: Server, o: Options = {}, changed: () => void
   const begun = new Set<{ at: number }>(), showsMs = o.showsMs ?? 5000
   /** What those that run take and the free memory doesn't show yet. */
   const unseen = (): number => [...begun].filter((b) => Date.now() - b.at < showsMs).length * takes
-  const begins = (): (() => void) => { const b = { at: Date.now() }; begun.add(b); return () => { begun.delete(b) } }
+  /** Runs a program. What it takes counts from its start to its end, and not what comes before or after it. */
+  const launched = async <T>(f: () => Promise<T>): Promise<T> => { const b = { at: Date.now() }; begun.add(b); try { return await f() } finally { begun.delete(b) } }
+  const opener: Opening = { needs: real.needs, open: (...x) => launched(() => real.open(...x)), look: (...x) => launched(() => real.look(...x)), copy: (...x) => launched(() => real.copy(...x)) }
   /** What of these isn't here yet. One after the other, since two can want the same. */
   const get = async (all: File[], signal: AbortSignal): Promise<void> => {
     fs.mkdirSync(dir, { recursive: true })
@@ -203,9 +205,9 @@ export function openHearing(server: Server, o: Options = {}, changed: () => void
           if (!its.size || least === null) break
           if (!jobs.some((j) => j.after <= Date.now()) && (o.free ?? freeMemory)() >= least * 1e6 + unseen()) break
           const over = new AbortController()
-          await Promise.race([...its, sleep(showsMs, AbortSignal.any([all, over.signal]))]).finally(() => over.abort())
+          await Promise.race([...its, sleep(o.looksMs ?? 5000, AbortSignal.any([all, over.signal]))]).finally(() => over.abort())
         }
-        const ended = begins(), made = opener.copy(fs.realpathSync(dir), from, to, all, 0, alongMost + 1), ends = made.catch(() => {}).then(() => { its.delete(ends); ended() })
+        const made = opener.copy(fs.realpathSync(dir), from, to, all, 0, alongMost + 1), ends = made.catch(() => {}).then(() => { its.delete(ends) })
         its.add(ends) // in the same moment as the look, so that no other one begins for the same room
         seconds = await made
       }
@@ -256,7 +258,7 @@ export function openHearing(server: Server, o: Options = {}, changed: () => void
         makes(job.copy, job.person, job.from, all)
       }
       job.copy = undefined
-      const heard = await by.hear(fs.realpathSync(dir), sound, said.language === undefined ? languages : [said.language], all, (n) => { if (total) done(Math.min(1, (start + n * (size / second)) / total)) })
+      const heard = await launched(() => by.hear(fs.realpathSync(dir), sound, said.language === undefined ? languages : [said.language], all, (n) => { if (total) done(Math.min(1, (start + n * (size / second)) / total)) }))
       if (heard.language !== undefined) said.language ??= heard.language
       said.lines.push(...heard.lines.map((l) => ({ ...l, at: l.at + start })))
       job.start += hour
@@ -295,8 +297,7 @@ export function openHearing(server: Server, o: Options = {}, changed: () => void
         more = now
       }
       jobs = jobs.filter((j) => j !== job)
-      const ended = begins()
-      busy.set(job, turn(job).finally(() => { ended(); busy.delete(job); next() }))
+      busy.set(job, turn(job).finally(() => { busy.delete(job); next() }))
     }
     const later = Math.min(...jobs.map((j) => (own(j) ? j.after : Math.max(j.after, now + showsMs))))
     if (later < Infinity) timer = setTimeout(next, Math.max(1, later - Date.now())).unref()
