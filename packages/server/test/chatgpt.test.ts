@@ -70,7 +70,7 @@ test("signing in with a pasted address, asking, and signing out", { tags: ["chat
   assert.equal(new URL(s.url).searchParams.get("ext_agent_host_id"), `urn:uuid:${server.setting("host", () => "")}`)
 })
 
-test("a browser on the server's own computer finishes it without pasting", { tags: ["chatgpt.sign-in"] }, async (t) => {
+test("a browser on the server's own computer finishes it without pasting", { tags: ["chatgpt.sign-in", "chatgpt.by-itself"] }, async (t) => {
   const { chatgpt, ana } = setup(t)
   openai(t)
   const s = await chatgpt.startSignIn(ana)
@@ -168,6 +168,36 @@ test("each person's plan answers only them, and signing out ends only theirs", a
   assert.equal(ai.sent.at(-1)!.body.token, "refresh-secret-2")
   assert.deepEqual([saved(ana).length, saved(ben).length], [1, 0])
   assert.equal(await tokens(ana), "access-secret-1")
+})
+
+test("what was caught for one person finishes nothing for another, who gets nothing of it, and still finishes theirs", { tags: ["chatgpt.by-itself"] }, async (t) => {
+  const { server, chatgpt, ana, ben, gia, saved } = setup(t), ai = openai(t), web = serve(server, { people: openPeople(server) })
+  web.listen(0, "127.0.0.1")
+  await once(web, "listening")
+  t.after(() => { web.closeAllConnections(); web.close() })
+  chatgpt.allowOthers(ana, true)
+  const post = (a: Access) => {
+    const { secret } = signedIn(server, a.person)
+    return async (path: string, body?: object) => {
+      const r = await fetch(`http://127.0.0.1:${(web.address() as AddressInfo).port}/v1/chatgpt/${path}`, { method: "POST", headers: { authorization: `Bearer ${secret}`, connection: "close" }, ...(body && { body: JSON.stringify(body) }) })
+      return { status: r.status, body: await r.json() as any }
+    }
+  }
+  const [bens, gias, anas] = [post(ben), post(gia), post(ana)], started = await bens("sign-in")
+  assert.equal(started.status, 200)
+  const address = agreed(started.body.url)
+  for (const other of [gias, anas]) assert.deepEqual(await other("sign-in/finish", { address }), { status: 409, body: { error: "No sign-in is running. Start again." } })
+  assert.equal(ai.sent.length, 0) // nobody asked OpenAI about it
+  // The app sends it again if an answer was lost, and OpenAI takes each only once. One that comes after the end hears that nothing runs.
+  assert.ok((await Promise.all([bens("sign-in/finish", { address }), bens("sign-in/finish", { address })])).some((r) => r.status === 200))
+  assert.equal(ai.sent.filter((s) => s.url.endsWith("/token")).length, 1)
+  assert.deepEqual([ana, ben, gia].map((a) => saved(a).length), [0, 1, 0])
+  // Gia's own try doesn't take Ben's either.
+  const own = await gias("sign-in")
+  assert.notEqual((await gias("sign-in/finish", { address })).status, 200)
+  assert.deepEqual([ana, ben, gia].map((a) => saved(a).length), [0, 1, 0])
+  assert.equal((await gias("sign-in/finish", { address: agreed(own.body.url) })).status, 200)
+  assert.deepEqual([ana, ben, gia].map((a) => saved(a).length), [0, 1, 1])
 })
 
 test("turning it off ends what others are asking and signing in to, and leaves the owner's going", async (t) => {

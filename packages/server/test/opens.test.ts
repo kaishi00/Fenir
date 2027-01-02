@@ -31,6 +31,7 @@ test("the installer ends with an address of the home, a code to scan with all th
 test("a rented server says how to reach it without opening it to the internet, and a computer without a network that only it can", () => {
   const rented = opens(what, { ...where, homes: [], public: "203.0.113.9", user: "root" })
   assert.match(rented, /ssh -L 8420:127\.0\.0\.1:8420 root@203\.0\.113\.9/)
+  assert.match(opens({ ...what, also: [1455] }, { ...where, homes: [], public: "203.0.113.9", user: "root" }), /ssh -L 8420:127\.0\.0\.1:8420 -L 1455:127\.0\.0\.1:1455 root@/)
   assert.match(rented, /^    http:\/\/127\.0\.0\.1:8420\/start#ABCD$/m)
   assert.doesNotMatch(rented, /http:\/\/203/)
   // Many of them have only an address that looks like one at home. Whoever came in by SSH gets what they typed, whatever port or computer was in between.

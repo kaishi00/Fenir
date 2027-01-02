@@ -7,7 +7,7 @@ import { encode } from "uqr"
 import { homeAddresses } from "./at-home.ts"
 
 /** `to`: a page for an address, for a camera if it is to be `scanned`, or short enough to type. */
-export type Opens = { ready: string; to: (at: string, scanned: boolean) => string; scan: string; after: string[] }
+export type Opens = { ready: string; to: (at: string, scanned: boolean) => string; scan: string; after: string[]; /** Other ports that someone's own computer needs then. */ also?: number[] }
 /** Where it is printed. `columns`: how wide a terminal is, if it is one. */
 export type Place = { homes: string[]; port: number; public: string | undefined; env: NodeJS.ProcessEnv; user: string; columns: number | undefined; /** It opens only over HTTPS, at an address that isn't known here. */ closed?: boolean }
 
@@ -28,7 +28,7 @@ export function drawn(text: string, columns: number, env: NodeJS.ProcessEnv): st
 export function opens(o: Opens, p: Place): string {
   const [from = "", , ssh] = p.env.SSH_CONNECTION?.split(" ") ?? [], onThis = `http://127.0.0.1:${p.port}`, here = `    ${o.to(onThis, false)}`
   // Only what someone typed to get in here by SSH surely leads here: behind it can be another port, or a computer in between.
-  const through = [`    ssh -L ${p.port}:127.0.0.1:${p.port} ${ssh === undefined ? `${p.user}@${p.public}` : "..."}`, ...(ssh === undefined ? [] : ["Put what you typed after ssh to get in here in place of the dots."]), "Then open this address in that computer's browser:", here]
+  const through = [`    ssh ${[p.port, ...(o.also ?? [])].map((n) => `-L ${n}:127.0.0.1:${n}`).join(" ")} ${ssh === undefined ? `${p.user}@${p.public}` : "..."}`, ...(ssh === undefined ? [] : ["Put what you typed after ssh to get in here in place of the dots."]), "Then open this address in that computer's browser:", here]
   // The one that someone came in by over SSH is known to work, in the same network.
   const first = p.homes.find((at) => ssh !== undefined && new URL(at).hostname === ssh) ?? p.homes[0], more = p.homes.filter((at) => at !== first), all = (said: string[]) => [o.ready, "", ...said, "", ...o.after].join("\n")
   if (p.closed) return all(["This Fenir opens only over HTTPS. On another device, open its address that starts with https://, and give it the code after the # below.", ...(ssh === undefined ? ["On this computer, open:", here] : ["Or run this on the computer you are at, and leave it open:", ...through])])
@@ -61,6 +61,7 @@ if (import.meta.main) {
     ready: "Fenir is ready.",
     to: (to, scanned) => startLink({ at: to, code, ...(scanned ? { key: house.key ?? null, port: house.port ?? null } : {}) }),
     scan: "Or scan this with your phone's camera, or in Fenir's app:",
+    also: [1455], // where a sign-in to a ChatGPT plan ends, so that it finishes by itself
     after: [`Set-up code, if you are asked for it: ${code}`, process.platform === "win32" ? "To see this again, in a new window: fenir code" : "To see this again: fenir code"],
   }, await place(Number(new URL(at).port) || 80)))
 }

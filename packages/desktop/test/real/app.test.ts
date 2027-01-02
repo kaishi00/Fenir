@@ -341,3 +341,21 @@ test("a browser that was given back while Fenir couldn't be reached is given bac
   await start(t, kept)
   await until("Fenir to know", () => db.prepare("SELECT waits FROM chats WHERE id = ?").get(chat)!.waits === 0, 20_000)
 })
+
+test("the end of a sign-in at OpenAI comes back to Fenir's page, and only Fenir's page gets one", { tags: ["chatgpt.by-itself"] }, async (t) => {
+  const f = await fenir(t), { app, page, opened } = await start(t, folder(t)), spare = http.createServer().listen(0, "127.0.0.1")
+  await once(spare, "listening")
+  const { port } = spare.address() as AddressInfo, end = `http://127.0.0.1:${port}/auth/callback`, url = `https://auth.openai.com/api/accounts/authorize?${new URLSearchParams({ redirect_uri: end, state: "s1" })}`
+  spare.close()
+  await once(spare, "close")
+  await connect(page, f.at)
+  await signIn(page)
+  const comes = page.evaluate((url) => (globalThis as any).fenirApp.signIn(url) as Promise<string>, url)
+  await expect.poll(opened).toEqual([url])
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.hide())
+  assert.equal((await fetch(`${end}?code=x&state=s1`)).status, 200)
+  assert.equal(await soon("the address", comes), `${end}?code=x&state=s1`)
+  await expect.poll(() => windows(app)).toEqual([true]) // where one goes on
+  assert.equal(await page.evaluate(() => (globalThis as any).fenirApp.signIn("https://example.com/?state=x")), undefined)
+  assert.deepEqual(await opened(), [url])
+})
