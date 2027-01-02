@@ -38,7 +38,7 @@ describe("a bot uses a page", real, () => {
     assert.match(second.page!.text, /Buy/)
     const again = await p.browsers.act("nova", "c1", { do: "click", ref: link, page })
     assert.equal(again.done, "no")
-    assert.match(again.why!, /changed since you read it/)
+    assert.match(again.why!, /you gave page \d+, and it is page \d+ now/)
     assert.equal((await p.browsers.act("nova", "c1", { do: "click", ref: link })).done, "no")
     assert.ok(!p.web.seen.includes("/bought"))
   })
@@ -134,7 +134,12 @@ describe("a bot uses a page", real, () => {
     const popped = await b.act("nova", "c1", { do: "click", ref: ref(d.page!.text, /Open/), page: d.page!.number })
     assert.match(popped.page!.text, /Popped[^]*Tabs: 1 http:\/\/site\.test\/, 2 http:\/\/site\.test\/pop \(in front\)/)
     assert.doesNotMatch((await b.act("nova", "c2", { do: "read" })).page!.text, /Tabs|Popped/)
-    const back = await b.act("nova", "c1", { do: "close", tab: 2, page: popped.page!.number })
+    // From an old look nothing is closed, and it hears which page that was and which it is now.
+    const now = popped.page!.number, late = await b.act("nova", "c1", { do: "close", tab: 2, page: now - 1 })
+    assert.deepEqual([late.done, late.why], ["no", `This was not done, because you gave page ${now - 1}, and it is page ${now} now. Decide again from what it shows now.`])
+    assert.match(late.page!.text, /Tabs: 1 [^]*, 2 /)
+    assert.match((await b.act("nova", "c1", { do: "open", address: "http://site.test/", tab: "new" })).why!, new RegExp(`with its number as \`page\`\\. It is ${now} now`))
+    const back = await b.act("nova", "c1", { do: "close", tab: 2, page: now })
     assert.match(back.page!.text, /First/)
   })
 
@@ -450,6 +455,70 @@ describe("watching", { ...real, tags: ["browser.takeover"] }, () => {
     const then = quick.length
     await pause(500)
     assert.equal(quick.length, then)
+  })
+
+  /** How large the picture itself is. */
+  const dots = (jpeg: Buffer): [number, number] => { for (let i = 2; ; i += 2 + jpeg.readUInt16BE(i + 2)) if (jpeg[i + 1]! >= 0xc0 && jpeg[i + 1]! <= 0xc2) return [jpeg.readUInt16BE(i + 7), jpeg.readUInt16BE(i + 5)] }
+  const large = (p: Picture | undefined) => p?.jpeg && [p.width, p.height, ...dots(p.jpeg)].join()
+  const apart = { skip: inApp && "There a page is as large as its place in the window", tags: ["browser.sharp"] }
+
+  test("the page takes the size that it is shown in, and its picture is as sharp as that screen", apart, async (t) => {
+    const p = await person(t, { "/": "<h1 id=x></h1><script>onresize=()=>x.textContent=innerWidth+' by '+innerHeight</script>" }), b = p.browsers, seen: Picture[] = [], end = new AbortController()
+    const { page } = await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
+    await b.watch("nova", "c1", (x) => void seen.push(x), end.signal)
+    await until("a picture", () => large(seen.at(-1)) === "1280,800,1280,800")
+    await b.size("nova", "c1", { width: 900, height: 1100, sharp: 1.5 })
+    await until("a sharp one", () => large(seen.at(-1)) === "900,1100,1350,1650")
+    // No narrower than a window can be: then it is shown smaller, and has no more dots than are seen.
+    await b.size("nova", "c1", { width: 400, height: 600, sharp: 2 })
+    await until("a narrow one", () => large(seen.at(-1)) === "500,750,800,1200")
+    // No more than a whole 4K screen has, in size and in dots.
+    await b.size("nova", "c1", { width: 7680, height: 4320, sharp: 3 })
+    await until("the largest", () => large(seen.at(-1)) === "3840,2160,3840,2160")
+    await b.size("nova", "c1", { width: 900, height: 1100, sharp: 1.5 })
+    // The bot's own numbers still count, and nothing counts as another page.
+    const d = await b.act("nova", "c1", { do: "read" })
+    assert.match(d.page!.text, /900 by 1100/)
+    assert.equal(d.page!.number, page!.number)
+    end.abort()
+  })
+
+  test("the page stays as it is while its bot does something, and takes the size after that", apart, async (t) => {
+    const go = Promise.withResolvers<void>()
+    const p = await person(t, async (q, r) => { if (q.url === "/held") await go.promise; r.end(`<script>onresize=()=>fetch("/resized")</script><button onclick="fetch('/held')">Wait</button>`) }), b = p.browsers, seen: Picture[] = [], end = new AbortController()
+    const { page } = await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
+    await b.watch("nova", "c1", (x) => void seen.push(x), end.signal)
+    const click = b.act("nova", "c1", { do: "click", ref: ref(page!.text, /Wait/), page: page!.number })
+    await until("the step", () => p.web.seen.includes("/held"))
+    await b.size("nova", "c1", { width: 900, height: 1100, sharp: 1 })
+    await pause(500)
+    assert.ok(!p.web.seen.includes("/resized"))
+    go.resolve()
+    assert.equal((await click).done, "yes")
+    await until("its size", () => p.web.seen.includes("/resized") && large(seen.at(-1)) === "900,1100,900,1100")
+    end.abort()
+  })
+
+  test("a slow connection gets rougher pictures while the page moves, and a sharp one once it rests", apart, async (t) => {
+    const p = await person(t, { "/": `<h1 id=x></h1><script>let n=0;const t=setInterval(()=>{x.textContent=++n;if(n>120)clearInterval(t)},30)</script>` }), b = p.browsers, seen: Picture[] = [], end = new AbortController()
+    await b.size("nova", "c1", { width: 1000, height: 800, sharp: 2 })
+    await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
+    await b.watch("nova", "c1", async (x) => { seen.push(x); await pause(300) }, end.signal)
+    await until("a rougher one", () => large(seen.at(-1)) === "1000,800,1000,800")
+    await until("a sharp one", () => large(seen.at(-1)) === "1000,800,2000,1600", 20_000)
+    await pause(1500)
+    assert.equal(large(seen.at(-1)), "1000,800,2000,1600")
+    end.abort()
+  })
+
+  test("a picture for the bot costs no more when its page is shown larger", { ...apart, tags: ["browser.look"] }, async (t) => {
+    const p = await person(t, { "/": "<body style='background:red'><h1>Large</h1>" }), b = p.browsers, end = new AbortController()
+    await b.act("nova", "c1", { do: "open", address: "http://site.test/" })
+    await b.watch("nova", "c1", () => {}, end.signal)
+    await b.size("nova", "c1", { width: 1600, height: 1600, sharp: 2 })
+    const { picture } = await b.act("nova", "c1", { do: "look" })
+    assert.deepEqual([picture!.width, picture!.height, ...dots(Buffer.from(picture!.jpeg, "base64"))], [1012, 1012, 1012, 1012])
+    end.abort()
   })
 
   test("whoever looks again never gets a picture from before, when the page may have been another one", async (t) => {

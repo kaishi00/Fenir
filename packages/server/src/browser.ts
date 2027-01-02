@@ -4,7 +4,7 @@
 // from the access and the chat, never from who asks.
 import { randomUUID } from "node:crypto"
 import { setTimeout as pause } from "node:timers/promises"
-import { integer, largestFile, list, object, oneOf, text } from "@fenir/protocol"
+import { type BrowserSize, integer, largestFile, list, object, oneOf, text } from "@fenir/protocol"
 import type { Act, Done, Given, Input, Picture, Shot, Waits } from "@fenir/browser"
 import type { Chats } from "./chats.ts"
 import { Refused, type Commands } from "./commands.ts"
@@ -290,6 +290,8 @@ export function openBrowser(chats: Chats, commands: Pick<Commands, "ready" | "ru
     },
     /** False if it didn't count, because the person doesn't have the browser. */
     input: async (a: Access, chat: string, input: Input): Promise<boolean> => await ask(a, { do: "input", bot: botOf(a, chat), chat, input }) === true,
+    /** As large as whoever watches shows the page. It is only for how it looks, so an older Fenir on that computer may not know it. */
+    size: async (a: Access, chat: string, size: BrowserSize): Promise<void> => { await ask(a, { do: "size", bot: botOf(a, chat), chat, size }) },
     /** Until `signal`. The next picture comes when `send` is done with one. */
     watch: async (a: Access, chat: string, send: (p: Picture) => Promise<void> | void, signal: AbortSignal): Promise<void> => {
       const bot = botOf(a, chat), all = watched.getOrInsertComputed(keyOf(a, bot), () => new Set())

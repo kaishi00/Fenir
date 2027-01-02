@@ -72,6 +72,9 @@ export async function joinPages(over: ConnectOverCDPTransport, downloads: string
   }
 }
 
+/** How many dots Chromium draws for each pixel of a page, along each side, so that a live picture can be as sharp as most screens. Pages don't know of it. While nobody watches it costs about 5 MB a browser. */
+export const dense = 2
+
 /** `own`: the folder of this one profile. */
 export async function startChromium(place: Place & { wayOut: string }, own: string, program = process.env.FENIR_CHROMIUM ?? chromium.executablePath()): Promise<BrowserContext> {
   const why = await cannot(place, program)
@@ -94,7 +97,7 @@ export async function startChromium(place: Place & { wayOut: string }, own: stri
     return await chromium.launchPersistentContext(path.join(own, "data"), {
       executablePath: start, headless: true, chromiumSandbox: true, env: { PATH: process.env.PATH ?? "/usr/bin:/bin" }, timeout: 30_000,
       viewport: { width: 1280, height: 800 }, acceptDownloads: true, downloadsPath: path.join(own, "downloads"),
-      args: [`--proxy-server=http://127.0.0.1:${port}`, "--proxy-bypass-list=<-loopback>", "--disable-quic", "--webrtc-ip-handling-policy=disable_non_proxied_udp"],
+      args: [`--proxy-server=http://127.0.0.1:${port}`, "--proxy-bypass-list=<-loopback>", "--disable-quic", "--webrtc-ip-handling-policy=disable_non_proxied_udp", `--force-device-scale-factor=${dense}`],
     })
   } catch (e) {
     throw new NoBrowser(/sandbox/i.test((e as Error).message) ? "Chromium's own sandbox doesn't start on this computer." : "Chromium didn't start.", { cause: e })

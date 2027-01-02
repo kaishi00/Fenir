@@ -30,7 +30,7 @@ export function actOf(input: Record<string, unknown>): Act {
   }
   const number = (k: string): number => {
     const v = typeof input[k] === "string" && /^\d{1,9}$/.test(input[k]) ? Number(input[k]) : input[k]
-    if (!Number.isSafeInteger(v) || (v as number) < 0) throw new Refused(`\`${input.do}\` needs \`${k}\`, a number.`)
+    if (!Number.isSafeInteger(v) || (v as number) < 0) throw new Refused(k === "tab" ? `\`${input.do}\` needs \`tab\`: 1 for the first, and so on, as the page lists them if there are several.` : `\`${input.do}\` needs \`${k}\`, a number.`)
     return v as number
   }
   const given = (k: string) => input[k] !== undefined && input[k] !== null && input[k] !== ""
@@ -149,13 +149,13 @@ export function browserTool(chats: Chats, browser: Pick<BrowserOf, "act" | "take
       type: "object", required: ["do"],
       properties: {
         do: { type: "string", enum: does.filter((d) => d !== "look") },
-        page: { type: "integer", description: "The page number you read last" },
+        page: { type: "integer", description: "The page number you read last. Only ask, read, find and look go without it, and open while no page is open" },
         ref: { type: "string", description: "For click, type, choose and attach" },
         text: { type: "string", description: "What to type, find or choose, a key like Enter, up or down for scroll, or the code or name of a file that attach gives to the page, or what the person is to do for ask" },
         enter: { type: "boolean", description: "Press Enter after typing" },
-        address: { type: "string" },
+        address: { type: "string", description: "For open" },
         new_tab: { type: "boolean" },
-        tab: { type: "integer" },
+        tab: { type: "integer", description: "For tab and close: its number, from 1" },
         from: { type: "integer", description: "The line to read on from" },
       },
     },

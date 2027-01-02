@@ -1,7 +1,7 @@
 // What the server asks of a person's browsers, wherever those are: in a process of this computer, or in Fenir's app.
 import type { Browsers, JoinedBrowsers } from "@fenir/browser"
 import { NoBrowser } from "@fenir/browser/place"
-import { integer, isId, text } from "@fenir/protocol"
+import { integer, isId, parseBrowserSize, text } from "@fenir/protocol"
 import { CantDo, type Doing } from "./asks.ts"
 
 /** Until `signal`, as the other end expects it. */
@@ -19,6 +19,7 @@ export async function doInBrowser(b: Browsers | JoinedBrowsers, w: Record<string
         return done
       }
       case "input": return await b.input(bot(), chat(), w.input as never)
+      case "size": return await b.size(bot(), chat(), parseBrowserSize(w.size))
       case "watch":
         await b.watch(bot(), chat(), ({ jpeg, ...rest }) => part({ ...rest, ...(jpeg ? { jpeg: jpeg.toString("base64") } : {}) }), signal)
         return await over(signal)
