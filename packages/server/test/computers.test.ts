@@ -230,11 +230,13 @@ describe("a task's command on a second computer", { skip }, () => {
     const task = await h.task(run("echo first > first.txt; while [ ! -f go ]; do sleep 0.05; done; rm go; echo last >> first.txt", "Studio"))
     await until("it to run there", () => fs.existsSync(path.join(c.work(task), "first.txt")))
     h.late.times = 3
+    h.late.kept = [".git/take-1.kept"]
     await h.more(task, run("cat first.txt", "Studio"))
     await until("the wait", () => h.late.times < 3)
     fs.writeFileSync(path.join(c.work(task), "go"), "")
     await h.ended(task)
     assert.equal(h.late.times, 0)
+    assert.ok(h.a.db(h.ana).prepare("SELECT note FROM trips").all().some((x) => /is kept as \.git\/take-1\.kept/.test(String(x.note))))
     assert.ok(h.results(task).some((x) => /exit 0\n<outside>\nfirst\nlast/.test(x)), h.results(task).join("\n---\n"))
     await until("it here", () => fs.existsSync(path.join(h.work(task), "first.txt")) && fs.readFileSync(path.join(h.work(task), "first.txt"), "utf8") === "first\nlast\n")
   })

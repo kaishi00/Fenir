@@ -6,6 +6,8 @@ import path from "node:path"
 import { createInterface } from "node:readline"
 import { test } from "node:test"
 import { pathToFileURL } from "node:url"
+import { CantDo } from "../src/asks.ts"
+import { changing } from "../src/code.ts"
 import { folder } from "./helpers.ts"
 
 test("what is written just when files come in is never lost: it stays, and they have to wait", { tags: ["computers.files"], timeout: 120_000 }, async (t) => {
@@ -80,7 +82,7 @@ fs.renameSync = (from, to) => {
   inside.stdin.write(`${JSON.stringify({ n: 1, do: "take", was, now })}\n`)
   const { none } = await said, kept = /is kept as (.+)\.$/.exec(none ?? "")?.[1]
   assert.ok(kept, none)
-  assert.doesNotMatch(none!, /just now/) // that would be tried again, and nobody would hear of it
+  assert.deepEqual(changing(new CantDo(none!)), { kept: [kept] }) // so the rest comes with the next try, and the bot hears where it is
   assert.equal(fs.readFileSync(path.join(work, kept), "utf8"), "start\nlate\n")
   assert.equal(fs.readFileSync(path.join(work, "notes"), "utf8"), "a file now\n")
 })

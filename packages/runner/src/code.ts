@@ -35,6 +35,8 @@ export function addressOf(x: string): "https" | "ssh" {
 const branchOf = (x: unknown): string => { const b = text(x, "branch"); return /^[\w][\w./+-]{0,199}$/.test(b) && !/\.\.|\/\/|\.lock$|\/$|\.$/.test(b) ? b : text(undefined, "branch") }
 const commitOf = (x: unknown): string => { const c = text(x, "commit"); return /^[0-9a-f]{40,64}$/.test(c) ? c : text(undefined, "commit") }
 /** On GitHub: whose it is and its name. */
+/** What a desk says when a command changed something while files were put in place. They come once more then. `kept`: where a version lies that had no place to go back to. */
+export const changing = (e: unknown): { kept: string[] } | undefined => { if (!(e instanceof CantDo) || !/just now/.test(e.message)) return undefined; const kept = /is kept as (.+)\.$/.exec(e.message)?.[1]; return { kept: kept === undefined ? [] : [kept] } }
 export const onGithub = (address: string | null | undefined): string | undefined => /^(?:https:\/\/(?:[^/@]+@)?github\.com\/|(?:ssh:\/\/)?git@github\.com[:/])([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/i.exec(address ?? "")?.[1]
 
 /** A file that came out of a box, and nothing that only looks like one. */
@@ -608,8 +610,9 @@ export function openCode(o: { dir: string; shared?: boolean; idleMs?: number; pa
     if (before && w.was !== undefined) {
       const was = commitOf(w.was)
       if (was !== commit) try { await desks.ask(space, chat, { do: "take", was, now: commit, ...await handIn(at, space, chat, commit, [was], how) }, how.signal) } catch (e) {
-        if (e instanceof CantDo && /just now/.test(e.message)) return { late: true }
-        throw e
+        const again = changing(e)
+        if (!again) throw e
+        return { late: true, ...again }
       }
       return { fresh: false }
     }
@@ -657,6 +660,7 @@ export function openCode(o: { dir: string; shared?: boolean; idleMs?: number; pa
       } finally { fs.rmSync(index, { force: true }); fs.rmSync(`${index}.lock`, { force: true }) }
     }
     let first: string | undefined
+    const kept: string[] = []
     for (let tries = 0; ; tries++) {
       const mine = (await save(space, r, chat, how))!.now
       first ??= mine
@@ -667,13 +671,15 @@ export function openCode(o: { dir: string; shared?: boolean; idleMs?: number; pa
       // A try that was cut short can have brought some of them already.
       const differ = async (a: string, b: string) => paths(await git(["-C", at, "diff", "--name-only", "--no-renames", "-z", a, b], how)), theirs = new Set(await differ(start, now)), files = (await differ(first, to)).filter((f) => theirs.has(f))
       const said = { files: files.slice(0, 20), more: Math.max(0, files.length - 20), apart: apart.slice(0, 20), restApart: Math.max(0, apart.length - 20) }
-      if (!apart.length && await same(mine, to)) return said
-      try { await desks.ask(space, chat, { do: "take", was: mine, now: to, ...await handIn(at, space, chat, to, [mine], how) }, how.signal); return said } catch (e) {
-        if (!(e instanceof CantDo) || !/just now/.test(e.message)) throw e
+      if (!apart.length && await same(mine, to)) return { ...said, kept }
+      try { await desks.ask(space, chat, { do: "take", was: mine, now: to, ...await handIn(at, space, chat, to, [mine], how) }, how.signal); return { ...said, kept } } catch (e) {
+        const again = changing(e)
+        if (!again) throw e
+        kept.push(...again.kept)
         if (tries < 4) continue
         // Whoever asked tries again later, and hears what is here by now.
         const mine = (await save(space, r, chat, how))!.now, open = new Set(await differ(mine, to)), here = (await differ(first, mine)).filter((f) => theirs.has(f) && !open.has(f))
-        return { late: true, files: here.slice(0, 20), more: Math.max(0, here.length - 20) }
+        return { late: true, files: here.slice(0, 20), more: Math.max(0, here.length - 20), kept }
       }
     }
   }
