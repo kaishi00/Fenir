@@ -47,8 +47,8 @@ export function whoseRights(db: Db, chat: string, of: Right, doer?: string, mess
   return [w.bot, ...w.givers.filter((g) => !but.get(g, w.bot, of))]
 }
 /** Whether a chat may use the web, or its bot's browser. That browser has sign-ins which the bot that it works for never had, so the person is asked about it once for these two (Eric, 2027-01-01), see `askPair`. Their yes is about that alone and is no exception. */
-export function bothMay(db: Db, chat: string, of: "web" | "browser"): boolean {
-  const all = whoseRights(db, chat, of)
+export function bothMay(db: Db, chat: string, of: "web" | "browser", message?: string | null): boolean {
+  const all = whoseRights(db, chat, of, undefined, message)
   return all.length > 0 && all.every((bot) => db.prepare(`SELECT ${of === "browser" ? "browser IS NOT 0" : of} AS may FROM bots WHERE id = ?`).get(bot)?.may === 1) // a bot has a browser unless its person said no
 }
 /** Whether another bot may do something for this chat's bot, by an exception, that a task has a use for: then a bot that may do none of it itself can still hand it over. */

@@ -43,7 +43,7 @@ export const didOnWeb = (db: Db, message: string): { did?: DidId } => (db.prepar
 /** The page that an answer has opened at this address already: its ID in `long`. */
 export const pageIn = (db: Db, message: string, address: string): string | undefined => db.prepare("SELECT w.long FROM web w JOIN long l ON l.id = w.long WHERE w.message = ? AND w.address = ? AND l.whole = 1 ORDER BY w.nr DESC LIMIT 1").get(message, address)?.long as string | undefined
 /** Whether the chat's bot may search the web and open addresses. */
-export const mayUseWeb = (db: Db, chat: string): boolean => bothMay(db, chat, "web")
+export const mayUseWeb = (db: Db, chat: string, message?: string | null): boolean => bothMay(db, chat, "web", message)
 
 /** `draws`: what shows a page as a browser does, for one that has almost no text without that. */
 export function openPages(chats: Chats, save: (a: Access, page: NewLong, signal?: AbortSignal) => Promise<Saved>, outside: Outside, now: () => number = Date.now, draws: () => ((address: string, signal: AbortSignal) => Promise<Drawn>) | undefined = () => undefined) {
