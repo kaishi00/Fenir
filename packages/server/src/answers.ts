@@ -157,12 +157,12 @@ export function openAnswers(chats: Chats, models: Models, updates: Updates, read
   /** Says of each call that the server stopped in or before what is known of it. One whose question is still open waits for that, and one that runs commands said it itself by now. */
   function cutSteps(db: Db, message: string): void {
     // One that only its tool could carry out was taken back as the server stopped, or nobody waits for it any more.
-    const wasAsked = db.prepare("SELECT 1 FROM approvals WHERE message = ? AND later IS NULL AND (answer IS NULL OR (answer = 'withdrawn' AND at >= ?))")
+    const wasAsked = db.prepare("SELECT 1 FROM approvals WHERE message = ? AND part = ? AND later IS NULL AND (answer IS NULL OR answer = 'withdrawn')")
     const browser = waitsForBrowser(db, message)
     if (browser) addDid(db, message, { kind: "browsed", id: message }) // says so, also if it had asked them for something there, which nobody can answer any more
     for (const p of db.prepare("SELECT nr, started FROM parts p WHERE message = ?1 AND call IS NOT NULL AND result IS NULL AND NOT EXISTS (SELECT 1 FROM approvals WHERE message = ?1 AND part = p.nr AND answer IS NULL AND later IS NOT NULL)").all({ 1: message }) as { nr: number; started: number | null }[]) {
       if (browser && p.started !== null) continue // the person still has it
-      const asked = p.started !== null && wasAsked.get(message, p.started) !== undefined
+      const asked = p.started !== null && wasAsked.get(message, p.nr) !== undefined
       const text = p.started === null ? "Fenir was restarted before this ran, so it did nothing. Call it again if you still need it."
         : asked ? "Fenir was restarted while this waited for the person's yes. That question is gone, and what it was about wasn't done. Ask again if it is still needed."
         : `Fenir was restarted in the middle of this. ${unfinished} If it changes something, don't do it again before you found out, and tell the person if you can't.`

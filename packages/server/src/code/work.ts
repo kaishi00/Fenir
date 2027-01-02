@@ -11,7 +11,8 @@ import { titled } from "../between.ts"
 import { begun as hasBegun } from "../together.ts"
 import { addDid, touch, type Chats } from "../chats.ts"
 import { reachOf, type Level } from "../command-tool.ts"
-import { Refused, type Commands } from "../commands.ts"
+import { Refused, type Commands, type View } from "../commands.ts"
+import { timeOf } from "../limits.ts"
 import { OutcomeUnknown, reach, type RunnerAsks } from "../runner-asks.ts"
 import { NotFound, transaction, type Access, type Db, type Server } from "../storage.ts"
 import type { Given, Tasks } from "../tasks.ts"
@@ -97,8 +98,6 @@ export function openWork(server: Server, chats: Chats, commands: Commands, runne
     one.then(done, done)
     return one
   }
-  /** As long as a command of theirs may run, and no longer than the owner's. A runner takes at most 24 days. */
-  const most = (a: Access) => { const { hours } = commands.portion(); return isOwner(a) || hours === null ? 7 * day : Math.min(7 * day, hours * 3600_000) }
   /** Why the newest state couldn't be had when this copy was made, until the bot heard it. By space and chat. */
   const olders = new Map<string, string>()
   /** Nothing was made, because the newest state can't be had. `at`: where that is. `last`: what the newest that is known here ends with. */
@@ -188,11 +187,12 @@ export function openWork(server: Server, chats: Chats, commands: Commands, runne
     if (!c.setup) { told(); return again }
     if (!db.prepare("SELECT 1 FROM commands WHERE id = ?").get(c.setup)) {
       const message = writingIn(db, chat), boxed = o.levelOf(a, chat) !== "trusted" // it runs what is in the repository, which the bot can have changed, and nobody is asked
-      commands.queue(a, undefined, { job: chat, command: r.setup, shell: commands.platform(a) === "win32" ? "powershell" : "bash", level: boxed ? "contained" : "trusted", ...reachOf(mayUseWeb(db, chat), boxed ? "contained" : "trusted", r.sites), timeoutMs: most(a) }, chat, { id: c.setup, message, part: -1 })
+      commands.queue(a, undefined, { job: chat, command: r.setup, shell: commands.platform(a) === "win32" ? "powershell" : "bash", level: boxed ? "contained" : "trusted", ...reachOf(mayUseWeb(db, chat), boxed ? "contained" : "trusted", r.sites), ...timeOf(server, a.person) }, chat, { id: c.setup, message, part: -1 })
       addDid(db, message, { kind: "command", id: c.setup })
       chats.saved(a.space)
     }
-    const v = await commands.wait(a, c.setup, (x) => x.state === "settled", 7 * day, [signal])
+    let v: View
+    do v = await commands.wait(a, c.setup, (x) => x.state === "settled", day, [signal]); while (v.state !== "settled" && !signal.aborted) // as long as it needs
     if (signal.aborted) { if (signal.reason !== shutting) commands.requestStop(a, c.setup); throw signal.reason } // it goes on when only Fenir stops, and is there again after
     told()
     const end = v.outcome, tail = v.output ? `${v.output.head.slice(-600)}${v.output.tail ? `\n[…]\n${v.output.tail.slice(-1200)}` : ""}`.trim() : ""
