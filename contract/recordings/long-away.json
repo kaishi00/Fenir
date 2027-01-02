@@ -672,6 +672,12 @@
       "kind": "changed",
       "what": "away"
      }
+    },
+    {
+     "update": {
+      "kind": "changed",
+      "what": "events"
+     }
     }
    ]
   },

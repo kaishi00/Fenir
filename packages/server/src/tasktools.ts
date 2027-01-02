@@ -8,6 +8,7 @@ import type { Places } from "./code/adding.ts"
 import { titleFor, type Chats } from "./chats.ts"
 import { Refused } from "./commands.ts"
 import { codeOf } from "./context.ts"
+import { waitsIn } from "./events/waits.ts"
 import { codeOf as longCode } from "./long/store.ts"
 import { readable } from "./memory/readable.ts"
 import { named, othersTool } from "./between.ts"
@@ -15,6 +16,7 @@ import { askedBefore, askedByPerson, markOf, readOutside } from "./outside.ts"
 import { asksToGoOn, type Says } from "./resume.ts"
 import { transaction, type Access, type Db } from "./storage.ts"
 import { endTool, type Tasks } from "./tasks.ts"
+import { commandOf, stepSays } from "./waited.ts"
 
 const listed = 10, longest = 6000
 const words = (description: string) => ({ type: "string", description })
@@ -36,6 +38,8 @@ export const workTools = (chats: Chats, tasks: Tasks, code?: { beforeEnd(a: Acce
     if (how === "partly" && (typeof left !== "string" || !left.trim() || left.length > 500)) throw new Refused('With partly, say in "left" what is missing, in one line.')
     if (Number(db.prepare("SELECT count(*) AS n FROM parts WHERE message = ?1 AND call IS NOT NULL AND nr > (SELECT max(nr) FROM parts WHERE message = ?1 AND call IS NULL)").get({ 1: id })!.n) > 1) throw new Refused("Call it alone, after you have seen what the others gave.")
     if (how === "done" && tasks.helped(db, chat)) throw new Refused("Your helpers aren't all done, or you haven't read what came of them. Write a message without a tool, and you go on once they are.")
+    const waits = how === "done" ? waitsIn(db, chat) : []
+    if (waits.length) throw new Refused(`You still wait for "${waits[0]!.what}". Write a message without a tool, and you go on once it happened. If you don't need it any more, call wait_for with "stop" first.`)
     const runs = how === "person" ? undefined : db.prepare("SELECT id FROM commands WHERE chat = ? AND state <> 'settled' LIMIT 1").get(chat)
     if (runs) return { text: `A command of yours hasn't ended: ${longCode(runs.id as string)}. Wait for it, or stop it, before you end the task.`, failed: true, waits: true }
     if (tasks.notYet(db, chat)) return { text: "The task isn't over yet. Go through what comes next first, and do what is left of it.", failed: true, waits: true }
@@ -156,7 +160,7 @@ export function taskTools(chats: Chats, tasks: Tasks, approvals: Approvals, ther
       input: { type: "object", properties: { code: words("Such as t-1a2b3c4d. Several to tell"), do: { type: "string", enum: ["look", "tell", "stop"], description: "look: what it did and said. tell: pass on what they want. A stopped one goes on with it and keeps what it did. stop: only if they ask" }, text: words("Else their last words") } },
       async run(a, chat, input) {
         const db = chats.open(a), code = text(input, "code"), now = writing(db, chat)
-        const line = (t: { id: string; title: string; task?: Task }) => `${codeOf(t.id)} ${t.task!.state}${t.task!.why === "person" ? " for the person" : t.task!.why === "others" ? " for other tasks" : ""}: ${titleFor(db, t.id, t.title)}`
+        const line = (t: { id: string; title: string; task?: Task }) => `${codeOf(t.id)} ${t.task!.state}${t.task!.why === "person" ? " for the person" : t.task!.why === "others" ? " for other tasks" : t.task!.why === "event" ? " for something outside" : ""}: ${titleFor(db, t.id, t.title)}`
         if (!code) {
           const { tasks: all } = tasks.list(a, { for: chats.get(a, chat).bot, helpers: false })
           return { text: all.length ? all.slice(0, listed).map(line).join("\n") : "There are no tasks." }
@@ -186,9 +190,16 @@ export function taskTools(chats: Chats, tasks: Tasks, approvals: Approvals, ther
         if (what === "stop") { tasks.stop(a, id, "bot"); return { text: line(chats.get(a, id)) } }
         if (what !== "look") throw new Refused('"do" has to be look, tell or stop.')
         if (db.prepare("SELECT 1 FROM messages WHERE chat = ? AND outside > 0 LIMIT 1").get(id)) readOutside(db, now.id) // a stranger can have written what it says
-        const clean = readable(db), steps = db.prepare("SELECT p.name, p.failed, p.result IS NULL AS open FROM parts p JOIN messages m ON m.id = p.message WHERE m.chat = ? AND p.call IS NOT NULL ORDER BY m.created DESC, p.nr DESC LIMIT 10").all(id).reverse()
+        const clean = readable(db), steps = db.prepare("SELECT p.message, p.nr, p.name, p.input, p.failed, p.cut, p.started, p.result, p.result IS NULL AND m.state = 'writing' AS open, p.result IS NULL AS cutOff FROM parts p JOIN messages m ON m.id = p.message WHERE m.chat = ? AND p.call IS NOT NULL ORDER BY m.created DESC, p.nr DESC LIMIT 10").all(id).reverse()
+        /** A wait that ended isn't a command that failed, and a task that couldn't end yet says why. */
+        const stepOf = (s: (typeof steps)[number]): string => {
+          const c = s.name === "run" ? commandOf(db, s.message as string, s.nr as number, s.input as string) : undefined
+          if (c) return `run (${stepSays(c, { open: !!s.open, cut: !!s.cut, failed: !!s.failed, started: s.started !== null })})`
+          if (s.name === "end_task" && s.failed) return `end_task (refused, because: "${clean(s.message as string, s.result as string).split("\n\n<from-fenir>")[0]!.replace(/\s+/g, " ").slice(0, 500)}")`
+          return `${s.name}${s.cutOff ? " (not finished)" : s.failed ? " (failed)" : ""}`
+        }
         const last = db.prepare("SELECT id, text FROM messages WHERE chat = ? AND sender = 'model' AND text <> '' ORDER BY created DESC LIMIT 1").get(id), said = last ? clean(last.id as string, last.text as string) : ""
-        return { text: [line(chats.get(a, id)), ...(tasks.isHeld(a, id) ? ["What it did is kept. If the person wants it to go on, use tell with this code and don't start another one."] : []), ...(steps.length ? [`Its last steps: ${steps.map((s) => `${s.name}${s.open ? " (not finished)" : s.failed ? " (failed)" : ""}`).join(", ")}`] : []), said ? `It said last:\n${said.length > longest ? `…${said.slice(-longest)}` : said}` : "It has said nothing yet."].join("\n\n") }
+        return { text: [line(chats.get(a, id)), ...(tasks.isHeld(a, id) ? ["What it did is kept. If the person wants it to go on, use tell with this code and don't start another one."] : []), ...(steps.length ? [`Its last steps: ${steps.map(stepOf).join(", ")}`] : []), said ? `It said last:\n${said.length > longest ? `…${said.slice(-longest)}` : said}` : "It has said nothing yet."].join("\n\n") }
       },
     },
   ]
