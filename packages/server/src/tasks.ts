@@ -263,16 +263,19 @@ export function openTasks(server: Server, chats: Chats, now: () => number = Date
   const apart: number[] = []
   /**
    * How long it waits after so many breakdowns. Only what was under way counts, and nobody knows which of several it was. So they go on one after another:
-   * the one that breaks the server then does it alone and waits ever longer, and the others get further meanwhile. None waits more than an hour for that.
+   * the one that breaks the server then does it alone and waits ever longer, and the others get further meanwhile. None waits longer for that:
+   * each has a moment of its own before its time is up, as far as can be from those of the others, and never sooner than it had waited the last time.
    */
   function waitAfter(broke: number): number {
-    const wait = afterBreaks(broke), gap = Math.min(wait, 2 * minute), from = now(), free = (at: number) => apart.every((x) => Math.abs(x - at) >= gap)
+    const wait = afterBreaks(broke), from = now(), parts = 256
     if (!wait) return 0
-    let at = from + wait
-    while (!free(at) && at + gap <= from + longestWait) at += gap
-    while (!free(at) && at - gap > from) at -= gap // none is left after it
-    apart.push(at)
-    return at - from
+    let best = wait, most = -1
+    for (let i = parts; i >= parts / 4; i--) {
+      const at = wait * i / parts, far = Math.min(...apart.map((x) => Math.abs(x - from - at)))
+      if (far > most) [best, most] = [at, far]
+    }
+    apart.push(from + best)
+    return best
   }
 
   // What ran when the server stopped goes on, and the request that was cut off is asked once more. Where the server broke down in the same request again, or in the same call of a tool,

@@ -1079,7 +1079,7 @@ describe("a stop of the server", { tags: ["task.recover"] }, () => {
     for (const n of [4, 8]) { await until("all", () => a.ai.asked.length === n); await crash(a, ana) }
     const [breaks, other] = ids as [string, string], untils = async () => [...(await Promise.all(ids.map(async (id) => (await is(id, "waiting")).task.until!))), (await a.messages(ana, chat)).flatMap((m) => (m.from === "model" && m.until ? [m.until] : []))[0]!]
     const first = await untils(), sorted = first.toSorted((x, y) => x - y)
-    assert.ok(sorted.every((x, i) => !i || x - sorted[i - 1]! >= 7900), String(sorted.map((x) => x - sorted[0]!)))
+    assert.ok(sorted.every((x, i) => !i || x - sorted[i - 1]! >= 1400), String(sorted.map((x) => x - sorted[0]!)))
     // The one that breaks it does so again. That is no matter of the others, which keep their time.
     await a.ok(ana, "POST", `/v1/tasks/${breaks}/begin`, {})
     await until("its request", () => a.ai.asked.length === 9)
@@ -1095,16 +1095,15 @@ describe("a stop of the server", { tags: ["task.recover"] }, () => {
     assert.equal((await get(breaks)).task.why, "stopped-twice")
   })
 
-  test("no two of them go on at the same moment, also if one broke down more often, and none waits longer than an hour for that", (t) => {
+  test("no two of them go on at the same moment, also if one broke down more often, and none waits longer for the others", (t) => {
     const server = openServer(folder(t))
     t.after(() => server.close())
-    const { waitAfter } = openTasks(server, openChats(server), () => 0), apart = (all: number[]) => all.toSorted((x, y) => x - y).every((x, i, a) => !i || x - a[i - 1]! >= 8000)
+    const { waitAfter } = openTasks(server, openChats(server), () => 0), all = [3, 2, 2, 2, 2, 2].map(waitAfter), least = (x: number[]) => Math.min(...x.toSorted((a, b) => a - b).map((n, i, a) => (i ? n - a[i - 1]! : Infinity)))
     assert.equal(waitAfter(1), 0)
-    const few = [3, 2, 2, 2, 2, 2].map(waitAfter)
-    assert.deepEqual(few.slice(0, 2), [32_000, 8000])
-    assert.ok(apart(few), String(few))
-    const many = Array.from({ length: 25 }, () => waitAfter(9))
-    assert.ok(apart([...few, ...many]) && many.every((x) => x > 0 && x <= 3600_000), String(many))
+    assert.deepEqual(all.slice(0, 2), [32_000, 2000])
+    assert.ok(all.slice(1).every((x) => x >= 2000 && x <= 8000) && least(all) >= 700, String(all))
+    const more = Array.from({ length: 100 }, () => waitAfter(9))
+    assert.ok(more.every((x) => x >= 900_000 && x <= 3600_000) && least(more) >= 10_000, String(more))
   })
 
   test("restarts on purpose never hold up a task", async (t) => {
